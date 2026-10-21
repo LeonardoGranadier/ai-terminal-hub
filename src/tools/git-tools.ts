@@ -1,4 +1,4 @@
-import { runWorkspaceCommand } from "./run-command.js";
+import { runWorkspaceCommand, type CommandResult } from "./run-command.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 
 export async function gitStatus(workspace: ProjectContext): Promise<string> {
@@ -8,12 +8,12 @@ export async function gitStatus(workspace: ProjectContext): Promise<string> {
     "--branch"
   ]);
 
-  return formatGitResult(result.stdout, result.stderr);
+  return formatGitResult(result);
 }
 
 export async function gitDiff(workspace: ProjectContext): Promise<string> {
   const result = await runWorkspaceCommand(workspace, "git", ["diff"]);
-  return formatGitResult(result.stdout, result.stderr);
+  return formatGitResult(result);
 }
 
 export async function gitLog(
@@ -26,9 +26,13 @@ export async function gitLog(
     "--oneline"
   ]);
 
-  return formatGitResult(result.stdout, result.stderr);
+  return formatGitResult(result);
 }
 
-function formatGitResult(stdout: string, stderr: string): string {
-  return [stdout, stderr].filter(Boolean).join("\n") || "(sem saída)";
+function formatGitResult(result: CommandResult): string {
+  if (result.timedOut) {
+    throw new Error(`Tempo esgotado ao executar ${result.command}.`);
+  }
+
+  return [result.stdout, result.stderr].filter(Boolean).join("\n") || "(sem saída)";
 }

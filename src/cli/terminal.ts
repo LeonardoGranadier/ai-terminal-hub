@@ -7,8 +7,10 @@ import { ChatManager } from "../core/chat.js";
 import { createProvider } from "../providers/index.js";
 import { supportsTools } from "../providers/types.js";
 import { CodingAgent } from "../agents/coding-agent.js";
-import type { ApprovalDecision } from "../agents/tool-registry.js";
-import type { PendingChange } from "../tools/edit-file.js";
+import type {
+  ApprovalDecision,
+  ApprovalRequest
+} from "../agents/tool-registry.js";
 
 import {
   getConfiguredModels,
@@ -41,6 +43,7 @@ import { readProjectFile } from "../tools/read-file.js";
 import { helpText } from "./commands.js";
 import {
   formatToolAction,
+  printCommandResult,
   printDiff,
   printBanner,
   printError,
@@ -93,17 +96,29 @@ function parseId(value: string): number | null {
 // Pede aprovação explícita; qualquer resposta diferente de "s" ou "c" nega.
 async function askApproval(
   rl: ReturnType<typeof createInterface>,
-  change: PendingChange
+  request: ApprovalRequest
 ): Promise<ApprovalDecision> {
-  const title = change.kind === "create"
-    ? `Criar arquivo ${change.path}`
-    : `Alterar ${change.path}`;
+  if (request.kind === "file") {
+    const { change } = request;
+    const title = change.kind === "create"
+      ? `Criar arquivo ${change.path}`
+      : `Alterar ${change.path}`;
 
-  console.log(chalk.yellow(`\n⚠ ${title}\n`));
-  printDiff(change.diff);
+    console.log(chalk.yellow(`\n⚠ ${title}\n`));
+    printDiff(change.diff);
+  } else {
+    console.log(chalk.yellow("\n⚠ Executar comando\n"));
+    console.log(chalk.bold(`  $ ${request.command}`));
+    console.log(chalk.gray(`  Diretório: ${request.cwd}`));
+    console.log(chalk.gray(`  Tempo limite: ${Math.round(request.timeoutMs / 1000)} s`));
+    console.log(chalk.gray(
+      "  Scripts do projeto rodam com o seu usuário, sem sandbox (chaves de API não são repassadas)."
+    ));
+  }
 
+  const action = request.kind === "file" ? "Aplicar" : "Executar";
   const answer = (await rl.question(chalk.yellow(
-    "\nAplicar? [s] sim, uma vez  [n] negar  [c] cancelar tarefa ❯ "
+    `\n${action}? [s] sim, uma vez  [n] negar  [c] cancelar tarefa ❯ `
   ))).trim().toLowerCase();
 
   if (answer === "s" || answer === "sim") {
@@ -886,9 +901,13 @@ export async function startTerminal(): Promise<void> {
                   `    ✗ ${event.error}\n`
                 ));
               }
+
+              if (event.type === "command_end") {
+                printCommandResult(event.result);
+              }
             },
-            async change => {
-              const decision = await askApproval(rl, change);
+            async request => {
+              const decision = await askApproval(rl, request);
               atLineStart = true;
               return decision;
             }

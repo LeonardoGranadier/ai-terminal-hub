@@ -6,10 +6,14 @@ const allowedBinaries = new Set(["git", "npm", "npx", "node", "tsc"]);
 // Somente variáveis necessárias para os binários; chaves de API nunca são repassadas.
 const inheritedEnvKeys = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "TERM", "TMPDIR", "SHELL"];
 
+// Limite por stream; o excesso é descartado do início para preservar o final (onde ficam os erros).
+export const MAX_COMMAND_OUTPUT = 200_000;
+
 export function buildCommandEnv(
   source: NodeJS.ProcessEnv = process.env
 ): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { GIT_TERMINAL_PROMPT: "0" };
+  // CI evita modos interativos/watch em ferramentas de teste.
+  const env: NodeJS.ProcessEnv = { GIT_TERMINAL_PROMPT: "0", CI: "true" };
 
   for (const key of inheritedEnvKeys) {
     if (source[key] !== undefined) {
@@ -25,6 +29,8 @@ export interface CommandResult {
   stdout: string;
   stderr: string;
   exitCode: number | null;
+  timedOut: boolean;
+  durationMs: number;
 }
 
 export function runWorkspaceCommand(
@@ -42,25 +48,31 @@ export function runWorkspaceCommand(
   }
 
   return new Promise((resolvePromise, reject) => {
+    const started = Date.now();
     const child = spawn(binary, args, {
       cwd: workspace.root,
       env: buildCommandEnv(),
-      shell: false
+      shell: false,
+      stdio: ["ignore", "pipe", "pipe"],
+      // Grupo próprio para que o timeout encerre também os subprocessos (ex.: npm → node).
+      detached: process.platform !== "win32"
     });
 
     let stdout = "";
     let stderr = "";
+    let timedOut = false;
+
     const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`Tempo esgotado ao executar ${binary}.`));
+      timedOut = true;
+      killTree(child.pid);
     }, timeoutMs);
 
     child.stdout.on("data", chunk => {
-      stdout += String(chunk);
+      stdout = keepTail(stdout + String(chunk));
     });
 
     child.stderr.on("data", chunk => {
-      stderr += String(chunk);
+      stderr = keepTail(stderr + String(chunk));
     });
 
     child.on("error", error => {
@@ -74,8 +86,28 @@ export function runWorkspaceCommand(
         command: [binary, ...args].join(" "),
         stdout: stdout.trim(),
         stderr: stderr.trim(),
-        exitCode
+        exitCode,
+        timedOut,
+        durationMs: Date.now() - started
       });
     });
   });
+}
+
+function keepTail(output: string): string {
+  return output.length > MAX_COMMAND_OUTPUT
+    ? output.slice(output.length - MAX_COMMAND_OUTPUT)
+    : output;
+}
+
+function killTree(pid: number | undefined): void {
+  if (pid === undefined) {
+    return;
+  }
+
+  try {
+    process.kill(process.platform === "win32" ? pid : -pid, "SIGKILL");
+  } catch {
+    // Processo já encerrado.
+  }
 }

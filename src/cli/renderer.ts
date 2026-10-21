@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import type { CommandResult } from "../tools/run-command.js";
 
 export function printBanner(version: string): void {
   console.log(chalk.cyan(`
@@ -63,6 +64,9 @@ export function formatToolAction(
     case "create_file":
       return `Propondo criar ${String(args.path)}`;
 
+    case "run_command":
+      return `Propondo executar: ${String(args.command)}`;
+
     case "git_status":
     case "git_diff":
     case "git_log":
@@ -86,5 +90,27 @@ export function printDiff(diff: string): void {
     } else {
       console.log(chalk.gray(line));
     }
+  }
+}
+
+// Mostra o status e as últimas linhas; a saída completa vai apenas para o modelo.
+export function printCommandResult(result: CommandResult, tailLines = 12): void {
+  const seconds = (result.durationMs / 1000).toFixed(1);
+  const status = result.timedOut
+    ? chalk.red(`✗ tempo esgotado (${seconds} s)`)
+    : result.exitCode === 0
+      ? chalk.green(`✓ exit 0 (${seconds} s)`)
+      : chalk.red(`✗ exit ${result.exitCode} (${seconds} s)`);
+
+  console.log(`    ${status}`);
+
+  const lines = [result.stdout, result.stderr]
+    .filter(Boolean)
+    .join("\n")
+    .split("\n")
+    .filter(line => line.trim() !== "");
+
+  for (const line of lines.slice(-tailLines)) {
+    console.log(chalk.gray(`    │ ${line}`));
   }
 }

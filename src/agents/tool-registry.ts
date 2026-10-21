@@ -8,6 +8,12 @@ import {
   prepareEdit,
   type PendingChange
 } from "../tools/edit-file.js";
+import { evaluateCommand } from "../tools/command-policy.js";
+import {
+  runWorkspaceCommand,
+  type CommandResult
+} from "../tools/run-command.js";
+import { loadSettings } from "../config/settings.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 import type {
   ToolDefinition,
@@ -18,12 +24,17 @@ export type ToolArgs = Record<string, unknown>;
 
 export type ApprovalDecision = "approve" | "deny" | "cancel";
 
-export type ApprovalHandler = (change: PendingChange) => Promise<ApprovalDecision>;
+export type ApprovalRequest =
+  | { kind: "file"; change: PendingChange }
+  | { kind: "command"; command: string; cwd: string; timeoutMs: number };
+
+export type ApprovalHandler = (request: ApprovalRequest) => Promise<ApprovalDecision>;
 
 export interface ToolExecutionContext {
-  // Sem handler, toda alteração é negada.
+  // Sem handler, toda alteração ou comando é negado.
   approve?: ApprovalHandler;
   onFileChanged?: (path: string) => void;
+  onCommandResult?: (result: CommandResult) => void;
 }
 
 // Lançado quando o usuário cancela a tarefa inteira em uma aprovação.
@@ -268,7 +279,72 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
       )
   });
 
+  registry.register({
+    name: "run_command",
+    description:
+      "Propõe executar UM comando no workspace (sem shell: nada de pipes, &&, redirecionamentos). " +
+      "Permitidos: npm test, npm run <script>, npx <ferramenta local>, tsc, node <arquivo>, git status/diff/log/show/blame. " +
+      "Instalações, publicação e alterações de git são bloqueadas. O usuário precisa aprovar cada execução.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "Comando completo, ex.: npm test" }
+      },
+      required: ["command"]
+    },
+    execute: async (args, context) => {
+      const verdict = evaluateCommand(String(args.command));
+
+      if (!verdict.allowed) {
+        throw new Error(`Comando bloqueado pela política: ${verdict.reason}`);
+      }
+
+      const command = verdict.argv.join(" ");
+      const timeoutMs = loadSettings().commandTimeoutMs;
+      const decision = context.approve
+        ? await context.approve({ kind: "command", command, cwd: workspace.root, timeoutMs })
+        : "deny";
+
+      if (decision === "cancel") {
+        throw new AgentCancelledError();
+      }
+
+      if (decision === "deny") {
+        throw new Error(
+          `O usuário NEGOU a execução de "${command}". Nada foi executado. ` +
+          "Não repita o mesmo comando; pergunte ou siga sem ele."
+        );
+      }
+
+      const [binary, ...rest] = verdict.argv;
+      const result = await runWorkspaceCommand(workspace, binary, rest, timeoutMs);
+      context.onCommandResult?.(result);
+
+      return formatCommandResult(result);
+    }
+  });
+
   return registry;
+}
+
+// Mantém o final da saída, onde normalmente estão o resumo e os erros dos testes.
+const MAX_COMMAND_FOR_MODEL = 12_000;
+
+export function formatCommandResult(result: CommandResult): string {
+  const status = result.timedOut
+    ? `tempo esgotado após ${result.durationMs} ms (processo encerrado)`
+    : `exit code ${result.exitCode}`;
+
+  const output = [
+    result.stdout && `--- stdout ---\n${result.stdout}`,
+    result.stderr && `--- stderr ---\n${result.stderr}`
+  ].filter(Boolean).join("\n") || "(sem saída)";
+
+  const tail = output.length > MAX_COMMAND_FOR_MODEL
+    ? `[início da saída omitido]\n${output.slice(output.length - MAX_COMMAND_FOR_MODEL)}`
+    : output;
+
+  return `$ ${result.command}\n${status} • ${result.durationMs} ms\n${tail}`;
 }
 
 async function requestChange(
@@ -276,7 +352,9 @@ async function requestChange(
   change: PendingChange,
   context: ToolExecutionContext
 ): Promise<string> {
-  const decision = context.approve ? await context.approve(change) : "deny";
+  const decision = context.approve
+    ? await context.approve({ kind: "file", change })
+    : "deny";
 
   if (decision === "cancel") {
     throw new AgentCancelledError();

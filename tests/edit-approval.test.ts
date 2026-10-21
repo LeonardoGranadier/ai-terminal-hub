@@ -94,8 +94,10 @@ async function runWith(decision: ApprovalDecision, turns: AgentTurn[]) {
     system: "sys",
     context,
     registry: createDefaultTools(workspace),
-    approve: async change => {
-      seen.push(change.diff);
+    approve: async request => {
+      if (request.kind === "file") {
+        seen.push(request.change.diff);
+      }
       return decision;
     }
   });

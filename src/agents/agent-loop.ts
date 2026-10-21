@@ -6,6 +6,7 @@ import type {
   ToolResult
 } from "../providers/types.js";
 import type { AgentContext } from "./agent-context.js";
+import type { CommandResult } from "../tools/run-command.js";
 import {
   AgentCancelledError,
   type ApprovalHandler,
@@ -15,7 +16,8 @@ import {
 export type AgentEvent =
   | { type: "step"; step: number }
   | { type: "tool_start"; name: string; args: Record<string, unknown> }
-  | { type: "tool_end"; name: string; ok: boolean; chars: number; durationMs: number; error?: string };
+  | { type: "tool_end"; name: string; ok: boolean; chars: number; durationMs: number; error?: string }
+  | { type: "command_end"; result: CommandResult };
 
 export type AgentStopReason = "done" | "limit_reached" | "cancelled";
 
@@ -51,6 +53,9 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
       if (!changedFiles.includes(path)) {
         changedFiles.push(path);
       }
+    },
+    onCommandResult: (result: CommandResult) => {
+      onEvent?.({ type: "command_end", result });
     }
   };
 
