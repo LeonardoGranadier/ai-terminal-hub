@@ -22,7 +22,8 @@ export class OpenAIProvider implements AIProvider, ToolCallingProvider {
   async chat(
     messages: ChatMessage[],
     onToken?: TokenHandler,
-    onUsage?: UsageHandler
+    onUsage?: UsageHandler,
+    signal?: AbortSignal
   ): Promise<string> {
     const client = new OpenAI({
       apiKey: process.env.OPENAI_API_KEY
@@ -35,7 +36,7 @@ export class OpenAIProvider implements AIProvider, ToolCallingProvider {
         content: message.content
       })),
       stream: true
-    });
+    }, { signal });
 
     let answer = "";
 
@@ -81,7 +82,7 @@ export class OpenAIProvider implements AIProvider, ToolCallingProvider {
         strict: false
       })),
       stream: true
-    });
+    }, { signal: request.signal });
 
     let text = "";
     const toolCalls: ToolCall[] = [];

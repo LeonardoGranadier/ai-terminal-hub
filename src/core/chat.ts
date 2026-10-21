@@ -92,7 +92,8 @@ export class ChatManager {
   async send(
     prompt: string,
     onToken?: TokenHandler,
-    onRetry?: (info: RetryInfo) => void
+    onRetry?: (info: RetryInfo) => void,
+    signal?: AbortSignal
   ): Promise<string> {
     const messages: ChatMessage[] = [
       ...this.history,
@@ -113,10 +114,11 @@ export class ChatManager {
       streamToken => this.provider.chat(
         messages,
         streamToken,
-        onUsage
+        onUsage,
+        signal
       ),
       onToken,
-      { onRetry }
+      { onRetry, signal }
     );
 
     this.recordExchange(prompt, answer, tokenUsage);

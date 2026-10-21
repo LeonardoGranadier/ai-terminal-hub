@@ -53,7 +53,8 @@ export class CodingAgent {
     onToken?: TokenHandler,
     onEvent?: (event: AgentEvent) => void,
     approve?: ApprovalHandler,
-    onChangeApplied?: (change: PendingChange) => void
+    onChangeApplied?: (change: PendingChange) => void,
+    signal?: AbortSignal
   ): Promise<AgentRunResult> {
     this.context.add({ role: "user", content: goal });
 
@@ -65,7 +66,8 @@ export class CodingAgent {
       onToken,
       onEvent,
       approve,
-      onChangeApplied
+      onChangeApplied,
+      signal
     });
   }
 }

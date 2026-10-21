@@ -8,7 +8,8 @@ import type {
   TokenHandler,
   TokenUsage,
   ToolCall,
-  ToolCallingProvider
+  ToolCallingProvider,
+  UsageHandler
 } from "./types.js";
 import { models } from "../config/models.js";
 
@@ -21,7 +22,9 @@ export class GeminiProvider implements AIProvider, ToolCallingProvider {
 
   async chat(
     messages: ChatMessage[],
-    onToken?: TokenHandler
+    onToken?: TokenHandler,
+    _onUsage?: UsageHandler,
+    signal?: AbortSignal
   ): Promise<string> {
     const ai = new GoogleGenAI({
       apiKey: process.env.GEMINI_API_KEY
@@ -34,7 +37,8 @@ export class GeminiProvider implements AIProvider, ToolCallingProvider {
           ? "model"
           : "user",
         parts: [{ text: message.content }]
-      }))
+      })),
+      config: { abortSignal: signal }
     });
 
     let answer = "";
@@ -60,6 +64,7 @@ export class GeminiProvider implements AIProvider, ToolCallingProvider {
       model: this.model,
       contents: toGeminiContents(request.messages),
       config: {
+        abortSignal: request.signal,
         systemInstruction: request.system,
         tools: [{
           functionDeclarations: request.tools.map(tool => ({

@@ -12,10 +12,30 @@ export interface RetryOptions {
   maxAttempts?: number;
   baseDelayMs?: number;
   onRetry?: (info: RetryInfo) => void;
-  sleep?: (ms: number) => Promise<void>;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  signal?: AbortSignal;
 }
 
-const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+// Espera interrompível: o cancelamento não aguarda o fim do intervalo.
+const defaultSleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 
 // Repete chamadas de streaming em erros temporários, mas só enquanto
 // nenhum token foi exibido: depois disso, repetir duplicaria a resposta.
@@ -37,13 +57,13 @@ export async function withStreamingRetry<T>(
         onToken?.(token);
       });
     } catch (error) {
-      if (streamed || attempt >= maxAttempts || !isRetryableError(error)) {
+      if (options.signal?.aborted || streamed || attempt >= maxAttempts || !isRetryableError(error)) {
         throw error;
       }
 
       const delayMs = Math.round(baseDelayMs * 2 ** (attempt - 1) * (0.8 + Math.random() * 0.4));
       options.onRetry?.({ attempt: attempt + 1, maxAttempts, delayMs, error });
-      await sleep(delayMs);
+      await sleep(delayMs, options.signal);
     }
   }
 }

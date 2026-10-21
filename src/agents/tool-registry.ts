@@ -35,6 +35,7 @@ export interface ToolExecutionContext {
   approve?: ApprovalHandler;
   onChangeApplied?: (change: PendingChange) => void;
   onCommandResult?: (result: CommandResult) => void;
+  signal?: AbortSignal;
 }
 
 // Lançado quando o usuário cancela a tarefa inteira em uma aprovação.
@@ -317,8 +318,12 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
       }
 
       const [binary, ...rest] = verdict.argv;
-      const result = await runWorkspaceCommand(workspace, binary, rest, timeoutMs);
+      const result = await runWorkspaceCommand(workspace, binary, rest, timeoutMs, context.signal);
       context.onCommandResult?.(result);
+
+      if (result.cancelled) {
+        throw new AgentCancelledError();
+      }
 
       return formatCommandResult(result);
     }

@@ -5,7 +5,8 @@ import type {
   AIProvider,
   ChatMessage,
   TokenHandler,
-  ToolCallingProvider
+  ToolCallingProvider,
+  UsageHandler
 } from "./types.js";
 import { chatCompletionsWithTools } from "./chat-completions-tools.js";
 import { models } from "../config/models.js";
@@ -16,7 +17,9 @@ export class GrokProvider implements AIProvider, ToolCallingProvider {
 
   async chat(
     messages: ChatMessage[],
-    onToken?: TokenHandler
+    onToken?: TokenHandler,
+    _onUsage?: UsageHandler,
+    signal?: AbortSignal
   ): Promise<string> {
     if (!this.model) {
       throw new Error("Configure XAI_MODEL no .env");
@@ -31,7 +34,7 @@ export class GrokProvider implements AIProvider, ToolCallingProvider {
       model: this.model,
       messages,
       stream: true
-    });
+    }, { signal });
 
     let answer = "";
 

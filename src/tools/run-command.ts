@@ -30,6 +30,7 @@ export interface CommandResult {
   stderr: string;
   exitCode: number | null;
   timedOut: boolean;
+  cancelled: boolean;
   durationMs: number;
 }
 
@@ -37,7 +38,8 @@ export function runWorkspaceCommand(
   workspace: ProjectContext,
   binary: string,
   args: string[] = [],
-  timeoutMs = 20_000
+  timeoutMs = 20_000,
+  signal?: AbortSignal
 ): Promise<CommandResult> {
   if (!allowedBinaries.has(binary)) {
     throw new Error(`Comando não permitido: ${binary}`);
@@ -45,6 +47,10 @@ export function runWorkspaceCommand(
 
   if (args.some(arg => arg.includes(".env") || arg.includes(".."))) {
     throw new Error("Argumento bloqueado por segurança.");
+  }
+
+  if (signal?.aborted) {
+    throw new Error("Comando cancelado antes de iniciar.");
   }
 
   return new Promise((resolvePromise, reject) => {
@@ -61,11 +67,19 @@ export function runWorkspaceCommand(
     let stdout = "";
     let stderr = "";
     let timedOut = false;
+    let cancelled = false;
 
     const timer = setTimeout(() => {
       timedOut = true;
       killTree(child.pid);
     }, timeoutMs);
+
+    const onAbort = () => {
+      cancelled = true;
+      killTree(child.pid);
+    };
+
+    signal?.addEventListener("abort", onAbort, { once: true });
 
     child.stdout.on("data", chunk => {
       stdout = keepTail(stdout + String(chunk));
@@ -77,17 +91,20 @@ export function runWorkspaceCommand(
 
     child.on("error", error => {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
       reject(error);
     });
 
     child.on("close", exitCode => {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
       resolvePromise({
         command: [binary, ...args].join(" "),
         stdout: stdout.trim(),
         stderr: stderr.trim(),
         exitCode,
         timedOut,
+        cancelled,
         durationMs: Date.now() - started
       });
     });

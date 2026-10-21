@@ -7,7 +7,8 @@ import type {
   ChatMessage,
   TokenHandler,
   ToolCall,
-  ToolCallingProvider
+  ToolCallingProvider,
+  UsageHandler
 } from "./types.js";
 import { models } from "../config/models.js";
 
@@ -17,7 +18,9 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
 
   async chat(
     messages: ChatMessage[],
-    onToken?: TokenHandler
+    onToken?: TokenHandler,
+    _onUsage?: UsageHandler,
+    signal?: AbortSignal
   ): Promise<string> {
     const client = new Anthropic({
       apiKey: process.env.ANTHROPIC_API_KEY
@@ -27,7 +30,7 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
       model: this.model,
       max_tokens: 2048,
       messages
-    });
+    }, { signal });
 
     let answer = "";
 
@@ -59,7 +62,7 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
         input_schema: { ...tool.inputSchema }
       })),
       messages: request.messages.map(toAnthropicMessage)
-    });
+    }, { signal: request.signal });
 
     stream.on("text", text => {
       onToken?.(text);

@@ -30,7 +30,7 @@ export async function chatCompletionsWithTools(
     })),
     stream: true,
     stream_options: { include_usage: true }
-  });
+  }, { signal: request.signal });
 
   let text = "";
   let reasoning = "";

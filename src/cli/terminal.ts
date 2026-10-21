@@ -42,6 +42,7 @@ import {
 
 import { ProjectContext } from "../workspace/project-context.js";
 import { ChangeJournal } from "../workspace/change-journal.js";
+import { InterruptController } from "./interrupts.js";
 import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
 import { helpText } from "./commands.js";
@@ -108,7 +109,7 @@ function printRetry(provider: string, info: RetryInfo): void {
 
 // Mostra o que será revertido, pede confirmação e reverte só arquivos intactos.
 async function undoLastTask(
-  rl: ReturnType<typeof createInterface>,
+  interrupts: InterruptController,
   workspace: ProjectContext,
   journal: ChangeJournal
 ): Promise<void> {
@@ -139,9 +140,9 @@ async function undoLastTask(
     return;
   }
 
-  const answer = (await rl.question(chalk.yellow(
+  const answer = (await interrupts.ask(chalk.yellow(
     "Confirmar? [s] sim  [n] não ❯ "
-  ))).trim().toLowerCase();
+  )) ?? "").trim().toLowerCase();
 
   if (answer !== "s" && answer !== "sim") {
     console.log(chalk.gray("Nada foi revertido."));
@@ -181,8 +182,9 @@ function agentSummary(result: AgentRunResult): string {
 
 // Pede aprovação explícita; qualquer resposta diferente de "s" ou "c" nega.
 async function askApproval(
-  rl: ReturnType<typeof createInterface>,
-  request: ApprovalRequest
+  interrupts: InterruptController,
+  request: ApprovalRequest,
+  signal: AbortSignal
 ): Promise<ApprovalDecision> {
   if (request.kind === "file") {
     const { change } = request;
@@ -203,9 +205,16 @@ async function askApproval(
   }
 
   const action = request.kind === "file" ? "Aplicar" : "Executar";
-  const answer = (await rl.question(chalk.yellow(
+  const reply = await interrupts.ask(chalk.yellow(
     `\n${action}? [s] sim, uma vez  [n] negar  [c] cancelar tarefa ❯ `
-  ))).trim().toLowerCase();
+  ), signal);
+
+  // Ctrl+C durante a aprovação cancela a tarefa.
+  if (reply === null) {
+    return "cancel";
+  }
+
+  const answer = reply.trim().toLowerCase();
 
   if (answer === "s" || answer === "sim") {
     return "approve";
@@ -230,6 +239,24 @@ export async function startTerminal(): Promise<void> {
     input: stdin,
     output: stdout
   });
+
+  const interrupts = new InterruptController(rl);
+
+  const onInterrupt = () => {
+    const outcome = interrupts.handle();
+
+    if (outcome === "task_cancelled") {
+      stdout.write(chalk.yellow("\n■ Interrompendo… (Ctrl+C de novo força a saída)\n"));
+    }
+
+    if (outcome === "force_exit") {
+      stdout.write(chalk.red("\nSaída forçada.\n"));
+      process.exit(130);
+    }
+  };
+
+  rl.on("SIGINT", onInterrupt);
+  process.on("SIGINT", onInterrupt);
 
   printBanner("v1.3.1");
   printSuccess(`Workspace: ${workspace.root}`);
@@ -287,9 +314,21 @@ export async function startTerminal(): Promise<void> {
 
   try {
     while (true) {
-      const input = (
-        await rl.question(chalk.green("Você ❯ "))
-      ).trim();
+      if (interrupts.exitRequested) {
+        console.log(chalk.cyan("\nAté mais! 👋"));
+        break;
+      }
+
+      const line = await interrupts.ask(chalk.green("Você ❯ "));
+
+      if (line === null) {
+        if (!interrupts.exitRequested) {
+          console.log(chalk.gray("\n(Ctrl+C de novo para sair, ou /exit)"));
+        }
+        continue;
+      }
+
+      const input = line.trim();
 
       if (!input) {
         continue;
@@ -855,11 +894,11 @@ export async function startTerminal(): Promise<void> {
       // Limpar mensagens da conversa
       if (command === "/clear") {
         const confirmation = (
-          await rl.question(
+          await interrupts.ask(
             chalk.yellow(
               "Apagar mensagens desta conversa? (s/N) "
             )
-          )
+          ) ?? ""
         ).trim().toLowerCase();
 
         if (confirmation === "s") {
@@ -898,12 +937,12 @@ export async function startTerminal(): Promise<void> {
         }
 
         const confirmation = (
-          await rl.question(
+          await interrupts.ask(
             chalk.yellow(
               `Excluir permanentemente #${id} ` +
               `"${session.title}"? (s/N) `
             )
-          )
+          ) ?? ""
         ).trim().toLowerCase();
 
         if (confirmation !== "s") {
@@ -959,6 +998,7 @@ export async function startTerminal(): Promise<void> {
 
         const agent = new CodingAgent(provider, workspace);
         const task = journal.begin(goal);
+        const signal = interrupts.startTask();
         let atLineStart = true;
 
         stdout.write(chalk.cyan(
@@ -999,14 +1039,15 @@ export async function startTerminal(): Promise<void> {
               }
             },
             async request => {
-              const decision = await askApproval(rl, request);
+              const decision = await askApproval(interrupts, request, signal);
               atLineStart = true;
               return decision;
             },
-            change => journal.record(task, change)
+            change => journal.record(task, change),
+            signal
           );
 
-          if (!result.answer.trim()) {
+          if (!result.answer.trim() && result.stopReason === "done") {
             stdout.write("(Resposta vazia)");
           }
 
@@ -1069,6 +1110,7 @@ export async function startTerminal(): Promise<void> {
             ));
           }
         } finally {
+          interrupts.endTask();
           journal.discardIfEmpty(task);
         }
 
@@ -1077,7 +1119,7 @@ export async function startTerminal(): Promise<void> {
 
       // Desfazer as alterações da última tarefa do agente
       if (command === "/undo") {
-        await undoLastTask(rl, workspace, journal);
+        await undoLastTask(interrupts, workspace, journal);
         continue;
       }
 
@@ -1097,6 +1139,7 @@ export async function startTerminal(): Promise<void> {
       ));
 
       let received = false;
+      const signal = interrupts.startTask();
 
       try {
         const answer = await chat.send(
@@ -1105,7 +1148,8 @@ export async function startTerminal(): Promise<void> {
             received = true;
             stdout.write(token);
           },
-          info => printRetry(provider.name, info)
+          info => printRetry(provider.name, info),
+          signal
         );
 
         if (!received) {
@@ -1114,12 +1158,21 @@ export async function startTerminal(): Promise<void> {
 
         stdout.write("\n\n");
       } catch (error) {
-        console.error(chalk.red(
-          `\nErro na API: ${describeProviderError(error, provider.name)}\n`
-        ));
+        if (signal.aborted) {
+          console.log(chalk.yellow(
+            "\n■ Resposta interrompida (não foi salva no histórico).\n"
+          ));
+        } else {
+          console.error(chalk.red(
+            `\nErro na API: ${describeProviderError(error, provider.name)}\n`
+          ));
+        }
+      } finally {
+        interrupts.endTask();
       }
     }
   } finally {
+    process.off("SIGINT", onInterrupt);
     rl.close();
   }
 }

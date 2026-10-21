@@ -43,10 +43,11 @@ interface LoopOptions {
   approve?: ApprovalHandler;
   onChangeApplied?: (change: PendingChange) => void;
   retry?: RetryOptions;
+  signal?: AbortSignal;
 }
 
 export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult> {
-  const { provider, system, context, registry, onToken, onEvent, approve, onChangeApplied } = options;
+  const { provider, system, context, registry, onToken, onEvent, approve, onChangeApplied, signal } = options;
   const tools = registry.definitions();
   const usage: TokenUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
   let toolCalls = 0;
@@ -63,23 +64,49 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     },
     onCommandResult: (result: CommandResult) => {
       onEvent?.({ type: "command_end", result });
-    }
+    },
+    signal
   };
 
+  const cancelled = (steps: number): AgentRunResult => ({
+    answer: lastText,
+    steps,
+    toolCalls,
+    stopReason: "cancelled",
+    usage,
+    changedFiles
+  });
+
   for (let step = 1; step <= context.maxSteps; step += 1) {
+    if (signal?.aborted) {
+      return cancelled(step - 1);
+    }
+
     onEvent?.({ type: "step", step });
 
-    const turn = await withStreamingRetry(
-      streamToken => provider.chatWithTools(
-        { system, messages: context.history, tools },
-        streamToken
-      ),
-      onToken,
-      {
-        ...options.retry,
-        onRetry: info => onEvent?.({ type: "retry", ...info })
+    let turn;
+
+    try {
+      turn = await withStreamingRetry(
+        streamToken => provider.chatWithTools(
+          { system, messages: context.history, tools, signal },
+          streamToken
+        ),
+        onToken,
+        {
+          ...options.retry,
+          signal,
+          onRetry: info => onEvent?.({ type: "retry", ...info })
+        }
+      );
+    } catch (error) {
+      // A interrupção da requisição é cancelamento, não falha.
+      if (signal?.aborted) {
+        return cancelled(step);
       }
-    );
+
+      throw error;
+    }
 
     addUsage(usage, turn.usage);
     lastText = turn.text;
@@ -98,6 +125,10 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     const results: ToolResult[] = [];
 
     for (const call of turn.toolCalls) {
+      if (signal?.aborted) {
+        return cancelled(step);
+      }
+
       toolCalls += 1;
       onEvent?.({ type: "tool_start", name: call.name, args: call.args });
       const started = Date.now();
@@ -107,9 +138,9 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
         results.push({ callId: call.id, name: call.name, content: content || "(vazio)", isError: false });
         onEvent?.({ type: "tool_end", name: call.name, ok: true, chars: content.length, durationMs: Date.now() - started });
       } catch (error) {
-        if (error instanceof AgentCancelledError) {
-          onEvent?.({ type: "tool_end", name: call.name, ok: false, chars: 0, durationMs: Date.now() - started, error: error.message });
-          return { answer: "", steps: step, toolCalls, stopReason: "cancelled", usage, changedFiles };
+        if (error instanceof AgentCancelledError || signal?.aborted) {
+          onEvent?.({ type: "tool_end", name: call.name, ok: false, chars: 0, durationMs: Date.now() - started, error: "Tarefa cancelada pelo usuário." });
+          return cancelled(step);
         }
 
         const message = error instanceof Error ? error.message : String(error);

@@ -23,7 +23,8 @@ export interface AIProvider {
   chat(
     messages: ChatMessage[],
     onToken?: TokenHandler,
-    onUsage?: UsageHandler
+    onUsage?: UsageHandler,
+    signal?: AbortSignal
   ): Promise<string>;
 }
 
@@ -72,6 +73,7 @@ export interface AgentRequest {
   system: string;
   messages: AgentMessage[];
   tools: ToolDefinition[];
+  signal?: AbortSignal;
 }
 
 export interface AgentTurn {

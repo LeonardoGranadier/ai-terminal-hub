@@ -5,7 +5,8 @@ import type {
   AIProvider,
   ChatMessage,
   TokenHandler,
-  ToolCallingProvider
+  ToolCallingProvider,
+  UsageHandler
 } from "./types.js";
 import { chatCompletionsWithTools } from "./chat-completions-tools.js";
 import { models } from "../config/models.js";
@@ -16,7 +17,9 @@ export class DeepSeekProvider implements AIProvider, ToolCallingProvider {
 
   async chat(
     messages: ChatMessage[],
-    onToken?: TokenHandler
+    onToken?: TokenHandler,
+    _onUsage?: UsageHandler,
+    signal?: AbortSignal
   ): Promise<string> {
     const client = new OpenAI({
       apiKey: process.env.DEEPSEEK_API_KEY,
@@ -27,7 +30,7 @@ export class DeepSeekProvider implements AIProvider, ToolCallingProvider {
       model: this.model,
       messages,
       stream: true
-    });
+    }, { signal });
 
     let answer = "";
 

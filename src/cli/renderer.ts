@@ -96,7 +96,9 @@ export function printDiff(diff: string): void {
 // Mostra o status e as últimas linhas; a saída completa vai apenas para o modelo.
 export function printCommandResult(result: CommandResult, tailLines = 12): void {
   const seconds = (result.durationMs / 1000).toFixed(1);
-  const status = result.timedOut
+  const status = result.cancelled
+    ? chalk.yellow(`■ interrompido (${seconds} s)`)
+    : result.timedOut
     ? chalk.red(`✗ tempo esgotado (${seconds} s)`)
     : result.exitCode === 0
       ? chalk.green(`✓ exit 0 (${seconds} s)`)
