@@ -61,7 +61,9 @@ export interface ToolResult {
 
 export type AgentMessage =
   | { role: "user"; content: string }
-  | { role: "assistant"; content: string; toolCalls: ToolCall[] }
+  // reasoning: raciocínio devolvido por alguns modelos (ex.: deepseek-reasoner),
+  // que precisa ser reenviado durante a mesma tarefa.
+  | { role: "assistant"; content: string; toolCalls: ToolCall[]; reasoning?: string }
   | { role: "tool"; results: ToolResult[] };
 
 export interface AgentRequest {
@@ -74,6 +76,7 @@ export interface AgentTurn {
   text: string;
   toolCalls: ToolCall[];
   usage: TokenUsage | null;
+  reasoning?: string;
 }
 
 export interface ToolCallingProvider {

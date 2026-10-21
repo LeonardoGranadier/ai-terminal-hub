@@ -1,12 +1,16 @@
 import OpenAI from "openai";
 import type {
+  AgentRequest,
+  AgentTurn,
   AIProvider,
   ChatMessage,
-  TokenHandler
+  TokenHandler,
+  ToolCallingProvider
 } from "./types.js";
+import { chatCompletionsWithTools } from "./chat-completions-tools.js";
 import { models } from "../config/models.js";
 
-export class GrokProvider implements AIProvider {
+export class GrokProvider implements AIProvider, ToolCallingProvider {
   name = "Grok";
   model = models.grok;
 
@@ -38,5 +42,21 @@ export class GrokProvider implements AIProvider {
     }
 
     return answer;
+  }
+
+  async chatWithTools(
+    request: AgentRequest,
+    onToken?: TokenHandler
+  ): Promise<AgentTurn> {
+    if (!this.model) {
+      throw new Error("Configure XAI_MODEL no .env");
+    }
+
+    const client = new OpenAI({
+      apiKey: process.env.XAI_API_KEY,
+      baseURL: "https://api.x.ai/v1"
+    });
+
+    return chatCompletionsWithTools(client, this.model, request, onToken);
   }
 }

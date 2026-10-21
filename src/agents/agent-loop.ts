@@ -77,7 +77,8 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     context.add({
       role: "assistant",
       content: turn.text,
-      toolCalls: turn.toolCalls
+      toolCalls: turn.toolCalls,
+      reasoning: turn.reasoning
     });
 
     if (turn.toolCalls.length === 0) {
