@@ -18,7 +18,16 @@ import {
 export type AgentEvent =
   | { type: "step"; step: number }
   | { type: "tool_start"; name: string; args: Record<string, unknown> }
-  | { type: "tool_end"; name: string; ok: boolean; chars: number; durationMs: number; error?: string }
+  | {
+      type: "tool_end";
+      name: string;
+      args: Record<string, unknown>;
+      step: number;
+      ok: boolean;
+      chars: number;
+      durationMs: number;
+      error?: string;
+    }
   | { type: "command_end"; result: CommandResult }
   | { type: "retry"; attempt: number; maxAttempts: number; delayMs: number; error: unknown };
 
@@ -136,16 +145,16 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
       try {
         const content = await registry.execute(call.name, call.args, toolContext);
         results.push({ callId: call.id, name: call.name, content: content || "(vazio)", isError: false });
-        onEvent?.({ type: "tool_end", name: call.name, ok: true, chars: content.length, durationMs: Date.now() - started });
+        onEvent?.({ type: "tool_end", name: call.name, args: call.args, step, ok: true, chars: content.length, durationMs: Date.now() - started });
       } catch (error) {
         if (error instanceof AgentCancelledError || signal?.aborted) {
-          onEvent?.({ type: "tool_end", name: call.name, ok: false, chars: 0, durationMs: Date.now() - started, error: "Tarefa cancelada pelo usuário." });
+          onEvent?.({ type: "tool_end", name: call.name, args: call.args, step, ok: false, chars: 0, durationMs: Date.now() - started, error: "Tarefa cancelada pelo usuário." });
           return cancelled(step);
         }
 
         const message = error instanceof Error ? error.message : String(error);
         results.push({ callId: call.id, name: call.name, content: message, isError: true });
-        onEvent?.({ type: "tool_end", name: call.name, ok: false, chars: 0, durationMs: Date.now() - started, error: message });
+        onEvent?.({ type: "tool_end", name: call.name, args: call.args, step, ok: false, chars: 0, durationMs: Date.now() - started, error: message });
       }
     }
 

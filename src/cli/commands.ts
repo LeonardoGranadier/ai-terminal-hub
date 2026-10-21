@@ -46,6 +46,8 @@ export function helpText(): string {
     "/agent PEDIDO  Tarefa avulsa com o agente (edições e comandos pedem aprovação)",
     "/chat MSG      Mensagem avulsa no chat simples",
     "/undo          Desfazer as alterações da última tarefa do agente",
+    "/log           Últimas chamadas de ferramentas do agente",
+    "/log ID        Argumentos completos de uma chamada",
     "/costs         Mostrar custo estimado da sessão",
     "/stats         Mostrar estatísticas gerais",
     "/exit          Sair",

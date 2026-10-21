@@ -2,6 +2,7 @@ import chalk from "chalk";
 import { homedir } from "node:os";
 import { stdout } from "node:process";
 import type { CommandResult } from "../tools/run-command.js";
+import type { StoredToolCall } from "../database/tool-log.js";
 
 const LOGO = [
   "   █████╗ ██╗    ██╗  ██╗██╗   ██╗██████╗",
@@ -152,4 +153,65 @@ export function printCommandResult(result: CommandResult, tailLines = 12): void 
   for (const line of lines.slice(-tailLines)) {
     console.log(chalk.gray(`    │ ${line}`));
   }
+}
+
+function formatTime(date: Date): string {
+  return date.toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit"
+  });
+}
+
+export function printToolCallList(calls: StoredToolCall[]): void {
+  if (calls.length === 0) {
+    console.log(chalk.gray("Nenhuma chamada de ferramenta registrada neste projeto."));
+    return;
+  }
+
+  console.log(chalk.bold("\nÚLTIMAS CHAMADAS DE FERRAMENTAS\n"));
+
+  let lastRun = "";
+
+  for (const call of calls) {
+    // Separa visualmente as tarefas (cada /agent gera um run_id).
+    if (call.runId !== lastRun) {
+      console.log(chalk.gray(`  ── ${formatTime(call.createdAt)} · ${call.provider} · ${call.model}`));
+      lastRun = call.runId;
+    }
+
+    const status = call.ok ? chalk.green("✓") : chalk.red("✗");
+    const action = formatToolAction(call.tool, call.args);
+    const error = call.ok ? "" : chalk.red(` — ${call.error ?? "erro"}`);
+
+    console.log(`  ${status} ${chalk.gray(`#${call.id}`)} ${action}${error}`);
+  }
+
+  console.log(chalk.gray("\nUse /log ID para ver os argumentos completos.\n"));
+}
+
+export function printToolCallDetail(call: StoredToolCall): void {
+  console.log(chalk.bold(`\nCHAMADA #${call.id} · ${call.tool}\n`));
+  console.log(chalk.gray(`  ${formatTime(call.createdAt)} · ${call.provider} · ${call.model} · etapa ${call.step}`));
+  console.log(chalk.gray(`  ${call.durationMs} ms · saída: ${call.outputChars} caracteres`));
+  console.log(call.ok ? chalk.green("  Status: ok") : chalk.red(`  Status: erro — ${call.error ?? ""}`));
+  console.log(chalk.bold("\n  Argumentos:"));
+
+  for (const [key, value] of Object.entries(call.args)) {
+    const text = typeof value === "string" ? value : JSON.stringify(value);
+
+    // Strings com quebra de linha (old_text, new_text, content) são mostradas em bloco.
+    if (typeof value === "string" && value.includes("\n")) {
+      console.log(chalk.cyan(`  ${key}:`));
+      for (const line of text.split("\n")) {
+        console.log(chalk.gray("  │ ") + line);
+      }
+    } else {
+      console.log(`${chalk.cyan(`  ${key}:`)} ${JSON.stringify(value)}`);
+    }
+  }
+
+  console.log();
 }

@@ -84,7 +84,7 @@ function extractDetail(message: string): string {
   return current.replace(/^\d{3}\s+/, "");
 }
 
-function redact(text: string): string {
+export function redact(text: string): string {
   return text
     .replace(/sk-[A-Za-z0-9_-]{8,}/g, "sk-***")
     .replace(/AIza[0-9A-Za-z_-]{10,}/g, "AIza***")

@@ -43,12 +43,21 @@ import {
 import { ProjectContext } from "../workspace/project-context.js";
 import { ChangeJournal } from "../workspace/change-journal.js";
 import { sqliteJournalStore } from "../database/journal.js";
+import {
+  getToolCall,
+  listToolCalls,
+  pruneToolCalls,
+  saveToolCall
+} from "../database/tool-log.js";
+import { randomUUID } from "node:crypto";
 import { InterruptController } from "./interrupts.js";
 import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
 import { helpText } from "./commands.js";
 import {
   formatToolAction,
+  printToolCallDetail,
+  printToolCallList,
   printCommandResult,
   printDiff,
   printBanner,
@@ -327,6 +336,7 @@ export async function startTerminal(): Promise<void> {
   }
 
   let mode: "agent" | "chat" = "agent";
+  let toolLogWarned = false;
 
   // Executa uma tarefa do Coding Agent (alterações e comandos exigem aprovação)
   const runAgentTask = async (goal: string): Promise<void> => {
@@ -345,7 +355,28 @@ export async function startTerminal(): Promise<void> {
     const agent = new CodingAgent(provider, workspace, chat.getHistory());
     const task = journal.begin(goal);
     const signal = interrupts.startTask();
+    const runId = randomUUID();
     let atLineStart = true;
+
+    // O registro de ferramentas é auxiliar: uma falha nele não interrompe a tarefa.
+    const logToolCall = (record: Parameters<typeof saveToolCall>[0]): void => {
+      try {
+        saveToolCall(record);
+      } catch (error) {
+        if (!toolLogWarned) {
+          toolLogWarned = true;
+          console.log(chalk.yellow(
+            `Aviso: não foi possível gravar o registro de ferramentas (${error instanceof Error ? error.message : String(error)}).`
+          ));
+        }
+      }
+    };
+
+    try {
+      pruneToolCalls(workspace.root);
+    } catch {
+      // Sem limpeza nesta execução; o próximo início tenta de novo.
+    }
 
     stdout.write(chalk.gray(
       `\nAgente • ${provider.name} • ${provider.model}\n`
@@ -368,6 +399,22 @@ export async function startTerminal(): Promise<void> {
             stdout.write(chalk.gray(
               `  ⏺ ${formatToolAction(event.name, event.args)}\n`
             ));
+          }
+
+          if (event.type === "tool_end") {
+            logToolCall({
+              workspaceRoot: workspace.root,
+              runId,
+              provider: chat.getProviderName(),
+              model: provider.model,
+              step: event.step,
+              tool: event.name,
+              args: event.args,
+              ok: event.ok,
+              error: event.error,
+              outputChars: event.chars,
+              durationMs: event.durationMs
+            });
           }
 
           if (event.type === "tool_end" && !event.ok) {
@@ -1208,6 +1255,24 @@ export async function startTerminal(): Promise<void> {
         }
 
         console.log(chalk.cyan(describeMode(mode)));
+        continue;
+      }
+
+      // Histórico das chamadas de ferramentas do agente neste workspace
+      if (command === "/log") {
+        if (argument) {
+          const id = parseId(argument);
+          const call = id === null ? null : getToolCall(workspace.root, id);
+
+          if (!call) {
+            console.log(chalk.red("Registro não encontrado. Use /log para ver os IDs."));
+          } else {
+            printToolCallDetail(call);
+          }
+        } else {
+          printToolCallList(listToolCalls(workspace.root));
+        }
+
         continue;
       }
 

@@ -124,4 +124,24 @@ ON usage_records(session_id);
 
   CREATE INDEX IF NOT EXISTS idx_agent_tasks_workspace
     ON agent_tasks(workspace_root, id);
+
+  -- Auditoria das chamadas de ferramentas do agente (/log)
+  CREATE TABLE IF NOT EXISTS tool_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_root TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    step INTEGER NOT NULL,
+    tool TEXT NOT NULL,
+    args_json TEXT NOT NULL,
+    ok INTEGER NOT NULL,
+    error TEXT,
+    output_chars INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_tool_calls_workspace
+    ON tool_calls(workspace_root, id);
 `);
