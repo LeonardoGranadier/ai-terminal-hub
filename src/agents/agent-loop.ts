@@ -11,6 +11,7 @@ import type { PendingChange } from "../tools/edit-file.js";
 import { withStreamingRetry, type RetryOptions } from "../core/retry.js";
 import {
   AgentCancelledError,
+  ToolDeniedError,
   type ApprovalHandler,
   type ToolRegistry
 } from "./tool-registry.js";
@@ -27,6 +28,8 @@ export type AgentEvent =
       chars: number;
       durationMs: number;
       error?: string;
+      // Presente quando a falha foi uma recusa do usuário na aprovação.
+      denied?: "file" | "command";
     }
   | { type: "command_end"; result: CommandResult }
   | { type: "retry"; attempt: number; maxAttempts: number; delayMs: number; error: unknown };
@@ -154,7 +157,8 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
 
         const message = error instanceof Error ? error.message : String(error);
         results.push({ callId: call.id, name: call.name, content: message, isError: true });
-        onEvent?.({ type: "tool_end", name: call.name, args: call.args, step, ok: false, chars: 0, durationMs: Date.now() - started, error: message });
+        const denied = error instanceof ToolDeniedError ? error.kind : undefined;
+        onEvent?.({ type: "tool_end", name: call.name, args: call.args, step, ok: false, chars: 0, durationMs: Date.now() - started, error: message, denied });
       }
     }
 

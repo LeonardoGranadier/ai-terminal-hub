@@ -46,6 +46,18 @@ export class AgentCancelledError extends Error {
   }
 }
 
+// Recusa do usuário numa aprovação: a mensagem completa orienta o modelo,
+// e `kind` permite à interface mostrar só um aviso curto.
+export class ToolDeniedError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "file" | "command"
+  ) {
+    super(message);
+    this.name = "ToolDeniedError";
+  }
+}
+
 export interface Tool extends ToolDefinition {
   execute(args: ToolArgs, context: ToolExecutionContext): Promise<string> | string;
 }
@@ -311,9 +323,10 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
       }
 
       if (decision === "deny") {
-        throw new Error(
+        throw new ToolDeniedError(
           `O usuário NEGOU a execução de "${command}". Nada foi executado. ` +
-          "Não repita o mesmo comando; pergunte ou siga sem ele."
+          "Não repita o mesmo comando; pergunte ou siga sem ele.",
+          "command"
         );
       }
 
@@ -366,9 +379,10 @@ async function requestChange(
   }
 
   if (decision === "deny") {
-    throw new Error(
+    throw new ToolDeniedError(
       `O usuário NEGOU a alteração em ${change.path}. Nada foi gravado. ` +
-      "Não repita a mesma proposta; pergunte ou ajuste a abordagem."
+      "Não repita a mesma proposta; pergunte ou ajuste a abordagem.",
+      "file"
     );
   }
 

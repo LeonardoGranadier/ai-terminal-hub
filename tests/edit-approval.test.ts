@@ -153,6 +153,32 @@ describe("edição com aprovação", () => {
     assert.ok(toolMessage?.role === "tool" && toolMessage.results[0].content.includes("NEGOU"));
   });
 
+  it("marca a recusa no evento para a interface mostrar um aviso curto", async () => {
+    const provider = new FakeProvider([
+      editTurn(),
+      { text: "Ok.", toolCalls: [], usage: null }
+    ]);
+    const context = new AgentContext(workspace, 5);
+    context.add({ role: "user", content: "mude" });
+    const ends: { denied?: string; error?: string }[] = [];
+
+    await runAgentLoop({
+      provider,
+      system: "sys",
+      context,
+      registry: createDefaultTools(workspace),
+      approve: async () => "deny",
+      onEvent: event => {
+        if (event.type === "tool_end") {
+          ends.push({ denied: event.denied, error: event.error });
+        }
+      }
+    });
+
+    assert.equal(ends[0].denied, "file");
+    assert.match(ends[0].error ?? "", /NEGOU/);
+  });
+
   it("encerra a tarefa quando o usuário cancela", async () => {
     const { result, provider } = await runWith("cancel", [editTurn()]);
 

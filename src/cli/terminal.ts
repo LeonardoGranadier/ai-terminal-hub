@@ -419,8 +419,15 @@ export async function startTerminal(): Promise<void> {
           }
 
           if (event.type === "tool_end" && !event.ok) {
+            // Recusas mostram um aviso curto; a explicação completa vai ao modelo e ao /log.
+            const text = event.denied === "file"
+              ? "Alteração negada"
+              : event.denied === "command"
+                ? "Comando negado"
+                : event.error;
+
             stdout.write(chalk.yellow(
-              `    ✗ ${event.error}\n`
+              `    ✗ ${text}\n`
             ));
           }
 
