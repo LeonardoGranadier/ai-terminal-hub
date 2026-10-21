@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { getConfiguredModels } from "../src/config/models.js";
+import { getConfiguredModels, models } from "../src/config/models.js";
 
 const keys = ["XAI_MODEL", "XAI_MODELS", "GROK_MODEL", "GROK_MODELS", "DEEPSEEK_MODEL", "DEEPSEEK_MODELS"];
 const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
@@ -16,6 +16,13 @@ afterEach(() => {
 });
 
 describe("getConfiguredModels", () => {
+  it("inclui o modelo padrão efetivo mesmo sem variável no .env", () => {
+    for (const key of keys) delete process.env[key];
+
+    assert.deepEqual(getConfiguredModels("deepseek"), [models.deepseek]);
+    assert.equal(getConfiguredModels("gemini")[0], models.gemini);
+  });
+
   it("Grok lista XAI_MODEL e XAI_MODELS", () => {
     for (const key of keys) delete process.env[key];
     process.env.XAI_MODEL = "grok-a";

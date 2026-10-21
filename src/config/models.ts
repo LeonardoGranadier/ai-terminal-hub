@@ -51,12 +51,14 @@ export function getConfiguredModels(
   const multipleModels = modelEnvironmentKeys[provider]
     .flatMap(key => (process.env[key] ?? "").split(","));
 
-  const models = [
+  // models[provider] é o padrão efetivo (com fallback), o mesmo usado pelo provedor.
+  const list = [
+    models[provider],
     ...defaultModels,
     ...multipleModels
   ]
     .map(model => model.trim())
     .filter(model => model.length > 0);
 
-  return [...new Set(models)];
+  return [...new Set(list)];
 }
