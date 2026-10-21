@@ -347,7 +347,7 @@ export async function startTerminal(): Promise<void> {
     const signal = interrupts.startTask();
     let atLineStart = true;
 
-    stdout.write(chalk.cyan(
+    stdout.write(chalk.gray(
       `\nAgente • ${provider.name} • ${provider.model}\n`
     ));
 
