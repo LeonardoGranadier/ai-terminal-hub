@@ -122,11 +122,18 @@ export function applyChange(
     throw new Error("O arquivo foi modificado desde a proposta. Alteração não aplicada.");
   }
 
+  writeFileAtomic(fullPath, change.after);
+
+  return change.path;
+}
+
+// Grava em arquivo temporário no mesmo diretório e renomeia, preservando permissões.
+export function writeFileAtomic(fullPath: string, content: string): void {
   const mode = statSync(fullPath).mode;
   const tempPath = `${fullPath}.ai-hub-${process.pid}-${Date.now()}.tmp`;
 
   try {
-    writeFileSync(tempPath, change.after, { encoding: "utf8", mode, flag: "wx" });
+    writeFileSync(tempPath, content, { encoding: "utf8", mode, flag: "wx" });
     renameSync(tempPath, fullPath);
   } catch (error) {
     if (existsSync(tempPath)) {
@@ -135,8 +142,6 @@ export function applyChange(
 
     throw error;
   }
-
-  return change.path;
 }
 
 function resolveNewFile(workspace: ProjectContext, filePath: string): string {
@@ -180,6 +185,6 @@ function assertContentSize(content: string): void {
   }
 }
 
-function hashContent(content: string): string {
+export function hashContent(content: string): string {
   return createHash("sha256").update(content).digest("hex");
 }

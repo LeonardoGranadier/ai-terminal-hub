@@ -37,6 +37,7 @@ export function helpText(): string {
     "/files         Listar arquivos do projeto",
     "/read PATH     Ler um arquivo do projeto",
     "/agent PEDIDO  Executar uma tarefa com o agente (edições e comandos pedem aprovação)",
+    "/undo          Desfazer as alterações da última tarefa do agente",
     "/costs         Mostrar custo estimado da sessão",
     "/stats         Mostrar estatísticas gerais",
     "/exit          Sair",

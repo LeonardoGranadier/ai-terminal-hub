@@ -33,7 +33,7 @@ export type ApprovalHandler = (request: ApprovalRequest) => Promise<ApprovalDeci
 export interface ToolExecutionContext {
   // Sem handler, toda alteração ou comando é negado.
   approve?: ApprovalHandler;
-  onFileChanged?: (path: string) => void;
+  onChangeApplied?: (change: PendingChange) => void;
   onCommandResult?: (result: CommandResult) => void;
 }
 
@@ -368,7 +368,7 @@ async function requestChange(
   }
 
   const path = applyChange(workspace, change);
-  context.onFileChanged?.(path);
+  context.onChangeApplied?.(change);
 
   return change.kind === "create"
     ? `Arquivo ${path} criado com aprovação do usuário.`

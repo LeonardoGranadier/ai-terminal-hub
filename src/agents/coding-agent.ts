@@ -15,6 +15,7 @@ import {
   type ToolRegistry
 } from "./tool-registry.js";
 import type { ProjectContext } from "../workspace/project-context.js";
+import type { PendingChange } from "../tools/edit-file.js";
 
 export function buildSystemPrompt(workspace: ProjectContext): string {
   return [
@@ -51,7 +52,8 @@ export class CodingAgent {
     goal: string,
     onToken?: TokenHandler,
     onEvent?: (event: AgentEvent) => void,
-    approve?: ApprovalHandler
+    approve?: ApprovalHandler,
+    onChangeApplied?: (change: PendingChange) => void
   ): Promise<AgentRunResult> {
     this.context.add({ role: "user", content: goal });
 
@@ -62,7 +64,8 @@ export class CodingAgent {
       registry: this.registry,
       onToken,
       onEvent,
-      approve
+      approve,
+      onChangeApplied
     });
   }
 }

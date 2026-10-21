@@ -39,6 +39,7 @@ import {
 } from "../database/stats.js";
 
 import { ProjectContext } from "../workspace/project-context.js";
+import { ChangeJournal } from "../workspace/change-journal.js";
 import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
 import { helpText } from "./commands.js";
@@ -92,6 +93,65 @@ function parseId(value: string): number | null {
   const id = Number(value.trim());
 
   return Number.isSafeInteger(id) ? id : null;
+}
+
+// Mostra o que será revertido, pede confirmação e reverte só arquivos intactos.
+async function undoLastTask(
+  rl: ReturnType<typeof createInterface>,
+  workspace: ProjectContext,
+  journal: ChangeJournal
+): Promise<void> {
+  const plan = journal.planUndo(workspace);
+
+  if (!plan) {
+    console.log(chalk.gray("Nenhuma alteração do agente para desfazer nesta sessão."));
+    return;
+  }
+
+  console.log(chalk.yellow(`\n↶ Desfazer tarefa: "${plan.task.label}"\n`));
+
+  for (const step of plan.steps) {
+    if (step.conflict) {
+      console.log(chalk.red(`  ✗ ${step.path}: ${step.conflict} (será mantido)`));
+      continue;
+    }
+
+    console.log(chalk.bold(
+      step.action === "delete" ? `  Remover ${step.path}` : `  Restaurar ${step.path}`
+    ));
+    printDiff(step.diff);
+    console.log();
+  }
+
+  if (plan.steps.every(step => step.conflict)) {
+    console.log(chalk.yellow("Nada pode ser revertido automaticamente. Use git diff para revisar."));
+    return;
+  }
+
+  const answer = (await rl.question(chalk.yellow(
+    "Confirmar? [s] sim  [n] não ❯ "
+  ))).trim().toLowerCase();
+
+  if (answer !== "s" && answer !== "sim") {
+    console.log(chalk.gray("Nada foi revertido."));
+    return;
+  }
+
+  const report = journal.applyUndo(workspace, plan);
+
+  for (const path of report.reverted) {
+    console.log(chalk.green(`  ✓ ${path} revertido`));
+  }
+
+  for (const skipped of report.skipped) {
+    console.log(chalk.red(`  ✗ ${skipped.path}: ${skipped.reason}`));
+  }
+
+  if (journal.size() > 0) {
+    console.log(chalk.gray(`Ainda há ${journal.size()} tarefa(s) anterior(es); use /undo de novo para continuar.`));
+  }
+
+  console.log();
 }
 
 // Texto salvo no histórico: resposta final mais o que de fato mudou.
@@ -153,6 +213,7 @@ function showHelp(): void {
 
 export async function startTerminal(): Promise<void> {
   const workspace = new ProjectContext();
+  const journal = new ChangeJournal();
 
   const rl = createInterface({
     input: stdin,
@@ -886,6 +947,7 @@ export async function startTerminal(): Promise<void> {
         }
 
         const agent = new CodingAgent(provider, workspace);
+        const task = journal.begin(goal);
         let atLineStart = true;
 
         stdout.write(chalk.cyan(
@@ -925,7 +987,8 @@ export async function startTerminal(): Promise<void> {
               const decision = await askApproval(rl, request);
               atLineStart = true;
               return decision;
-            }
+            },
+            change => journal.record(task, change)
           );
 
           if (!result.answer.trim()) {
@@ -945,7 +1008,7 @@ export async function startTerminal(): Promise<void> {
               console.log(chalk.green(`  • ${file}`));
             }
 
-            console.log(chalk.gray("Revise com git diff."));
+            console.log(chalk.gray("Revise com git diff. Para desfazer esta tarefa: /undo"));
           } else if (result.stopReason === "cancelled") {
             console.log(chalk.gray("Nenhum arquivo foi alterado."));
           }
@@ -987,8 +1050,23 @@ export async function startTerminal(): Promise<void> {
           console.error(chalk.red(
             `\nErro no agente: ${message}\n`
           ));
+
+          // Alterações aprovadas antes do erro continuam no disco.
+          if (task.files.length > 0) {
+            console.log(chalk.yellow(
+              `Arquivos já alterados: ${task.files.map(file => file.path).join(", ")}. Use /undo para reverter.\n`
+            ));
+          }
+        } finally {
+          journal.discardIfEmpty(task);
         }
 
+        continue;
+      }
+
+      // Desfazer as alterações da última tarefa do agente
+      if (command === "/undo") {
+        await undoLastTask(rl, workspace, journal);
         continue;
       }
 

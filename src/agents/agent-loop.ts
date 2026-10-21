@@ -7,6 +7,7 @@ import type {
 } from "../providers/types.js";
 import type { AgentContext } from "./agent-context.js";
 import type { CommandResult } from "../tools/run-command.js";
+import type { PendingChange } from "../tools/edit-file.js";
 import {
   AgentCancelledError,
   type ApprovalHandler,
@@ -38,10 +39,11 @@ interface LoopOptions {
   onToken?: TokenHandler;
   onEvent?: (event: AgentEvent) => void;
   approve?: ApprovalHandler;
+  onChangeApplied?: (change: PendingChange) => void;
 }
 
 export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult> {
-  const { provider, system, context, registry, onToken, onEvent, approve } = options;
+  const { provider, system, context, registry, onToken, onEvent, approve, onChangeApplied } = options;
   const tools = registry.definitions();
   const usage: TokenUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
   let toolCalls = 0;
@@ -49,10 +51,12 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
   const changedFiles: string[] = [];
   const toolContext = {
     approve,
-    onFileChanged: (path: string) => {
-      if (!changedFiles.includes(path)) {
-        changedFiles.push(path);
+    onChangeApplied: (change: PendingChange) => {
+      if (!changedFiles.includes(change.path)) {
+        changedFiles.push(change.path);
       }
+
+      onChangeApplied?.(change);
     },
     onCommandResult: (result: CommandResult) => {
       onEvent?.({ type: "command_end", result });
