@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { loadSettings } from "../config/settings.js";
 
 const blockedNames = new Set([
   ".env",
@@ -29,7 +30,10 @@ const allowedExtensions = new Set([
   ".svelte"
 ]);
 
-export const MAX_FILE_BYTES = 100_000;
+// Limite por arquivo para leitura e edição (MAX_FILE_BYTES no .env; padrão 100 KB).
+export function maxFileBytes(): number {
+  return loadSettings().maxFileBytes;
+}
 
 export function isSensitiveFile(filePath: string): boolean {
   const name = basename(filePath).toLowerCase();

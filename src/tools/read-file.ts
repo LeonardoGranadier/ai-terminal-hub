@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import {
   assertReadableFile,
-  MAX_FILE_BYTES
+  maxFileBytes
 } from "../workspace/file-permissions.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 
@@ -15,8 +15,10 @@ export function readProjectFile(
 
   const size = statSync(fullPath).size;
 
-  if (size > MAX_FILE_BYTES) {
-    throw new Error(`Arquivo muito grande. Limite: ${MAX_FILE_BYTES / 1000} KB.`);
+  const limit = maxFileBytes();
+
+  if (size > limit) {
+    throw new Error(`Arquivo muito grande. Limite: ${limit / 1000} KB.`);
   }
 
   return readFileSync(fullPath, "utf8");

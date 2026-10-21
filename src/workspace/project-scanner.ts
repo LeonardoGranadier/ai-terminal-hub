@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { listProjectFiles } from "../tools/list-files.js";
 import type { ProjectContext } from "./project-context.js";
+import { loadSettings } from "../config/settings.js";
 
 export interface ProjectScan {
   root: string;
@@ -11,7 +12,7 @@ export interface ProjectScan {
 
 export function scanProject(
   workspace: ProjectContext,
-  maxFiles = 100
+  maxFiles = loadSettings().maxListFiles
 ): ProjectScan {
   const packageJsonPath = join(workspace.root, "package.json");
   let packageName: string | null = null;

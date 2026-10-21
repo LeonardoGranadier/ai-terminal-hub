@@ -13,7 +13,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { createUnifiedDiff } from "./diff.js";
 import {
   assertWritableFile,
-  MAX_FILE_BYTES
+  maxFileBytes
 } from "../workspace/file-permissions.js";
 import { isIgnoredName } from "../workspace/ignore-rules.js";
 import type { ProjectContext } from "../workspace/project-context.js";
@@ -47,8 +47,10 @@ export function prepareEdit(
 
   assertEditablePath(path);
 
-  if (statSync(fullPath).size > MAX_FILE_BYTES) {
-    throw new Error(`Arquivo muito grande para edição. Limite: ${MAX_FILE_BYTES / 1000} KB.`);
+  const limit = maxFileBytes();
+
+  if (statSync(fullPath).size > limit) {
+    throw new Error(`Arquivo muito grande para edição. Limite: ${limit / 1000} KB.`);
   }
 
   const before = readFileSync(fullPath, "utf8");
@@ -180,8 +182,10 @@ function assertEditablePath(path: string): void {
 }
 
 function assertContentSize(content: string): void {
-  if (Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) {
-    throw new Error(`Conteúdo resultante excede ${MAX_FILE_BYTES / 1000} KB.`);
+  const limit = maxFileBytes();
+
+  if (Buffer.byteLength(content, "utf8") > limit) {
+    throw new Error(`Conteúdo resultante excede ${limit / 1000} KB.`);
   }
 }
 

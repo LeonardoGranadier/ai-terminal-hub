@@ -99,6 +99,8 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 | `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `GEMINI_MODEL`, `XAI_MODEL`, `DEEPSEEK_MODEL` | Modelo padrão de cada provedor. |
 | `OPENAI_MODELS`, `ANTHROPIC_MODELS`, `GEMINI_MODELS`, `GROK_MODELS`, `DEEPSEEK_MODELS` | Lista de modelos, separados por vírgula, para `/models` e `/use`. |
 | `MAX_AGENT_STEPS` | Máximo de etapas por tarefa do agente (padrão: 8). |
+| `MAX_FILE_BYTES` | Tamanho máximo de arquivo para leitura e edição (padrão: 100000). |
+| `MAX_LIST_FILES` | Máximo de arquivos exibidos por `/files` (padrão: 100). |
 | `COMMAND_TIMEOUT_MS` | Tempo limite de cada comando (padrão: 120000). |
 | `AI_HUB_DB_PATH` | Caminho alternativo do banco SQLite (padrão: `data/ai-hub.db`). |
 
@@ -109,7 +111,7 @@ Os preços usados no custo estimado ficam em `src/config/pricing.ts`. Os valores
 O agente foi feito para **não agir sem você**, mas **não é um sandbox**:
 
 - **Workspace:** leitura e escrita só dentro da pasta atual. Caminhos com `..`, absolutos e symlinks que apontam para fora são bloqueados.
-- **Arquivos sensíveis:** `.env*`, `.npmrc` e chaves SSH nunca são lidos nem editados. Edições em `.git`, `node_modules`, `dist` e `build` são bloqueadas. Só extensões de texto conhecidas são aceitas, com limite de 100 KB por arquivo.
+- **Arquivos sensíveis:** `.env*`, `.npmrc` e chaves SSH nunca são lidos nem editados. Edições em `.git`, `node_modules`, `dist` e `build` são bloqueadas. Só extensões de texto conhecidas são aceitas, com limite de tamanho por arquivo (`MAX_FILE_BYTES`, padrão 100 KB).
 - **Edições:** o diff aparece antes. O arquivo é conferido de novo na hora de gravar e, se mudou durante a aprovação, a alteração é recusada. A gravação é atômica.
 - **Comandos:** não há shell, então pipes, `&&` e redirecionamentos são recusados. Só são permitidos:
   - `npm test` e `npm run <script>`;
