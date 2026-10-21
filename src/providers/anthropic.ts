@@ -19,7 +19,7 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
   async chat(
     messages: ChatMessage[],
     onToken?: TokenHandler,
-    _onUsage?: UsageHandler,
+    onUsage?: UsageHandler,
     signal?: AbortSignal
   ): Promise<string> {
     const client = new Anthropic({
@@ -39,7 +39,15 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
       onToken?.(text);
     });
 
-    await stream.finalMessage();
+    const final = await stream.finalMessage();
+    const input = final.usage.input_tokens;
+    const output = final.usage.output_tokens;
+
+    onUsage?.({
+      inputTokens: input,
+      outputTokens: output,
+      totalTokens: input + output
+    });
 
     return answer;
   }

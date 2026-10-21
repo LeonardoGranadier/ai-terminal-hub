@@ -18,7 +18,7 @@ export class GrokProvider implements AIProvider, ToolCallingProvider {
   async chat(
     messages: ChatMessage[],
     onToken?: TokenHandler,
-    _onUsage?: UsageHandler,
+    onUsage?: UsageHandler,
     signal?: AbortSignal
   ): Promise<string> {
     if (!this.model) {
@@ -33,7 +33,8 @@ export class GrokProvider implements AIProvider, ToolCallingProvider {
     const stream = await client.chat.completions.create({
       model: this.model,
       messages,
-      stream: true
+      stream: true,
+      stream_options: { include_usage: true }
     }, { signal });
 
     let answer = "";
@@ -42,6 +43,14 @@ export class GrokProvider implements AIProvider, ToolCallingProvider {
       const text = chunk.choices[0]?.delta?.content ?? "";
       answer += text;
       onToken?.(text);
+
+      if (chunk.usage) {
+        onUsage?.({
+          inputTokens: chunk.usage.prompt_tokens,
+          outputTokens: chunk.usage.completion_tokens,
+          totalTokens: chunk.usage.total_tokens
+        });
+      }
     }
 
     return answer;

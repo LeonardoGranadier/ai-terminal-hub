@@ -23,7 +23,7 @@ export class GeminiProvider implements AIProvider, ToolCallingProvider {
   async chat(
     messages: ChatMessage[],
     onToken?: TokenHandler,
-    _onUsage?: UsageHandler,
+    onUsage?: UsageHandler,
     signal?: AbortSignal
   ): Promise<string> {
     const ai = new GoogleGenAI({
@@ -47,6 +47,17 @@ export class GeminiProvider implements AIProvider, ToolCallingProvider {
       const text = chunk.text ?? "";
       answer += text;
       onToken?.(text);
+
+      const metadata = chunk.usageMetadata;
+
+      if (metadata) {
+        // Tokens de raciocínio são cobrados como saída.
+        onUsage?.({
+          inputTokens: metadata.promptTokenCount ?? null,
+          outputTokens: (metadata.candidatesTokenCount ?? 0) + (metadata.thoughtsTokenCount ?? 0),
+          totalTokens: metadata.totalTokenCount ?? null
+        });
+      }
     }
 
     return answer;
