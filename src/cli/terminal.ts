@@ -53,8 +53,7 @@ import {
   printDiff,
   printBanner,
   printError,
-  printFileList,
-  printSuccess
+  printFileList
 } from "./renderer.js";
 
 const keys: Record<ProviderName, string> = {
@@ -278,21 +277,15 @@ export async function startTerminal(): Promise<void> {
   rl.on("SIGINT", onInterrupt);
   process.on("SIGINT", onInterrupt);
 
-  printBanner("v1.3.1");
-  printSuccess(`Workspace: ${workspace.root}`);
-
-  if (journal.size() > 0) {
-    console.log(chalk.gray(
-      `${journal.size()} tarefa(s) do agente neste projeto podem ser desfeitas com /undo.`
-    ));
-  }
-
   const available = providerNames.filter(
     name => Boolean(process.env[keys[name]]?.trim())
   );
 
   if (available.length === 0) {
-    console.log(chalk.red("Nenhuma API configurada."));
+    printBanner(workspace.root, []);
+    console.log(chalk.red(
+      "Nenhuma API configurada. Preencha as chaves no .env do AI Terminal Hub."
+    ));
     rl.close();
     return;
   }
@@ -306,6 +299,7 @@ export async function startTerminal(): Promise<void> {
 
   // Recupera automaticamente a última conversa salva.
   const last = getLastSession();
+  let conversation = "nova conversa";
 
   if (last && available.includes(last.provider)) {
     const provider = createProvider(last.provider);
@@ -317,26 +311,20 @@ export async function startTerminal(): Promise<void> {
       last.provider
     );
 
-    console.log(chalk.green(
-      `✓ Conversa #${last.id} recuperada automaticamente`
-    ));
-  } else {
-    console.log(chalk.green(
-      "✓ Nova conversa pronta"
-    ));
+    conversation = `conversa #${last.id}`;
   }
 
-  console.log(chalk.gray(
-    `Provedor: ${chat.getProvider().name}`
-  ));
+  printBanner(workspace.root, [
+    `${chat.getProvider().name} · ${chat.getProvider().model}`,
+    conversation,
+    "/help"
+  ]);
 
-  console.log(chalk.gray(
-    `Modelo: ${chat.getProvider().model}`
-  ));
-
-  console.log(chalk.gray(
-    `${describeMode("agent")}\nDigite /help para ajuda.\n`
-  ));
+  if (journal.size() > 0) {
+    console.log(chalk.gray(
+      `${journal.size()} tarefa(s) do agente neste projeto podem ser desfeitas com /undo.\n`
+    ));
+  }
 
   let mode: "agent" | "chat" = "agent";
 
@@ -522,7 +510,11 @@ export async function startTerminal(): Promise<void> {
         break;
       }
 
-      const line = await interrupts.ask(chalk.green("Você ❯ "));
+      const prompt = mode === "chat"
+        ? `${chalk.gray("chat")} ${chalk.green.bold("❯")} `
+        : `${chalk.green.bold("❯")} `;
+
+      const line = await interrupts.ask(prompt);
 
       if (line === null) {
         if (!interrupts.exitRequested) {

@@ -1,13 +1,50 @@
 import chalk from "chalk";
+import { homedir } from "node:os";
+import { stdout } from "node:process";
 import type { CommandResult } from "../tools/run-command.js";
 
-export function printBanner(version: string): void {
-  console.log(chalk.cyan(`
-╔══════════════════════════════════════╗
-║          AI TERMINAL HUB             ║
-║               ${version.padEnd(21)}║
-╚══════════════════════════════════════╝
-`));
+const LOGO = [
+  "   █████╗ ██╗    ██╗  ██╗██╗   ██╗██████╗",
+  "  ██╔══██╗██║    ██║  ██║██║   ██║██╔══██╗",
+  "  ███████║██║    ███████║██║   ██║██████╔╝",
+  "  ██╔══██║██║    ██╔══██║██║   ██║██╔══██╗",
+  "  ██║  ██║██║    ██║  ██║╚██████╔╝██████╔╝",
+  "  ╚═╝  ╚═╝╚═╝    ╚═╝  ╚═╝ ╚═════╝ ╚═════╝"
+];
+
+const LOGO_WIDTH = Math.max(...LOGO.map(line => line.length));
+
+// Mostra a pasta pessoal como "~", como no prompt do shell.
+export function shortenHome(path: string, home = homedir()): string {
+  if (path === home) {
+    return "~";
+  }
+
+  return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+}
+
+export function printBanner(workspaceRoot: string, details: string[]): void {
+  const columns = stdout.columns ?? 80;
+
+  console.log();
+
+  // Em terminais estreitos o logo quebraria; usa o nome em texto.
+  if (columns > LOGO_WIDTH) {
+    console.log(chalk.cyan(LOGO.join("\n")));
+  } else {
+    console.log(chalk.cyan.bold("  AI HUB"));
+  }
+
+  console.log();
+  console.log(
+    `${chalk.bold("Coding Agent")} ${chalk.gray("·")} Workspace: ${chalk.cyan(shortenHome(workspaceRoot))}`
+  );
+
+  if (details.length > 0) {
+    console.log(chalk.gray(details.join(" · ")));
+  }
+
+  console.log();
 }
 
 export function printSuccess(message: string): void {
