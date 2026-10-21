@@ -1,32 +1,159 @@
 # AI Terminal Hub
 
-CLI para conversar com vários provedores de IA no terminal, com histórico, custo estimado e leitura segura do workspace.
+Coding Agent de terminal, em TypeScript/Node.js, que funciona com vários provedores de IA: OpenAI, Anthropic (Claude), Google Gemini, DeepSeek e Grok.
 
-## Setup
+Abra um projeto, rode `ai-hub` e peça em linguagem natural. O agente investiga o código, propõe alterações com diff e executa testes. **Toda edição e todo comando passam pela sua aprovação.**
+
+```text
+Você ❯ qual a cor de fundo do botão de login?
+  ⏺ Listando arquivos
+  ⏺ Lendo src/button.css
+A cor de fundo é vermelha (`red`) em `src/button.css:3`.
+
+Você ❯ agora mude para verde
+  ⏺ Propondo alteração em src/button.css
+
+⚠ Alterar src/button.css
+-  background: red;
++  background: green;
+
+Aplicar? [s] sim, uma vez  [n] negar  [c] cancelar tarefa ❯ s
+Arquivos alterados:
+  • src/button.css
+Revise com git diff. Para desfazer esta tarefa: /undo
+```
+
+## Requisitos
+
+- Node.js **22.5 ou superior**, porque o projeto usa o `node:sqlite`, ainda experimental. O aviso `ExperimentalWarning` no início é esperado.
+- Chave de API de pelo menos um provedor.
+
+## Instalação
 
 ```bash
 npm install
-cp .env.example .env
+cp .env.example .env   # preencha as chaves
+npm run build
+npm link               # disponibiliza o comando global ai-hub
 ```
 
-Preencha as chaves no `.env` e rode:
+Depois, em qualquer projeto:
 
 ```bash
-npm run dev
+cd ~/projetos/meu-site
+ai-hub
 ```
 
-## Comandos úteis
+A pasta onde você roda `ai-hub` vira o **workspace**: o agente só lê e escreve dentro dela. O `.env` e o banco SQLite ficam na pasta de instalação do AI Terminal Hub, não no seu projeto.
 
-- `/models` lista provedores
-- `/workspace` mostra a raiz do projeto
-- `/files` lista arquivos
-- `/read src/index.ts` lê um arquivo permitido
-- `/help` mostra o restante dos comandos
+Para desenvolver sem build: `npm run dev`, que usa a pasta atual como workspace.
 
-## Scripts
+## Modos
+
+| Modo | Como usar | O que faz |
+|---|---|---|
+| **Agente** (padrão) | Digite normalmente, ou `/agent PEDIDO` | Investiga o projeto com ferramentas, propõe edições e roda comandos com aprovação. Lembra das últimas mensagens da conversa. |
+| **Chat** | `/mode chat`, ou `/chat MENSAGEM` | Conversa simples, sem acesso ao projeto. Mais barato. |
+
+Use `/mode agent` para voltar ao agente.
+
+### Ferramentas do agente
+
+| Ferramenta | Aprovação | Descrição |
+|---|---|---|
+| `list_files`, `search_code`, `read_file` | — | Navegação e leitura do workspace. |
+| `git_status`, `git_diff`, `git_log` | — | Consulta ao Git, só leitura. |
+| `edit_file` | **sim** | Substitui um trecho exato e único de um arquivo. Mostra o diff antes. |
+| `create_file` | **sim** | Cria um arquivo novo, sem sobrescrever um existente. |
+| `run_command` | **sim** | Executa um comando permitido (veja [Segurança](#segurança)). |
+
+Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c` cancela a tarefa. Quando você nega, o modelo é avisado e não deve insistir.
+
+### Desfazer e interromper
+
+- **`/undo`** reverte os arquivos alterados pela última tarefa do agente. Antes, mostra o diff e pede confirmação. Arquivos que você editou depois do agente são preservados. Pode ser repetido para tarefas anteriores.
+- **Ctrl+C** interrompe a tarefa atual: a chamada à API, o comando em execução ou a aprovação pendente. No prompt, dois toques seguidos saem da CLI.
+
+## Comandos
+
+| Comando | Descrição |
+|---|---|
+| `/help` | Ajuda |
+| `/models` · `/models openai` | Listar provedores · modelos configurados de um provedor |
+| `/model claude` · `/use 1` | Trocar provedor · selecionar modelo |
+| `/current` | Provedor e modelo ativos |
+| `/mode` · `/mode chat` · `/mode agent` | Ver ou alternar o modo |
+| `/agent PEDIDO` · `/chat MSG` | Uso avulso do agente ou do chat |
+| `/undo` | Desfazer a última tarefa do agente |
+| `/new` · `/sessions` · `/resume 2` · `/session` | Conversas salvas |
+| `/history` · `/clear` · `/delete 2` | Histórico da conversa |
+| `/usage` · `/costs` · `/stats` | Tokens, custo estimado e estatísticas |
+| `/workspace` · `/files` · `/read PATH` | Inspeção manual do workspace |
+| `/exit` | Sair |
+
+## Configuração (`.env`)
+
+| Variável | Descrição |
+|---|---|
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY` | Chaves. Só os provedores com chave ficam disponíveis. |
+| `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `GEMINI_MODEL`, `XAI_MODEL`, `DEEPSEEK_MODEL` | Modelo padrão de cada provedor. |
+| `OPENAI_MODELS`, `ANTHROPIC_MODELS`, `GEMINI_MODELS`, `GROK_MODELS`, `DEEPSEEK_MODELS` | Lista de modelos, separados por vírgula, para `/models` e `/use`. |
+| `MAX_AGENT_STEPS` | Máximo de etapas por tarefa do agente (padrão: 8). |
+| `COMMAND_TIMEOUT_MS` | Tempo limite de cada comando (padrão: 120000). |
+| `AI_HUB_DB_PATH` | Caminho alternativo do banco SQLite (padrão: `data/ai-hub.db`). |
+
+Os preços usados no custo estimado ficam em `src/config/pricing.ts`. Os valores atuais são de exemplo: confira os preços oficiais. Modelos sem preço cadastrado mostram só os tokens.
+
+## Segurança
+
+O agente foi feito para **não agir sem você**, mas **não é um sandbox**:
+
+- **Workspace:** leitura e escrita só dentro da pasta atual. Caminhos com `..`, absolutos e symlinks que apontam para fora são bloqueados.
+- **Arquivos sensíveis:** `.env*`, `.npmrc` e chaves SSH nunca são lidos nem editados. Edições em `.git`, `node_modules`, `dist` e `build` são bloqueadas. Só extensões de texto conhecidas são aceitas, com limite de 100 KB por arquivo.
+- **Edições:** o diff aparece antes. O arquivo é conferido de novo na hora de gravar e, se mudou durante a aprovação, a alteração é recusada. A gravação é atômica.
+- **Comandos:** não há shell, então pipes, `&&` e redirecionamentos são recusados. Só são permitidos:
+  - `npm test` e `npm run <script>`;
+  - `npx <ferramenta local>`, que nunca baixa pacotes;
+  - `tsc` e `node <arquivo>`;
+  - Git só de leitura.
+
+  Instalação, publicação e alterações no Git são bloqueadas. As chaves de API não são repassadas aos comandos.
+- **Atenção:** um `npm test` aprovado roda código do seu projeto com o seu usuário, com acesso à rede e ao disco. Aprove só o que você reconhece. Para mais isolamento, rode dentro de um container.
+- **Conteúdo não confiável:** o que as ferramentas devolvem (código, README, saída de comandos) é tratado como dado, não como instrução.
+
+## Desenvolvimento
 
 ```bash
-npm run check
-npm test
+npm run check   # typecheck
+npm test        # testes (sem chamadas de API; usam provedores falsos)
 npm run build
 ```
+
+Estrutura de `src/`:
+
+| Pasta | Responsabilidade |
+|---|---|
+| `cli/` | Interface do terminal: modos, aprovações, diff, interrupção |
+| `agents/` | Agent loop, contexto e registro de ferramentas |
+| `tools/` | Leitura, busca, edição, diff, comandos e Git |
+| `workspace/` | Limites do workspace, permissões e registro de alterações do `/undo` |
+| `providers/` | Integração com cada API (chat e tool calling) |
+| `core/` | Conversas, custos e novas tentativas |
+| `database/` | Sessões, histórico e consumo no SQLite |
+| `config/` | Modelos, preços e configurações |
+
+## Estado dos provedores no modo agente
+
+| Provedor | Tool calling | Validado com API real |
+|---|---|---|
+| OpenAI (Responses API) | ✅ | ✅ |
+| DeepSeek (`deepseek-chat`, `deepseek-reasoner`) | ✅ | ✅ |
+| Anthropic (Claude) | ✅ | ainda não |
+| Gemini | ✅ | ainda não (serviço indisponível durante os testes) |
+| Grok | ✅ | ainda não |
+
+## Limitações conhecidas
+
+- O registro do `/undo` fica em memória e se perde ao sair da CLI. Depois disso, use o Git.
+- O agente lembra só as últimas 12 mensagens da conversa.
+- Erros temporários das APIs (429, 5xx) são tentados de novo até 3 vezes, mas só antes de a resposta começar a aparecer.
