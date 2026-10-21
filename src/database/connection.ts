@@ -7,11 +7,14 @@ const currentDir = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(currentDir, "../..");
 const dataDir = resolve(projectRoot, "data");
 
-mkdirSync(dataDir, { recursive: true });
+// AI_HUB_DB_PATH permite outro arquivo (ou ":memory:" nos testes).
+const dbPath = process.env.AI_HUB_DB_PATH || resolve(dataDir, "ai-hub.db");
 
-export const db = new DatabaseSync(
-  resolve(dataDir, "ai-hub.db")
-);
+if (dbPath !== ":memory:") {
+  mkdirSync(dirname(dbPath), { recursive: true });
+}
+
+export const db = new DatabaseSync(dbPath);
 
 db.exec(`
   PRAGMA foreign_keys = ON;

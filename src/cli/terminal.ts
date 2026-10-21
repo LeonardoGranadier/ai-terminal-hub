@@ -1,4 +1,4 @@
-import { getSessionUsage, saveUsage } from "../database/usage.js";
+import { getSessionUsage } from "../database/usage.js";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import chalk from "chalk";
@@ -7,6 +7,7 @@ import { ChatManager } from "../core/chat.js";
 import { createProvider } from "../providers/index.js";
 import { supportsTools } from "../providers/types.js";
 import { CodingAgent } from "../agents/coding-agent.js";
+import type { AgentRunResult } from "../agents/agent-loop.js";
 import type {
   ApprovalDecision,
   ApprovalRequest
@@ -91,6 +92,20 @@ function parseId(value: string): number | null {
   const id = Number(value.trim());
 
   return Number.isSafeInteger(id) ? id : null;
+}
+
+// Texto salvo no histórico: resposta final mais o que de fato mudou.
+function agentSummary(result: AgentRunResult): string {
+  const parts = [
+    result.answer.trim() ||
+      (result.stopReason === "cancelled" ? "(tarefa cancelada)" : "(sem resposta final)")
+  ];
+
+  if (result.changedFiles.length > 0) {
+    parts.push(`[Arquivos alterados pelo agente: ${result.changedFiles.join(", ")}]`);
+  }
+
+  return parts.join("\n\n");
 }
 
 // Pede aprovação explícita; qualquer resposta diferente de "s" ou "c" nega.
@@ -956,19 +971,12 @@ export async function startTerminal(): Promise<void> {
             (cost ? ` • custo estimado ${formatUSD(cost.totalCost)}` : "")
           ));
 
-          // Registra o consumo na conversa atual, quando já existe uma.
-          const sessionId = chat.getSessionId();
-
-          if (sessionId !== null) {
-            saveUsage({
-              session_id: sessionId,
-              provider: chat.getProviderName(),
-              model: provider.model,
-              input_tokens: inputTokens,
-              output_tokens: outputTokens,
-              total_tokens: inputTokens + outputTokens
-            });
-          }
+          // Registra pedido, resposta e consumo na conversa (cria a sessão se preciso).
+          chat.recordAgentRun(
+            goal,
+            agentSummary(result),
+            result.usage
+          );
 
           console.log();
         } catch (error) {

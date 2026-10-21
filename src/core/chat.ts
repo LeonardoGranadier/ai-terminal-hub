@@ -109,7 +109,26 @@ export class ChatManager {
       onUsage
     );
 
-    // Cria a sessão somente após resposta bem-sucedida
+    this.recordExchange(prompt, answer, tokenUsage);
+
+    return answer;
+  }
+
+  // Registra uma execução do /agent na conversa: pedido, resposta final e consumo
+  recordAgentRun(
+    goal: string,
+    answer: string,
+    usage: TokenUsage
+  ): void {
+    this.recordExchange(goal, answer, usage);
+  }
+
+  // Cria a sessão se necessário, salva a troca e o consumo
+  private recordExchange(
+    prompt: string,
+    answer: string,
+    tokenUsage: TokenUsage | null
+  ): void {
     if (this.sessionId === null) {
       const session = createSession(
         this.providerName,
@@ -140,18 +159,14 @@ export class ChatManager {
 
     // Registra o consumo quando a API fornece métricas
     if (tokenUsage !== null) {
-      const usage: TokenUsage = tokenUsage;
-
       saveUsage({
         session_id: this.sessionId,
         provider: this.providerName,
         model: this.provider.model,
-        input_tokens: usage.inputTokens,
-        output_tokens: usage.outputTokens,
-        total_tokens: usage.totalTokens
+        input_tokens: tokenUsage.inputTokens,
+        output_tokens: tokenUsage.outputTokens,
+        total_tokens: tokenUsage.totalTokens
       });
     }
-
-    return answer;
   }
 }
