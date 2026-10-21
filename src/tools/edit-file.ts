@@ -43,6 +43,46 @@ export function stripLineNumbers(text: string): string | null {
   return lines.map(line => line.replace(NUMBERED_LINE, "")).join("\n");
 }
 
+// Remove `count` espaços do início de cada linha não vazia; null se alguma tiver menos.
+export function dedentBy(text: string, count: number): string | null {
+  const lines = text.split("\n");
+  const prefix = " ".repeat(count);
+
+  if (!lines.every(line => line.trim() === "" || line.startsWith(prefix))) {
+    return null;
+  }
+
+  return lines
+    .map(line => (line.startsWith(prefix) ? line.slice(count) : line.replace(/^ +/, "")))
+    .join("\n");
+}
+
+// Modelos às vezes removem os números de linha do read_file mas deixam o recuo
+// de alinhamento. Testa recuos crescentes e aceita só se o trecho ficar único.
+function findWithExtraIndent(
+  content: string,
+  oldText: string,
+  newText: string
+): { oldText: string; newText: string } | null {
+  const indents = oldText
+    .split("\n")
+    .filter(line => line.trim() !== "")
+    .map(line => line.length - line.trimStart().length);
+
+  const maxExtra = indents.length > 0 ? Math.min(...indents) : 0;
+
+  for (let extra = 1; extra <= maxExtra; extra += 1) {
+    const candidate = dedentBy(oldText, extra);
+
+    if (candidate && content.split(candidate).length - 1 === 1) {
+      const dedentedNew = dedentBy(newText, extra);
+      return dedentedNew === null ? null : { oldText: candidate, newText: dedentedNew };
+    }
+  }
+
+  return null;
+}
+
 export function prepareEdit(
   workspace: ProjectContext,
   filePath: string,
@@ -76,10 +116,16 @@ export function prepareEdit(
     if (strippedOld && before.includes(strippedOld)) {
       oldText = strippedOld;
       newText = stripLineNumbers(newText) ?? newText;
+    } else {
+      const reindented = findWithExtraIndent(before, oldText, newText);
 
-      if (oldText === newText) {
-        throw new Error("old_text e new_text são iguais; nada a alterar.");
+      if (reindented) {
+        ({ oldText, newText } = reindented);
       }
+    }
+
+    if (oldText === newText) {
+      throw new Error("old_text e new_text são iguais; nada a alterar.");
     }
   }
 

@@ -28,6 +28,7 @@ import { createUnifiedDiff } from "../src/tools/diff.js";
 import {
   applyChange,
   prepareCreate,
+  dedentBy,
   prepareEdit,
   stripLineNumbers
 } from "../src/tools/edit-file.js";
@@ -191,6 +192,37 @@ describe("edit-file", () => {
     assert.match(change.diff, /-  background: red;\n\+  background: blue;/);
     applyChange(workspace, change);
     assert.equal(read("src/button.css"), ".login {\n  color: white;\n  background: blue;\n}\n");
+  });
+
+  it("aceita old_text com recuo extra deixado pelos números de linha (caso real do gpt-5-mini)", () => {
+    const change = prepareEdit(
+      workspace,
+      "src/button.css",
+      "    .login {\n      color: white;\n      background: red;\n    }\n  ",
+      "    .login {\n      color: white;\n      background: blue;\n    }\n  "
+    );
+
+    applyChange(workspace, change);
+    assert.equal(read("src/button.css"), ".login {\n  color: white;\n  background: blue;\n}\n");
+  });
+
+  it("remove só o recuo extra, preservando o recuo real do trecho", () => {
+    // Trecho interno ao bloco: recuo real de 2 espaços + 4 extras.
+    const change = prepareEdit(workspace, "src/button.css", "      background: red;", "      background: blue;");
+
+    applyChange(workspace, change);
+    assert.equal(read("src/button.css"), ".login {\n  color: white;\n  background: blue;\n}\n");
+  });
+
+  it("não aplica o recuo quando o trecho continua ambíguo ou inexistente", () => {
+    writeFileSync(join(root, "src", "dup.css"), "a {\n  x: 1;\n}\nb {\n  x: 1;\n}\n");
+    assert.throws(() => prepareEdit(workspace, "src/dup.css", "    x: 1;", "    x: 2;"), /não encontrado/);
+    assert.throws(() => prepareEdit(workspace, "src/button.css", "    nada: 1;", "    nada: 2;"), /não encontrado/);
+  });
+
+  it("dedentBy exige o recuo em todas as linhas não vazias", () => {
+    assert.equal(dedentBy("    a\n\n      b", 4), "a\n\n  b");
+    assert.equal(dedentBy("    a\n  b", 4), null);
   });
 
   it("stripLineNumbers só remove quando todas as linhas têm o prefixo", () => {
