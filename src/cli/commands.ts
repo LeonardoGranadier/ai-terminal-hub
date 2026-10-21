@@ -17,6 +17,10 @@ export function parseCommand(input: string): ParsedCommand {
 export function helpText(): string {
   return [
     "",
+    "Digite em linguagem natural: no modo agente, a IA investiga o projeto,",
+    "propõe alterações (com diff) e roda comandos, sempre pedindo aprovação.",
+    "Ctrl+C interrompe a tarefa atual; duas vezes no prompt, sai.",
+    "",
     "Comandos:",
     "",
     "/help          Mostrar ajuda",
@@ -36,7 +40,11 @@ export function helpText(): string {
     "/workspace     Mostrar projeto atual",
     "/files         Listar arquivos do projeto",
     "/read PATH     Ler um arquivo do projeto",
-    "/agent PEDIDO  Executar uma tarefa com o agente (edições e comandos pedem aprovação)",
+    "/mode          Mostrar modo atual (agent ou chat)",
+    "/mode chat     Texto livre vai para o chat simples, sem ferramentas",
+    "/mode agent    Texto livre vai para o agente (padrão)",
+    "/agent PEDIDO  Tarefa avulsa com o agente (edições e comandos pedem aprovação)",
+    "/chat MSG      Mensagem avulsa no chat simples",
     "/undo          Desfazer as alterações da última tarefa do agente",
     "/costs         Mostrar custo estimado da sessão",
     "/stats         Mostrar estatísticas gerais",

@@ -98,6 +98,12 @@ function parseId(value: string): number | null {
   return Number.isSafeInteger(id) ? id : null;
 }
 
+function describeMode(mode: "agent" | "chat"): string {
+  return mode === "agent"
+    ? "Modo: agente (lê o projeto; edições e comandos pedem aprovação). /mode chat para conversa simples."
+    : "Modo: chat simples (sem acesso ao projeto). /mode agent para voltar ao agente.";
+}
+
 function printRetry(provider: string, info: RetryInfo): void {
   const seconds = (info.delayMs / 1000).toFixed(1);
 
@@ -309,8 +315,185 @@ export async function startTerminal(): Promise<void> {
   ));
 
   console.log(chalk.gray(
-    "Digite /help para ajuda.\n"
+    `${describeMode("agent")}\nDigite /help para ajuda.\n`
   ));
+
+  let mode: "agent" | "chat" = "agent";
+
+  // Executa uma tarefa do Coding Agent (alterações e comandos exigem aprovação)
+  const runAgentTask = async (goal: string): Promise<void> => {
+    const provider = chat.getProvider();
+
+    if (!supportsTools(provider)) {
+      console.log(chalk.red(
+        `${provider.name} ainda não suporta o modo agente.`
+      ));
+      console.log(chalk.gray(
+        "Troque de provedor com /model ou use /mode chat."
+      ));
+      return;
+    }
+
+    const agent = new CodingAgent(provider, workspace, chat.getHistory());
+    const task = journal.begin(goal);
+    const signal = interrupts.startTask();
+    let atLineStart = true;
+
+    stdout.write(chalk.cyan(
+      `\nAgente • ${provider.name} • ${provider.model}\n`
+    ));
+
+    try {
+      const result = await agent.run(
+        goal,
+        token => {
+          stdout.write(token);
+          atLineStart = token.endsWith("\n");
+        },
+        event => {
+          if (!atLineStart) {
+            stdout.write("\n");
+            atLineStart = true;
+          }
+
+          if (event.type === "tool_start") {
+            stdout.write(chalk.gray(
+              `  ⏺ ${formatToolAction(event.name, event.args)}\n`
+            ));
+          }
+
+          if (event.type === "tool_end" && !event.ok) {
+            stdout.write(chalk.yellow(
+              `    ✗ ${event.error}\n`
+            ));
+          }
+
+          if (event.type === "command_end") {
+            printCommandResult(event.result);
+          }
+
+          if (event.type === "retry") {
+            printRetry(provider.name, event);
+          }
+        },
+        async request => {
+          const decision = await askApproval(interrupts, request, signal);
+          atLineStart = true;
+          return decision;
+        },
+        change => journal.record(task, change),
+        signal
+      );
+
+      if (!result.answer.trim() && result.stopReason === "done") {
+        stdout.write("(Resposta vazia)");
+      }
+
+      stdout.write("\n\n");
+
+      if (result.stopReason === "cancelled") {
+        console.log(chalk.yellow("Tarefa cancelada."));
+      }
+
+      if (result.changedFiles.length > 0) {
+        console.log(chalk.green("Arquivos alterados:"));
+
+        for (const file of result.changedFiles) {
+          console.log(chalk.green(`  • ${file}`));
+        }
+
+        console.log(chalk.gray("Revise com git diff. Para desfazer esta tarefa: /undo"));
+      } else if (result.stopReason === "cancelled") {
+        console.log(chalk.gray("Nenhum arquivo foi alterado."));
+      }
+
+      if (result.stopReason === "limit_reached") {
+        console.log(chalk.yellow(
+          `Limite de ${result.steps} etapas atingido antes da resposta final. Ajuste MAX_AGENT_STEPS se necessário.`
+        ));
+      }
+
+      const inputTokens = result.usage.inputTokens ?? 0;
+      const outputTokens = result.usage.outputTokens ?? 0;
+      const cost = calculateCost({
+        provider: chat.getProviderName(),
+        model: provider.model,
+        inputTokens,
+        outputTokens
+      });
+
+      console.log(chalk.gray(
+        `${result.steps} etapa(s) • ${result.toolCalls} ferramenta(s) • ` +
+        `${inputTokens} tokens entrada / ${outputTokens} saída` +
+        (cost ? ` • custo estimado ${formatUSD(cost.totalCost)}` : "")
+      ));
+
+      // Registra pedido, resposta e consumo na conversa (cria a sessão se preciso).
+      chat.recordAgentRun(
+        goal,
+        agentSummary(result),
+        result.usage
+      );
+
+      console.log();
+    } catch (error) {
+      console.error(chalk.red(
+        `\nErro no agente: ${describeProviderError(error, provider.name)}\n`
+      ));
+
+      // Alterações aprovadas antes do erro continuam no disco.
+      if (task.files.length > 0) {
+        console.log(chalk.yellow(
+          `Arquivos já alterados: ${task.files.map(file => file.path).join(", ")}. Use /undo para reverter.\n`
+        ));
+      }
+    } finally {
+      interrupts.endTask();
+      journal.discardIfEmpty(task);
+    }
+  };
+
+  // Envia uma mensagem de chat simples, sem ferramentas, com streaming
+  const runChat = async (input: string): Promise<void> => {
+    const provider = chat.getProvider();
+
+    stdout.write(chalk.cyan(
+      `\n${provider.name} ❯ `
+    ));
+
+    let received = false;
+    const signal = interrupts.startTask();
+
+    try {
+      const answer = await chat.send(
+        input,
+        token => {
+          received = true;
+          stdout.write(token);
+        },
+        info => printRetry(provider.name, info),
+        signal
+      );
+
+      if (!received) {
+        stdout.write(answer || "(Resposta vazia)");
+      }
+
+      stdout.write("\n\n");
+    } catch (error) {
+      if (signal.aborted) {
+        console.log(chalk.yellow(
+          "\n■ Resposta interrompida (não foi salva no histórico).\n"
+        ));
+      } else {
+        console.error(chalk.red(
+          `\nErro na API: ${describeProviderError(error, provider.name)}\n`
+        ));
+      }
+    } finally {
+      interrupts.endTask();
+    }
+  };
 
   try {
     while (true) {
@@ -984,136 +1167,35 @@ export async function startTerminal(): Promise<void> {
           continue;
         }
 
-        const provider = chat.getProvider();
+        await runAgentTask(goal);
+        continue;
+      }
 
-        if (!supportsTools(provider)) {
-          console.log(chalk.red(
-            `${provider.name} ainda não suporta o modo agente.`
-          ));
-          console.log(chalk.gray(
-            "Troque de provedor com /model."
-          ));
+      // Mensagem avulsa no chat simples, sem ferramentas
+      if (command === "/chat") {
+        const message = input.slice("/chat".length).trim();
+
+        if (!message) {
+          console.log(chalk.yellow("Uso: /chat explique o que é uma closure"));
           continue;
         }
 
-        const agent = new CodingAgent(provider, workspace);
-        const task = journal.begin(goal);
-        const signal = interrupts.startTask();
-        let atLineStart = true;
+        await runChat(message);
+        continue;
+      }
 
-        stdout.write(chalk.cyan(
-          `\nAgente • ${provider.name} • ${provider.model}\n`
-        ));
-
-        try {
-          const result = await agent.run(
-            goal,
-            token => {
-              stdout.write(token);
-              atLineStart = token.endsWith("\n");
-            },
-            event => {
-              if (!atLineStart) {
-                stdout.write("\n");
-                atLineStart = true;
-              }
-
-              if (event.type === "tool_start") {
-                stdout.write(chalk.gray(
-                  `  ⏺ ${formatToolAction(event.name, event.args)}\n`
-                ));
-              }
-
-              if (event.type === "tool_end" && !event.ok) {
-                stdout.write(chalk.yellow(
-                  `    ✗ ${event.error}\n`
-                ));
-              }
-
-              if (event.type === "command_end") {
-                printCommandResult(event.result);
-              }
-
-              if (event.type === "retry") {
-                printRetry(provider.name, event);
-              }
-            },
-            async request => {
-              const decision = await askApproval(interrupts, request, signal);
-              atLineStart = true;
-              return decision;
-            },
-            change => journal.record(task, change),
-            signal
-          );
-
-          if (!result.answer.trim() && result.stopReason === "done") {
-            stdout.write("(Resposta vazia)");
-          }
-
-          stdout.write("\n\n");
-
-          if (result.stopReason === "cancelled") {
-            console.log(chalk.yellow("Tarefa cancelada."));
-          }
-
-          if (result.changedFiles.length > 0) {
-            console.log(chalk.green("Arquivos alterados:"));
-
-            for (const file of result.changedFiles) {
-              console.log(chalk.green(`  • ${file}`));
-            }
-
-            console.log(chalk.gray("Revise com git diff. Para desfazer esta tarefa: /undo"));
-          } else if (result.stopReason === "cancelled") {
-            console.log(chalk.gray("Nenhum arquivo foi alterado."));
-          }
-
-          if (result.stopReason === "limit_reached") {
-            console.log(chalk.yellow(
-              `Limite de ${result.steps} etapas atingido antes da resposta final. Ajuste MAX_AGENT_STEPS se necessário.`
-            ));
-          }
-
-          const inputTokens = result.usage.inputTokens ?? 0;
-          const outputTokens = result.usage.outputTokens ?? 0;
-          const cost = calculateCost({
-            provider: chat.getProviderName(),
-            model: provider.model,
-            inputTokens,
-            outputTokens
-          });
-
-          console.log(chalk.gray(
-            `${result.steps} etapa(s) • ${result.toolCalls} ferramenta(s) • ` +
-            `${inputTokens} tokens entrada / ${outputTokens} saída` +
-            (cost ? ` • custo estimado ${formatUSD(cost.totalCost)}` : "")
-          ));
-
-          // Registra pedido, resposta e consumo na conversa (cria a sessão se preciso).
-          chat.recordAgentRun(
-            goal,
-            agentSummary(result),
-            result.usage
-          );
-
-          console.log();
-        } catch (error) {
-          console.error(chalk.red(
-            `\nErro no agente: ${describeProviderError(error, provider.name)}\n`
-          ));
-
-          // Alterações aprovadas antes do erro continuam no disco.
-          if (task.files.length > 0) {
-            console.log(chalk.yellow(
-              `Arquivos já alterados: ${task.files.map(file => file.path).join(", ")}. Use /undo para reverter.\n`
-            ));
-          }
-        } finally {
-          interrupts.endTask();
-          journal.discardIfEmpty(task);
+      // Alternar entre agente (padrão) e chat simples
+      if (command === "/mode") {
+        if (argument === "agent" || argument === "agente") {
+          mode = "agent";
+        } else if (argument === "chat") {
+          mode = "chat";
+        } else if (argument) {
+          console.log(chalk.red("Use /mode agent ou /mode chat."));
+          continue;
         }
 
+        console.log(chalk.cyan(describeMode(mode)));
         continue;
       }
 
@@ -1131,44 +1213,11 @@ export async function startTerminal(): Promise<void> {
         continue;
       }
 
-      // Enviar mensagem para a IA com streaming
-      const provider = chat.getProvider();
-
-      stdout.write(chalk.cyan(
-        `\n${provider.name} ❯ `
-      ));
-
-      let received = false;
-      const signal = interrupts.startTask();
-
-      try {
-        const answer = await chat.send(
-          input,
-          token => {
-            received = true;
-            stdout.write(token);
-          },
-          info => printRetry(provider.name, info),
-          signal
-        );
-
-        if (!received) {
-          stdout.write(answer || "(Resposta vazia)");
-        }
-
-        stdout.write("\n\n");
-      } catch (error) {
-        if (signal.aborted) {
-          console.log(chalk.yellow(
-            "\n■ Resposta interrompida (não foi salva no histórico).\n"
-          ));
-        } else {
-          console.error(chalk.red(
-            `\nErro na API: ${describeProviderError(error, provider.name)}\n`
-          ));
-        }
-      } finally {
-        interrupts.endTask();
+      // Mensagem livre: vai para o modo atual
+      if (mode === "agent") {
+        await runAgentTask(input);
+      } else {
+        await runChat(input);
       }
     }
   } finally {
