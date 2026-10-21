@@ -151,7 +151,7 @@ Estrutura de `src/`:
 | OpenAI (Responses API) | ✅ | ✅ |
 | DeepSeek (`deepseek-flash`, `deepseek-v4-pro`) | ✅ | ✅ |
 | Anthropic (Claude) | ✅ | ainda não |
-| Gemini | ✅ | ainda não (serviço indisponível durante os testes) |
+| Gemini (`gemini-3.8-flash`) | ✅ | ✅ |
 | Grok | ✅ | ainda não |
 
 ## Limitações conhecidas
