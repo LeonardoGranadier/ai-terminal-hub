@@ -104,7 +104,7 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 | `COMMAND_TIMEOUT_MS` | Tempo limite de cada comando (padrão: 120000). |
 | `AI_HUB_DB_PATH` | Caminho alternativo do banco SQLite (padrão: `data/ai-hub.db`). |
 
-Os preços usados no custo estimado ficam em `src/config/pricing.ts`. Os valores atuais são de exemplo: confira os preços oficiais. Modelos sem preço cadastrado mostram só os tokens.
+Os preços usados no custo estimado ficam em `src/config/pricing.ts`. São os preços públicos consultados em 21/10/2026, e o arquivo indica a fonte de cada um. A estimativa não considera cache de entrada nem descontos. No DeepSeek, usa o preço de pico, que é o mais alto. Modelos sem preço cadastrado mostram só os tokens.
 
 ## Segurança
 
@@ -149,7 +149,7 @@ Estrutura de `src/`:
 | Provedor | Tool calling | Validado com API real |
 |---|---|---|
 | OpenAI (Responses API) | ✅ | ✅ |
-| DeepSeek (`deepseek-chat`, `deepseek-reasoner`) | ✅ | ✅ |
+| DeepSeek (`deepseek-flash`, `deepseek-v4-pro`) | ✅ | ✅ |
 | Anthropic (Claude) | ✅ | ainda não |
 | Gemini | ✅ | ainda não (serviço indisponível durante os testes) |
 | Grok | ✅ | ainda não |

@@ -21,7 +21,7 @@ export const models: Record<ProviderName, string> = {
     process.env.GEMINI_MODEL || "gemini-3.8-flash",
   grok: process.env.XAI_MODEL || "",
   deepseek:
-    process.env.DEEPSEEK_MODEL || "deepseek-chat"
+    process.env.DEEPSEEK_MODEL || "deepseek-flash"
 };
 
 // Variáveis lidas por provedor, em ordem de prioridade.

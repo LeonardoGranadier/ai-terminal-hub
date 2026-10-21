@@ -41,9 +41,13 @@ describe("getConfiguredModels", () => {
 
   it("outros provedores mantêm o padrão seguido da lista", () => {
     for (const key of keys) delete process.env[key];
-    process.env.DEEPSEEK_MODEL = "deepseek-chat";
-    process.env.DEEPSEEK_MODELS = "deepseek-chat,deepseek-reasoner";
+    process.env.DEEPSEEK_MODEL = "deepseek-flash";
+    process.env.DEEPSEEK_MODELS = "deepseek-flash,deepseek-v4-pro";
 
-    assert.deepEqual(getConfiguredModels("deepseek"), ["deepseek-chat", "deepseek-reasoner"]);
+    // O padrão efetivo (models.deepseek) vem primeiro; repetições são removidas.
+    assert.deepEqual(
+      getConfiguredModels("deepseek"),
+      [...new Set([models.deepseek, "deepseek-flash", "deepseek-v4-pro"])]
+    );
   });
 });
