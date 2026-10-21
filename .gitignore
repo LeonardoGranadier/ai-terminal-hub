@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+data/*.db
+data/*.db-*
+# backups locais
+src-backup-v*/
+.claude/settings.local.json

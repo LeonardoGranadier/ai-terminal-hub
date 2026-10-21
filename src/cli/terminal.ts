@@ -1,0 +1,841 @@
+import { getSessionUsage } from "../database/usage.js";
+import { createInterface } from "node:readline/promises";
+import { stdin, stdout } from "node:process";
+import chalk from "chalk";
+
+import { ChatManager } from "../core/chat.js";
+import { createProvider } from "../providers/index.js";
+
+import {
+  getConfiguredModels,
+  providerNames,
+  type ProviderName
+} from "../config/models.js";
+
+import {
+  getSession,
+  getLastSession,
+  listSessionsWithCount,
+  deleteSession
+} from "../database/sessions.js";
+
+
+import {
+  calculateCost,
+  formatUSD
+} from "../core/costs.js";
+
+import {
+  getGlobalStats,
+  getProviderStats,
+  getModelStats
+} from "../database/stats.js";
+
+import { ProjectContext } from "../workspace/project-context.js";
+import { listProjectFiles } from "../tools/list-files.js";
+import { readProjectFile } from "../tools/read-file.js";
+import { helpText } from "./commands.js";
+import { printBanner, printError, printFileList, printSuccess } from "./renderer.js";
+
+const keys: Record<ProviderName, string> = {
+  openai: "OPENAI_API_KEY",
+  anthropic: "ANTHROPIC_API_KEY",
+  gemini: "GEMINI_API_KEY",
+  grok: "XAI_API_KEY",
+  deepseek: "DEEPSEEK_API_KEY"
+};
+
+const aliases: Record<string, ProviderName> = {
+  gpt: "openai",
+  openai: "openai",
+  claude: "anthropic",
+  anthropic: "anthropic",
+  google: "gemini",
+  gemini: "gemini",
+  grok: "grok",
+  xai: "grok",
+  deepseek: "deepseek"
+};
+
+function resolveProvider(
+  value: string
+): ProviderName | undefined {
+  const name = value.trim().toLowerCase();
+
+  if (/^[1-9]\d*$/.test(name)) {
+    return providerNames[Number(name) - 1];
+  }
+
+  return aliases[name];
+}
+
+function parseId(value: string): number | null {
+  if (!/^[1-9]\d*$/.test(value.trim())) {
+    return null;
+  }
+
+  const id = Number(value.trim());
+
+  return Number.isSafeInteger(id) ? id : null;
+}
+
+function showHelp(): void {
+  console.log(chalk.yellow(helpText()));
+}
+
+export async function startTerminal(): Promise<void> {
+  const workspace = new ProjectContext();
+
+  const rl = createInterface({
+    input: stdin,
+    output: stdout
+  });
+
+  printBanner("v1.3.1");
+  printSuccess(`Workspace: ${workspace.root}`);
+
+  const available = providerNames.filter(
+    name => Boolean(process.env[keys[name]]?.trim())
+  );
+
+  if (available.length === 0) {
+    console.log(chalk.red("Nenhuma API configurada."));
+    rl.close();
+    return;
+  }
+
+  const initialName = available[0];
+
+  const chat = new ChatManager(
+    createProvider(initialName),
+    initialName
+  );
+
+  // Recupera automaticamente a última conversa salva.
+  const last = getLastSession();
+
+  if (last && available.includes(last.provider)) {
+    const provider = createProvider(last.provider);
+    provider.model = last.model;
+
+    chat.setSession(
+      last.id,
+      provider,
+      last.provider
+    );
+
+    console.log(chalk.green(
+      `✓ Conversa #${last.id} recuperada automaticamente`
+    ));
+  } else {
+    console.log(chalk.green(
+      "✓ Nova conversa pronta"
+    ));
+  }
+
+  console.log(chalk.gray(
+    `Provedor: ${chat.getProvider().name}`
+  ));
+
+  console.log(chalk.gray(
+    `Modelo: ${chat.getProvider().model}`
+  ));
+
+  console.log(chalk.gray(
+    "Digite /help para ajuda.\n"
+  ));
+
+  try {
+    while (true) {
+      const input = (
+        await rl.question(chalk.green("Você ❯ "))
+      ).trim();
+
+      if (!input) {
+        continue;
+      }
+
+      const [command, ...args] = input.split(/\s+/);
+      const argument = args.join(" ");
+
+      // Sair do programa
+      if (command === "/exit" || command === "/quit") {
+        console.log(chalk.cyan("\nAté mais! 👋"));
+        break;
+      }
+
+      // Ajuda
+      if (command === "/help") {
+        showHelp();
+        continue;
+      }
+
+      // Listar provedores ou modelos de um provedor
+      if (command === "/models") {
+        if (!argument) {
+          console.log(chalk.yellow("\nProvedores:\n"));
+
+          providerNames.forEach((name, index) => {
+            console.log(
+              `${index + 1}. ${name} ` +
+              (available.includes(name)
+                ? chalk.green("✓")
+                : chalk.gray("(sem chave)"))
+            );
+          });
+
+          console.log(chalk.gray(
+            "\nUse /models openai para ver os modelos.\n"
+          ));
+
+          continue;
+        }
+
+        const selected = resolveProvider(argument);
+
+        if (!selected) {
+          console.log(chalk.red(
+            "Provedor desconhecido."
+          ));
+          continue;
+        }
+
+        const models = getConfiguredModels(selected);
+
+        console.log(chalk.yellow(
+          `\nModelos configurados para ${selected}:\n`
+        ));
+
+        if (models.length === 0) {
+          console.log(chalk.gray(
+            "Nenhum modelo configurado."
+          ));
+        }
+
+        models.forEach((model, index) => {
+          const isCurrent =
+            selected === chat.getProviderName() &&
+            model === chat.getProvider().model;
+        
+          const marker = isCurrent
+            ? chalk.green(" ← atual")
+            : "";
+        
+          console.log(`${index + 1}. ${model}${marker}`);
+        });
+
+        console.log();
+        continue;
+      }
+
+      // Selecionar um modelo do provedor atual
+      if (command === "/use") {
+        const currentName = chat.getProviderName();
+        const models = getConfiguredModels(currentName);
+
+        const selectedIndex = Number(argument) - 1;
+
+        const selectedModel =
+          argument.trim() !== "" &&
+          Number.isInteger(selectedIndex) &&
+          selectedIndex >= 0
+            ? models[selectedIndex]
+            : models.find(model => model === argument);
+
+        if (!selectedModel) {
+          console.log(chalk.red(
+            "Modelo inválido."
+          ));
+
+          console.log(chalk.gray(
+            `Use /models ${currentName} para consultar.`
+          ));
+
+          continue;
+        }
+
+        const provider = createProvider(currentName);
+        provider.model = selectedModel;
+
+        chat.newConversation(provider, currentName);
+
+        console.log(chalk.green(
+          `✓ Modelo selecionado: ${selectedModel}`
+        ));
+
+        console.log(chalk.gray(
+          "Nova conversa iniciada. A anterior foi preservada."
+        ));
+
+        continue;
+      }
+
+      if (command === "/workspace") {
+        console.log(chalk.cyan(
+          `Workspace atual: ${workspace.root}`
+        ));
+        continue;
+      }
+
+      if (command === "/files") {
+        try {
+          printFileList(listProjectFiles(workspace));
+        } catch (error) {
+          printError(
+            error instanceof Error ? error.message : String(error)
+          );
+        }
+
+        continue;
+      }
+
+      if (command === "/read") {
+        const filePath = input.slice("/read".length).trim();
+
+        if (!filePath) {
+          console.log(chalk.yellow(
+            "Uso: /read src/arquivo.ts"
+          ));
+          continue;
+        }
+
+        try {
+          const content = readProjectFile(
+            workspace,
+            filePath
+          );
+
+          console.log(chalk.cyan(
+            `\n── ${filePath} ──\n`
+          ));
+
+          console.log(content);
+          console.log();
+        } catch (error) {
+          console.log(chalk.red(
+            error instanceof Error ? error.message : String(error)
+          ));
+        }
+
+        continue;
+      }
+
+
+      // Mostrar modelo atual
+      if (command === "/current") {
+        const provider = chat.getProvider();
+
+        console.log(chalk.cyan(
+          `${provider.name} • ${provider.model}`
+        ));
+
+        const id = chat.getSessionId();
+
+        console.log(chalk.gray(
+          id === null
+            ? "Conversa ainda não salva."
+            : `Sessão: #${id}`
+        ));
+
+        continue;
+      }
+
+      // Iniciar nova conversa
+      if (command === "/new") {
+        const name = chat.getProviderName();
+        const currentModel = chat.getProvider().model;
+
+        const provider = createProvider(name);
+        provider.model = currentModel;
+
+        chat.newConversation(provider, name);
+
+        console.log(chalk.green(
+          "✓ Nova conversa iniciada."
+        ));
+
+        continue;
+      }
+
+      // Trocar provedor
+      if (command === "/model") {
+        const selected = resolveProvider(argument);
+
+        if (!selected) {
+          console.log(chalk.yellow(
+            "Exemplo: /model claude ou /model 2"
+          ));
+          continue;
+        }
+
+        if (!available.includes(selected)) {
+          console.log(chalk.red(
+            `Configure ${keys[selected]} no .env`
+          ));
+          continue;
+        }
+
+        chat.newConversation(
+          createProvider(selected),
+          selected
+        );
+
+        console.log(chalk.green(
+          `✓ Provedor: ${chat.getProvider().name}`
+        ));
+
+        console.log(chalk.gray(
+          `Modelo: ${chat.getProvider().model}`
+        ));
+
+        continue;
+      }
+
+      // Listar sessões salvas
+      if (command === "/sessions") {
+        const sessions = listSessionsWithCount();
+
+        console.log(chalk.yellow("\nConversas:\n"));
+
+        if (sessions.length === 0) {
+          console.log(chalk.gray(
+            "Nenhuma conversa salva."
+          ));
+        }
+
+        for (const session of sessions) {
+          const marker =
+            session.id === chat.getSessionId()
+              ? chalk.green("●")
+              : " ";
+
+          console.log(
+            `${marker} #${session.id} | ` +
+            `${session.title} | ` +
+            `${session.provider} | ` +
+            `${session.message_count} mensagens`
+          );
+        }
+
+        console.log();
+        continue;
+      }
+
+      // Mostrar sessão atual
+      if (command === "/session") {
+        const id = chat.getSessionId();
+
+        if (id === null) {
+          console.log(chalk.gray(
+            "Conversa ainda não salva."
+          ));
+        } else {
+          const session = getSession(id);
+
+          console.log(
+            session
+              ? `#${session.id} • ${session.title}`
+              : "Sessão não encontrada."
+          );
+        }
+
+        continue;
+      }
+
+      // Recuperar conversa existente
+      if (command === "/resume") {
+        const id = parseId(argument);
+
+        if (id === null) {
+          console.log(chalk.red(
+            "Use /resume 2"
+          ));
+          continue;
+        }
+
+        const session = getSession(id);
+
+        if (!session) {
+          console.log(chalk.red(
+            "Sessão não encontrada."
+          ));
+          continue;
+        }
+
+        if (!available.includes(session.provider)) {
+          console.log(chalk.red(
+            `Configure ${keys[session.provider]} no .env`
+          ));
+          continue;
+        }
+
+        const provider = createProvider(session.provider);
+        provider.model = session.model;
+
+        chat.setSession(
+          session.id,
+          provider,
+          session.provider
+        );
+
+        console.log(chalk.green(
+          `✓ Conversa #${id} recuperada`
+        ));
+
+        console.log(chalk.gray(
+          `${provider.name} • ${provider.model}`
+        ));
+
+        continue;
+      }
+      
+      if (command === "/stats") {
+        const global = getGlobalStats();
+        const providers = getProviderStats();
+        const models = getModelStats();
+
+        const formatNumber = (value: number): string =>
+          value.toLocaleString("pt-BR");
+
+        console.log(chalk.cyan(
+          "\n╔══════════════════════════════════════╗"
+        ));
+        console.log(chalk.cyan(
+          "║       AI TERMINAL HUB — STATS        ║"
+        ));
+        console.log(chalk.cyan(
+          "╚══════════════════════════════════════╝\n"
+        ));
+
+        console.log(chalk.bold("RESUMO GERAL\n"));
+
+        console.log(`Sessões:             ${formatNumber(global.sessions)}`);
+        console.log(`Requisições medidas: ${formatNumber(global.requests)}`);
+        console.log(`Tokens de entrada:   ${formatNumber(global.input_tokens)}`);
+        console.log(`Tokens de saída:     ${formatNumber(global.output_tokens)}`);
+
+        console.log(chalk.green(
+          `Total de tokens:     ${formatNumber(global.total_tokens)}`
+        ));
+
+        console.log(chalk.bold("\nCONSUMO POR PROVEDOR\n"));
+
+        if (providers.length === 0) {
+          console.log("Nenhum consumo registrado.");
+        }
+
+        for (const provider of providers) {
+          console.log(chalk.yellow(provider.provider));
+          console.log(`  Requisições: ${formatNumber(provider.requests)}`);
+          console.log(`  Tokens:      ${formatNumber(provider.total_tokens)}`);
+          console.log();
+        }
+
+        console.log(chalk.bold("CONSUMO POR MODELO\n"));
+
+        for (const model of models) {
+          console.log(
+            `${model.provider} / ${model.model}`
+          );
+
+          console.log(
+            `  Requisições: ${formatNumber(model.requests)}`
+          );
+
+          console.log(
+            `  Tokens:      ${formatNumber(model.total_tokens)}`
+          );
+
+          console.log();
+        }
+
+        continue;
+      }
+
+
+      if (command === "/usage") {
+        const sessionId = chat.getSessionId();
+
+        if (sessionId === null) {
+          console.log(chalk.yellow(
+            "Esta conversa ainda não possui consumo registrado."
+          ));
+          continue;
+        }
+
+        const usage = getSessionUsage(sessionId);
+        const provider = chat.getProvider();
+
+        console.log(chalk.cyan(
+          "\n╔══════════════════════════════════════╗"
+        ));
+        console.log(chalk.cyan(
+          "║       AI HUB — CONSUMO DE TOKENS     ║"
+        ));
+        console.log(chalk.cyan(
+          "╚══════════════════════════════════════╝\n"
+        ));
+
+        console.log(`Sessão: #${sessionId}`);
+        console.log(`Provedor: ${provider.name}`);
+        console.log(`Modelo: ${provider.model}\n`);
+
+        console.log(`Requisições registradas: ${usage.requests}`);
+        console.log(`Com métricas disponíveis: ${usage.measured_requests}`);
+        console.log(`Tokens de entrada: ${usage.input_tokens}`);
+        console.log(`Tokens de saída: ${usage.output_tokens}`);
+        console.log(chalk.green(
+          `Total de tokens: ${usage.total_tokens}`
+        ));
+
+        if (usage.measured_requests < usage.requests) {
+          console.log(chalk.yellow(
+            "\nAlgumas requisições não possuem métricas completas."
+          ));
+        }
+
+        console.log();
+        continue;
+      }
+
+
+      if (command === "/costs") {
+        const sessionId = chat.getSessionId();
+
+        if (sessionId === null) {
+          console.log(chalk.yellow(
+            "Esta conversa ainda não possui consumo registrado."
+          ));
+          continue;
+        }
+
+        const usage = getSessionUsage(sessionId);
+        const provider = chat.getProviderName();
+        const model = chat.getProvider().model;
+
+        if (usage.measured_requests === 0) {
+          console.log(chalk.yellow(
+            "Nenhuma requisição com métricas encontrada."
+          ));
+          continue;
+        }
+
+        // O cálculo por totais só é válido quando todas
+        // as requisições usam o mesmo modelo.
+        const session = getSession(sessionId);
+
+        if (
+          !session ||
+          session.provider !== provider ||
+          session.model !== model
+        ) {
+          console.log(chalk.yellow(
+            "O modelo da sessão não corresponde ao modelo atual."
+          ));
+          continue;
+        }
+
+        const costs = calculateCost({
+          provider,
+          model,
+          inputTokens: usage.input_tokens,
+          outputTokens: usage.output_tokens
+        });
+
+        if (!costs) {
+          console.log(chalk.yellow(
+            `Preços não configurados para ${provider}/${model}.`
+          ));
+          continue;
+        }
+
+        console.log(chalk.cyan(
+          "\nAI TERMINAL HUB — CUSTOS\n"
+        ));
+
+        console.log(`Sessão: #${sessionId}`);
+        console.log(`Provedor: ${provider}`);
+        console.log(`Modelo: ${model}\n`);
+
+        console.log(`Tokens de entrada: ${usage.input_tokens}`);
+        console.log(`Tokens de saída: ${usage.output_tokens}\n`);
+
+        console.log(
+          `Custo de entrada: ${formatUSD(costs.inputCost)}`
+        );
+
+        console.log(
+          `Custo de saída: ${formatUSD(costs.outputCost)}`
+        );
+
+        console.log(chalk.green(
+          `Total estimado: ${formatUSD(costs.totalCost)}`
+        ));
+
+        console.log(chalk.gray(
+          "\nEstimativa baseada nos preços configurados."
+        ));
+
+        if (usage.measured_requests < usage.requests) {
+          console.log(chalk.yellow(
+            "Atenção: existem registros sem métricas completas."
+          ));
+        }
+
+        console.log();
+        continue;
+      }
+
+
+
+      // Mostrar histórico
+      if (command === "/history") {
+        const history = chat.getHistory();
+
+        if (history.length === 0) {
+          console.log(chalk.gray(
+            "Histórico vazio."
+          ));
+        }
+
+        for (const message of history) {
+          const label =
+            message.role === "user" ? "Você" : "IA";
+
+          console.log(
+            chalk.cyan(`\n${label}: `) +
+            message.content
+          );
+        }
+
+        console.log();
+        continue;
+      }
+
+      // Limpar mensagens da conversa
+      if (command === "/clear") {
+        const confirmation = (
+          await rl.question(
+            chalk.yellow(
+              "Apagar mensagens desta conversa? (s/N) "
+            )
+          )
+        ).trim().toLowerCase();
+
+        if (confirmation === "s") {
+          chat.clear();
+
+          console.log(chalk.green(
+            "✓ Histórico apagado."
+          ));
+        } else {
+          console.log(chalk.gray(
+            "Operação cancelada."
+          ));
+        }
+
+        continue;
+      }
+
+      // Excluir uma conversa
+      if (command === "/delete") {
+        const id = parseId(argument);
+
+        if (id === null) {
+          console.log(chalk.red(
+            "Use /delete 2"
+          ));
+          continue;
+        }
+
+        const session = getSession(id);
+
+        if (!session) {
+          console.log(chalk.red(
+            "Sessão não encontrada."
+          ));
+          continue;
+        }
+
+        const confirmation = (
+          await rl.question(
+            chalk.yellow(
+              `Excluir permanentemente #${id} ` +
+              `"${session.title}"? (s/N) `
+            )
+          )
+        ).trim().toLowerCase();
+
+        if (confirmation !== "s") {
+          console.log(chalk.gray(
+            "Operação cancelada."
+          ));
+          continue;
+        }
+
+        const deleted = deleteSession(id);
+
+        if (deleted && chat.getSessionId() === id) {
+          const name = chat.getProviderName();
+          const currentModel = chat.getProvider().model;
+
+          const provider = createProvider(name);
+          provider.model = currentModel;
+
+          chat.newConversation(provider, name);
+        }
+
+        console.log(
+          deleted
+            ? chalk.green("✓ Conversa excluída.")
+            : chalk.red("Não foi possível excluir.")
+        );
+
+        continue;
+      }
+
+      // Comando desconhecido
+      if (input.startsWith("/")) {
+        console.log(chalk.red(
+          "Comando desconhecido. Use /help."
+        ));
+        continue;
+      }
+
+      // Enviar mensagem para a IA com streaming
+      const provider = chat.getProvider();
+
+      stdout.write(chalk.cyan(
+        `\n${provider.name} ❯ `
+      ));
+
+      let received = false;
+
+      try {
+        const answer = await chat.send(
+          input,
+          token => {
+            received = true;
+            stdout.write(token);
+          }
+        );
+
+        if (!received) {
+          stdout.write(answer || "(Resposta vazia)");
+        }
+
+        stdout.write("\n\n");
+      } catch (error) {
+        const message = error instanceof Error
+          ? error.message
+          : String(error);
+
+        console.error(chalk.red(
+          `\nErro na API: ${message}\n`
+        ));
+      }
+    }
+  } finally {
+    rl.close();
+  }
+}
