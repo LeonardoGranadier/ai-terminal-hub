@@ -97,7 +97,7 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 |---|---|
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY` | Chaves. Só os provedores com chave ficam disponíveis. |
 | `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `GEMINI_MODEL`, `XAI_MODEL`, `DEEPSEEK_MODEL` | Modelo padrão de cada provedor. |
-| `OPENAI_MODELS`, `ANTHROPIC_MODELS`, `GEMINI_MODELS`, `GROK_MODELS`, `DEEPSEEK_MODELS` | Lista de modelos, separados por vírgula, para `/models` e `/use`. |
+| `OPENAI_MODELS`, `ANTHROPIC_MODELS`, `GEMINI_MODELS`, `XAI_MODELS`, `DEEPSEEK_MODELS` | Lista de modelos, separados por vírgula, para `/models` e `/use`. Para o Grok, `GROK_MODEL` e `GROK_MODELS` também são aceitos. |
 | `MAX_AGENT_STEPS` | Máximo de etapas por tarefa do agente (padrão: 8). |
 | `MAX_FILE_BYTES` | Tamanho máximo de arquivo para leitura e edição (padrão: 100000). |
 | `MAX_LIST_FILES` | Máximo de arquivos exibidos por `/files` (padrão: 100). |
