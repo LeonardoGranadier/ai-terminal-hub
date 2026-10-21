@@ -28,6 +28,21 @@ export interface PendingChange {
   diff: string;
 }
 
+// Formato de read_file: número alinhado à direita seguido de dois espaços.
+const NUMBERED_LINE = /^ *\d+(?: {2}|$)/;
+
+// Modelos às vezes copiam os números de linha exibidos por read_file para old_text.
+// Só remove quando todas as linhas têm o prefixo; caso contrário, devolve null.
+export function stripLineNumbers(text: string): string | null {
+  const lines = text.split("\n");
+
+  if (!lines.every(line => NUMBERED_LINE.test(line))) {
+    return null;
+  }
+
+  return lines.map(line => line.replace(NUMBERED_LINE, "")).join("\n");
+}
+
 export function prepareEdit(
   workspace: ProjectContext,
   filePath: string,
@@ -54,6 +69,20 @@ export function prepareEdit(
   }
 
   const before = readFileSync(fullPath, "utf8");
+
+  if (!before.includes(oldText)) {
+    const strippedOld = stripLineNumbers(oldText);
+
+    if (strippedOld && before.includes(strippedOld)) {
+      oldText = strippedOld;
+      newText = stripLineNumbers(newText) ?? newText;
+
+      if (oldText === newText) {
+        throw new Error("old_text e new_text são iguais; nada a alterar.");
+      }
+    }
+  }
+
   const occurrences = before.split(oldText).length - 1;
 
   if (occurrences === 0) {

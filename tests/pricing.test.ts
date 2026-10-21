@@ -5,8 +5,8 @@ import { getModelPricing } from "../src/config/pricing.js";
 import { calculateCost } from "../src/core/costs.js";
 
 describe("pricing", () => {
-  it("tem preço para o modelo padrão de cada provedor com chave de teste comum", () => {
-    for (const provider of ["openai", "anthropic", "gemini", "deepseek"] as const) {
+  it("tem preço para o modelo padrão de cada provedor", () => {
+    for (const provider of ["openai", "anthropic", "gemini", "deepseek", "grok"] as const) {
       assert.ok(getModelPricing(provider, models[provider]), `${provider}:${models[provider]} sem preço`);
     }
   });
@@ -20,6 +20,6 @@ describe("pricing", () => {
   });
 
   it("devolve null para modelo sem preço", () => {
-    assert.equal(calculateCost({ provider: "grok", model: "x", inputTokens: 1, outputTokens: 1 }), null);
+    assert.equal(calculateCost({ provider: "grok", model: "modelo-inexistente", inputTokens: 1, outputTokens: 1 }), null);
   });
 });

@@ -148,11 +148,11 @@ Estrutura de `src/`:
 
 | Provedor | Tool calling | Validado com API real |
 |---|---|---|
-| OpenAI (Responses API) | ✅ | ✅ |
+| OpenAI (`gpt-5.5`, `gpt-5-mini`, `gpt-4.1`) | ✅ | ✅ |
 | DeepSeek (`deepseek-flash`, `deepseek-v4-pro`) | ✅ | ✅ |
-| Anthropic (Claude) | ✅ | ainda não |
+| Anthropic (`claude-opus-5-5`) | ✅ | ✅ |
 | Gemini (`gemini-3.8-flash`) | ✅ | ✅ |
-| Grok | ✅ | ainda não |
+| Grok (`grok-4.7`) | ✅ | ✅ |
 
 ## Limitações conhecidas
 

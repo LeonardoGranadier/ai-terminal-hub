@@ -28,7 +28,7 @@ describe("getConfiguredModels", () => {
     process.env.XAI_MODEL = "grok-a";
     process.env.XAI_MODELS = "grok-b, grok-a";
 
-    assert.deepEqual(getConfiguredModels("grok"), ["grok-a", "grok-b"]);
+    assert.deepEqual(getConfiguredModels("grok"), [models.grok, "grok-a", "grok-b"]);
   });
 
   it("Grok continua aceitando GROK_MODEL e GROK_MODELS", () => {
@@ -36,7 +36,7 @@ describe("getConfiguredModels", () => {
     process.env.GROK_MODEL = "grok-c";
     process.env.GROK_MODELS = "grok-d";
 
-    assert.deepEqual(getConfiguredModels("grok"), ["grok-c", "grok-d"]);
+    assert.deepEqual(getConfiguredModels("grok"), [models.grok, "grok-c", "grok-d"]);
   });
 
   it("outros provedores mantêm o padrão seguido da lista", () => {

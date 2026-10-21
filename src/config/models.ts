@@ -19,7 +19,7 @@ export const models: Record<ProviderName, string> = {
     process.env.ANTHROPIC_MODEL || "claude-opus-5-5",
   gemini:
     process.env.GEMINI_MODEL || "gemini-3.8-flash",
-  grok: process.env.XAI_MODEL || "",
+  grok: process.env.XAI_MODEL || "grok-4.7",
   deepseek:
     process.env.DEEPSEEK_MODEL || "deepseek-flash"
 };

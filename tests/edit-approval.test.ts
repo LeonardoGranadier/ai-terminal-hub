@@ -28,7 +28,8 @@ import { createUnifiedDiff } from "../src/tools/diff.js";
 import {
   applyChange,
   prepareCreate,
-  prepareEdit
+  prepareEdit,
+  stripLineNumbers
 } from "../src/tools/edit-file.js";
 import { ProjectContext } from "../src/workspace/project-context.js";
 
@@ -177,6 +178,31 @@ describe("edit-file", () => {
     writeFileSync(join(root, "src", "dup.ts"), "a;\na;\n");
     assert.throws(() => prepareEdit(workspace, "src/dup.ts", "a;", "b;"), /2 vezes/);
     assert.throws(() => prepareEdit(workspace, "src/button.css", "inexistente", "x"), /não encontrado/);
+  });
+
+  it("aceita old_text copiado com os números de linha do read_file", () => {
+    const change = prepareEdit(
+      workspace,
+      "src/button.css",
+      "    2    color: white;\n    3    background: red;",
+      "    2    color: white;\n    3    background: blue;"
+    );
+
+    assert.match(change.diff, /-  background: red;\n\+  background: blue;/);
+    applyChange(workspace, change);
+    assert.equal(read("src/button.css"), ".login {\n  color: white;\n  background: blue;\n}\n");
+  });
+
+  it("stripLineNumbers só remove quando todas as linhas têm o prefixo", () => {
+    assert.equal(stripLineNumbers("    1  a\n   10  b\n   11"), "a\nb\n");
+    assert.equal(stripLineNumbers("    1  a\nsem número"), null);
+    assert.equal(stripLineNumbers("background: red;"), null);
+  });
+
+  it("não remove números quando o trecho original existe como está", () => {
+    writeFileSync(join(root, "src", "dados.md"), "1  um\n2  dois\n");
+    applyChange(workspace, prepareEdit(workspace, "src/dados.md", "1  um", "1  UM"));
+    assert.equal(read("src/dados.md"), "1  UM\n2  dois\n");
   });
 
   it("não interpreta padrões especiais de replace", () => {

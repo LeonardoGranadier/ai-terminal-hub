@@ -35,6 +35,12 @@ export interface ModelPricing {
 	  outputPerMillion: 3.75
 	},
 
+	// docs.x.ai/docs/models (prompts < 200K tokens; acima disso, 4.00 / 12.00)
+	"grok:grok-4.7": {
+	  inputPerMillion: 2.00,
+	  outputPerMillion: 6.00
+	},
+
 	// api-docs.deepseek.com/quick_start/pricing — preço de pico (fora do pico é metade).
 	// deepseek-chat/deepseek-reasoner são nomes legados não listados na página;
 	// assumido o preço do Flash, para o qual os nomes legados apontam.
