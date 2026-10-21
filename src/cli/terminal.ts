@@ -7,6 +7,8 @@ import { ChatManager } from "../core/chat.js";
 import { createProvider } from "../providers/index.js";
 import { supportsTools } from "../providers/types.js";
 import { CodingAgent } from "../agents/coding-agent.js";
+import type { ApprovalDecision } from "../agents/tool-registry.js";
+import type { PendingChange } from "../tools/edit-file.js";
 
 import {
   getConfiguredModels,
@@ -39,6 +41,7 @@ import { readProjectFile } from "../tools/read-file.js";
 import { helpText } from "./commands.js";
 import {
   formatToolAction,
+  printDiff,
   printBanner,
   printError,
   printFileList,
@@ -85,6 +88,33 @@ function parseId(value: string): number | null {
   const id = Number(value.trim());
 
   return Number.isSafeInteger(id) ? id : null;
+}
+
+// Pede aprovação explícita; qualquer resposta diferente de "s" ou "c" nega.
+async function askApproval(
+  rl: ReturnType<typeof createInterface>,
+  change: PendingChange
+): Promise<ApprovalDecision> {
+  const title = change.kind === "create"
+    ? `Criar arquivo ${change.path}`
+    : `Alterar ${change.path}`;
+
+  console.log(chalk.yellow(`\n⚠ ${title}\n`));
+  printDiff(change.diff);
+
+  const answer = (await rl.question(chalk.yellow(
+    "\nAplicar? [s] sim, uma vez  [n] negar  [c] cancelar tarefa ❯ "
+  ))).trim().toLowerCase();
+
+  if (answer === "s" || answer === "sim") {
+    return "approve";
+  }
+
+  if (answer === "c" || answer === "cancelar") {
+    return "cancel";
+  }
+
+  return "deny";
 }
 
 function showHelp(): void {
@@ -802,7 +832,7 @@ export async function startTerminal(): Promise<void> {
         continue;
       }
 
-      // Executar o Coding Agent (somente leitura nesta versão)
+      // Executar o Coding Agent (alterações exigem aprovação)
       if (command === "/agent") {
         const goal = input.slice("/agent".length).trim();
 
@@ -856,6 +886,11 @@ export async function startTerminal(): Promise<void> {
                   `    ✗ ${event.error}\n`
                 ));
               }
+            },
+            async change => {
+              const decision = await askApproval(rl, change);
+              atLineStart = true;
+              return decision;
             }
           );
 
@@ -864,6 +899,22 @@ export async function startTerminal(): Promise<void> {
           }
 
           stdout.write("\n\n");
+
+          if (result.stopReason === "cancelled") {
+            console.log(chalk.yellow("Tarefa cancelada."));
+          }
+
+          if (result.changedFiles.length > 0) {
+            console.log(chalk.green("Arquivos alterados:"));
+
+            for (const file of result.changedFiles) {
+              console.log(chalk.green(`  • ${file}`));
+            }
+
+            console.log(chalk.gray("Revise com git diff."));
+          } else if (result.stopReason === "cancelled") {
+            console.log(chalk.gray("Nenhum arquivo foi alterado."));
+          }
 
           if (result.stopReason === "limit_reached") {
             console.log(chalk.yellow(

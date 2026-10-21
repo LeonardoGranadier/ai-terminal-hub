@@ -6,14 +6,18 @@ import type {
   ToolResult
 } from "../providers/types.js";
 import type { AgentContext } from "./agent-context.js";
-import type { ToolRegistry } from "./tool-registry.js";
+import {
+  AgentCancelledError,
+  type ApprovalHandler,
+  type ToolRegistry
+} from "./tool-registry.js";
 
 export type AgentEvent =
   | { type: "step"; step: number }
   | { type: "tool_start"; name: string; args: Record<string, unknown> }
   | { type: "tool_end"; name: string; ok: boolean; chars: number; durationMs: number; error?: string };
 
-export type AgentStopReason = "done" | "limit_reached";
+export type AgentStopReason = "done" | "limit_reached" | "cancelled";
 
 export interface AgentRunResult {
   answer: string;
@@ -21,6 +25,7 @@ export interface AgentRunResult {
   toolCalls: number;
   stopReason: AgentStopReason;
   usage: TokenUsage;
+  changedFiles: string[];
 }
 
 interface LoopOptions {
@@ -30,14 +35,24 @@ interface LoopOptions {
   registry: ToolRegistry;
   onToken?: TokenHandler;
   onEvent?: (event: AgentEvent) => void;
+  approve?: ApprovalHandler;
 }
 
 export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult> {
-  const { provider, system, context, registry, onToken, onEvent } = options;
+  const { provider, system, context, registry, onToken, onEvent, approve } = options;
   const tools = registry.definitions();
   const usage: TokenUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
   let toolCalls = 0;
   let lastText = "";
+  const changedFiles: string[] = [];
+  const toolContext = {
+    approve,
+    onFileChanged: (path: string) => {
+      if (!changedFiles.includes(path)) {
+        changedFiles.push(path);
+      }
+    }
+  };
 
   for (let step = 1; step <= context.maxSteps; step += 1) {
     onEvent?.({ type: "step", step });
@@ -57,7 +72,7 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     });
 
     if (turn.toolCalls.length === 0) {
-      return { answer: turn.text, steps: step, toolCalls, stopReason: "done", usage };
+      return { answer: turn.text, steps: step, toolCalls, stopReason: "done", usage, changedFiles };
     }
 
     const results: ToolResult[] = [];
@@ -68,10 +83,15 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
       const started = Date.now();
 
       try {
-        const content = await registry.execute(call.name, call.args);
+        const content = await registry.execute(call.name, call.args, toolContext);
         results.push({ callId: call.id, name: call.name, content: content || "(vazio)", isError: false });
         onEvent?.({ type: "tool_end", name: call.name, ok: true, chars: content.length, durationMs: Date.now() - started });
       } catch (error) {
+        if (error instanceof AgentCancelledError) {
+          onEvent?.({ type: "tool_end", name: call.name, ok: false, chars: 0, durationMs: Date.now() - started, error: error.message });
+          return { answer: "", steps: step, toolCalls, stopReason: "cancelled", usage, changedFiles };
+        }
+
         const message = error instanceof Error ? error.message : String(error);
         results.push({ callId: call.id, name: call.name, content: message, isError: true });
         onEvent?.({ type: "tool_end", name: call.name, ok: false, chars: 0, durationMs: Date.now() - started, error: message });
@@ -86,7 +106,8 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     steps: context.maxSteps,
     toolCalls,
     stopReason: "limit_reached",
-    usage
+    usage,
+    changedFiles
   };
 }
 

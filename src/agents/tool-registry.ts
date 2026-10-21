@@ -2,6 +2,12 @@ import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
 import { searchProjectCode } from "../tools/search-code.js";
 import { gitDiff, gitLog, gitStatus } from "../tools/git-tools.js";
+import {
+  applyChange,
+  prepareCreate,
+  prepareEdit,
+  type PendingChange
+} from "../tools/edit-file.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 import type {
   ToolDefinition,
@@ -10,8 +16,26 @@ import type {
 
 export type ToolArgs = Record<string, unknown>;
 
+export type ApprovalDecision = "approve" | "deny" | "cancel";
+
+export type ApprovalHandler = (change: PendingChange) => Promise<ApprovalDecision>;
+
+export interface ToolExecutionContext {
+  // Sem handler, toda alteração é negada.
+  approve?: ApprovalHandler;
+  onFileChanged?: (path: string) => void;
+}
+
+// Lançado quando o usuário cancela a tarefa inteira em uma aprovação.
+export class AgentCancelledError extends Error {
+  constructor() {
+    super("Tarefa cancelada pelo usuário.");
+    this.name = "AgentCancelledError";
+  }
+}
+
 export interface Tool extends ToolDefinition {
-  execute(args: ToolArgs): Promise<string> | string;
+  execute(args: ToolArgs, context: ToolExecutionContext): Promise<string> | string;
 }
 
 // Limite de caracteres devolvidos ao modelo por chamada.
@@ -40,7 +64,11 @@ export class ToolRegistry {
     }));
   }
 
-  async execute(name: string, args: ToolArgs = {}): Promise<string> {
+  async execute(
+    name: string,
+    args: ToolArgs = {},
+    context: ToolExecutionContext = {}
+  ): Promise<string> {
     const tool = this.tools.get(name);
 
     if (!tool) {
@@ -49,7 +77,7 @@ export class ToolRegistry {
 
     validateArgs(tool.inputSchema, args);
 
-    return truncate(String(await tool.execute(args)));
+    return truncate(String(await tool.execute(args, context)));
   }
 }
 
@@ -197,5 +225,74 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
     }
   });
 
+  registry.register({
+    name: "edit_file",
+    description:
+      "Propõe substituir um trecho exato e único de um arquivo existente. " +
+      "O usuário vê o diff e precisa aprovar; só considere aplicado se o resultado disser isso. " +
+      "Leia o arquivo antes e copie old_text exatamente, com contexto suficiente para ser único.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Caminho relativo à raiz do workspace." },
+        old_text: { type: "string", description: "Trecho atual, exato, sem números de linha." },
+        new_text: { type: "string", description: "Texto que substituirá old_text." }
+      },
+      required: ["path", "old_text", "new_text"]
+    },
+    execute: (args, context) =>
+      requestChange(
+        workspace,
+        prepareEdit(workspace, String(args.path), String(args.old_text), String(args.new_text)),
+        context
+      )
+  });
+
+  registry.register({
+    name: "create_file",
+    description:
+      "Propõe criar um arquivo novo (falha se já existir). O usuário vê o conteúdo e precisa aprovar.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Caminho relativo à raiz do workspace." },
+        content: { type: "string", description: "Conteúdo completo do arquivo." }
+      },
+      required: ["path", "content"]
+    },
+    execute: (args, context) =>
+      requestChange(
+        workspace,
+        prepareCreate(workspace, String(args.path), String(args.content)),
+        context
+      )
+  });
+
   return registry;
+}
+
+async function requestChange(
+  workspace: ProjectContext,
+  change: PendingChange,
+  context: ToolExecutionContext
+): Promise<string> {
+  const decision = context.approve ? await context.approve(change) : "deny";
+
+  if (decision === "cancel") {
+    throw new AgentCancelledError();
+  }
+
+  if (decision === "deny") {
+    throw new Error(
+      `O usuário NEGOU a alteração em ${change.path}. Nada foi gravado. ` +
+      "Não repita a mesma proposta; pergunte ou ajuste a abordagem."
+    );
+  }
+
+  const path = applyChange(workspace, change);
+  context.onFileChanged?.(path);
+
+  return change.kind === "create"
+    ? `Arquivo ${path} criado com aprovação do usuário.`
+    : `Alteração aplicada em ${path} com aprovação do usuário.`;
 }

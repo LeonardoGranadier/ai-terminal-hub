@@ -1,37 +1,185 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { assertWritableFile } from "../workspace/file-permissions.js";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync
+} from "node:fs";
+import { dirname, relative, resolve, sep } from "node:path";
+import { createUnifiedDiff } from "./diff.js";
+import {
+  assertWritableFile,
+  MAX_FILE_BYTES
+} from "../workspace/file-permissions.js";
+import { isIgnoredName } from "../workspace/ignore-rules.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 
-export function writeProjectFile(
+// Alteração calculada, ainda não gravada. Só é aplicada após aprovação do usuário.
+export interface PendingChange {
+  kind: "edit" | "create";
+  path: string;
+  before: string | null;
+  after: string;
+  beforeHash: string | null;
+  diff: string;
+}
+
+export function prepareEdit(
+  workspace: ProjectContext,
+  filePath: string,
+  oldText: string,
+  newText: string
+): PendingChange {
+  if (!oldText) {
+    throw new Error("old_text não pode ser vazio. Para arquivos novos, use create_file.");
+  }
+
+  if (oldText === newText) {
+    throw new Error("old_text e new_text são iguais; nada a alterar.");
+  }
+
+  const fullPath = workspace.resolveFile(filePath);
+  const path = workspace.relativePath(fullPath);
+
+  assertEditablePath(path);
+
+  if (statSync(fullPath).size > MAX_FILE_BYTES) {
+    throw new Error(`Arquivo muito grande para edição. Limite: ${MAX_FILE_BYTES / 1000} KB.`);
+  }
+
+  const before = readFileSync(fullPath, "utf8");
+  const occurrences = before.split(oldText).length - 1;
+
+  if (occurrences === 0) {
+    throw new Error("Trecho old_text não encontrado. Leia o arquivo novamente e copie o trecho exato.");
+  }
+
+  if (occurrences > 1) {
+    throw new Error(`Trecho old_text aparece ${occurrences} vezes. Inclua mais linhas de contexto para torná-lo único.`);
+  }
+
+  const index = before.indexOf(oldText);
+  const after = before.slice(0, index) + newText + before.slice(index + oldText.length);
+
+  assertContentSize(after);
+
+  return {
+    kind: "edit",
+    path,
+    before,
+    after,
+    beforeHash: hashContent(before),
+    diff: createUnifiedDiff(path, before, after)
+  };
+}
+
+export function prepareCreate(
   workspace: ProjectContext,
   filePath: string,
   content: string
-): string {
-  const fullPath = workspace.resolveWritable(filePath);
+): PendingChange {
+  const fullPath = resolveNewFile(workspace, filePath);
+  const path = workspace.relativePath(fullPath);
 
-  assertWritableFile(fullPath);
-  writeFileSync(fullPath, content, "utf8");
+  assertEditablePath(path);
+  assertContentSize(content);
 
-  return workspace.relativePath(fullPath);
+  return {
+    kind: "create",
+    path,
+    before: null,
+    after: content,
+    beforeHash: null,
+    diff: createUnifiedDiff(path, null, content)
+  };
 }
 
-export function replaceInProjectFile(
+// Revalida caminho e conteúdo no momento da gravação (o arquivo pode ter mudado durante a aprovação).
+export function applyChange(
   workspace: ProjectContext,
-  filePath: string,
-  search: string,
-  replacement: string
+  change: PendingChange
 ): string {
-  const fullPath = workspace.resolveFile(filePath);
+  if (change.kind === "create") {
+    const fullPath = resolveNewFile(workspace, change.path);
 
-  assertWritableFile(fullPath);
+    mkdirSync(dirname(fullPath), { recursive: true });
+    workspace.assertInside(realpathSync(dirname(fullPath)));
 
-  const current = readFileSync(fullPath, "utf8");
+    // "wx" falha se o arquivo surgiu nesse meio-tempo, sem sobrescrever.
+    writeFileSync(fullPath, change.after, { encoding: "utf8", flag: "wx" });
 
-  if (!current.includes(search)) {
-    throw new Error("Trecho original não encontrado no arquivo.");
+    return change.path;
   }
 
-  writeFileSync(fullPath, current.replace(search, replacement), "utf8");
+  const fullPath = workspace.resolveFile(change.path);
+  const current = readFileSync(fullPath, "utf8");
 
-  return workspace.relativePath(fullPath);
+  if (hashContent(current) !== change.beforeHash) {
+    throw new Error("O arquivo foi modificado desde a proposta. Alteração não aplicada.");
+  }
+
+  const mode = statSync(fullPath).mode;
+  const tempPath = `${fullPath}.ai-hub-${process.pid}-${Date.now()}.tmp`;
+
+  try {
+    writeFileSync(tempPath, change.after, { encoding: "utf8", mode, flag: "wx" });
+    renameSync(tempPath, fullPath);
+  } catch (error) {
+    if (existsSync(tempPath)) {
+      unlinkSync(tempPath);
+    }
+
+    throw error;
+  }
+
+  return change.path;
+}
+
+function resolveNewFile(workspace: ProjectContext, filePath: string): string {
+  const target = resolve(workspace.root, filePath);
+
+  workspace.assertInside(target);
+
+  if (existsSync(target)) {
+    throw new Error("O arquivo já existe. Use edit_file para alterá-lo.");
+  }
+
+  // Valida o ancestral existente mais próximo para impedir escape por symlink.
+  let ancestor = dirname(target);
+
+  while (!existsSync(ancestor)) {
+    ancestor = dirname(ancestor);
+  }
+
+  const realAncestor = realpathSync(ancestor);
+
+  workspace.assertInside(realAncestor);
+
+  if (!statSync(realAncestor).isDirectory()) {
+    throw new Error("O caminho de destino passa por um arquivo, não por um diretório.");
+  }
+
+  return resolve(realAncestor, relative(ancestor, target));
+}
+
+function assertEditablePath(path: string): void {
+  if (path.split(sep).some(segment => isIgnoredName(segment))) {
+    throw new Error("Edição bloqueada em diretórios protegidos (.git, node_modules, dist...).");
+  }
+
+  assertWritableFile(path);
+}
+
+function assertContentSize(content: string): void {
+  if (Buffer.byteLength(content, "utf8") > MAX_FILE_BYTES) {
+    throw new Error(`Conteúdo resultante excede ${MAX_FILE_BYTES / 1000} KB.`);
+  }
+}
+
+function hashContent(content: string): string {
+  return createHash("sha256").update(content).digest("hex");
 }
