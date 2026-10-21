@@ -1,0 +1,49 @@
+import type { TokenHandler } from "../providers/types.js";
+import { isRetryableError } from "../providers/errors.js";
+
+export interface RetryInfo {
+  attempt: number;
+  maxAttempts: number;
+  delayMs: number;
+  error: unknown;
+}
+
+export interface RetryOptions {
+  maxAttempts?: number;
+  baseDelayMs?: number;
+  onRetry?: (info: RetryInfo) => void;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+// Repete chamadas de streaming em erros temporários, mas só enquanto
+// nenhum token foi exibido: depois disso, repetir duplicaria a resposta.
+export async function withStreamingRetry<T>(
+  call: (onToken: TokenHandler) => Promise<T>,
+  onToken: TokenHandler | undefined,
+  options: RetryOptions = {}
+): Promise<T> {
+  const maxAttempts = options.maxAttempts ?? 3;
+  const baseDelayMs = options.baseDelayMs ?? 1500;
+  const sleep = options.sleep ?? defaultSleep;
+
+  for (let attempt = 1; ; attempt += 1) {
+    let streamed = false;
+
+    try {
+      return await call(token => {
+        streamed = true;
+        onToken?.(token);
+      });
+    } catch (error) {
+      if (streamed || attempt >= maxAttempts || !isRetryableError(error)) {
+        throw error;
+      }
+
+      const delayMs = Math.round(baseDelayMs * 2 ** (attempt - 1) * (0.8 + Math.random() * 0.4));
+      options.onRetry?.({ attempt: attempt + 1, maxAttempts, delayMs, error });
+      await sleep(delayMs);
+    }
+  }
+}

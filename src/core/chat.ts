@@ -22,6 +22,11 @@ import {
   saveUsage
 } from "../database/usage.js";
 
+import {
+  withStreamingRetry,
+  type RetryInfo
+} from "./retry.js";
+
 export class ChatManager {
   private history: ChatMessage[] = [];
   private sessionId: number | null = null;
@@ -86,7 +91,8 @@ export class ChatManager {
   // Envia mensagem, recebe resposta e salva o consumo
   async send(
     prompt: string,
-    onToken?: TokenHandler
+    onToken?: TokenHandler,
+    onRetry?: (info: RetryInfo) => void
   ): Promise<string> {
     const messages: ChatMessage[] = [
       ...this.history,
@@ -102,11 +108,15 @@ export class ChatManager {
       tokenUsage = usage;
     };
 
-    // Executa a requisição com streaming
-    const answer = await this.provider.chat(
-      messages,
+    // Executa a requisição com streaming (com novas tentativas em erros temporários)
+    const answer = await withStreamingRetry(
+      streamToken => this.provider.chat(
+        messages,
+        streamToken,
+        onUsage
+      ),
       onToken,
-      onUsage
+      { onRetry }
     );
 
     this.recordExchange(prompt, answer, tokenUsage);

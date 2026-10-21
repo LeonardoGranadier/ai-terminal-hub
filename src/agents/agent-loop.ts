@@ -8,6 +8,7 @@ import type {
 import type { AgentContext } from "./agent-context.js";
 import type { CommandResult } from "../tools/run-command.js";
 import type { PendingChange } from "../tools/edit-file.js";
+import { withStreamingRetry, type RetryOptions } from "../core/retry.js";
 import {
   AgentCancelledError,
   type ApprovalHandler,
@@ -18,7 +19,8 @@ export type AgentEvent =
   | { type: "step"; step: number }
   | { type: "tool_start"; name: string; args: Record<string, unknown> }
   | { type: "tool_end"; name: string; ok: boolean; chars: number; durationMs: number; error?: string }
-  | { type: "command_end"; result: CommandResult };
+  | { type: "command_end"; result: CommandResult }
+  | { type: "retry"; attempt: number; maxAttempts: number; delayMs: number; error: unknown };
 
 export type AgentStopReason = "done" | "limit_reached" | "cancelled";
 
@@ -40,6 +42,7 @@ interface LoopOptions {
   onEvent?: (event: AgentEvent) => void;
   approve?: ApprovalHandler;
   onChangeApplied?: (change: PendingChange) => void;
+  retry?: RetryOptions;
 }
 
 export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult> {
@@ -66,9 +69,16 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
   for (let step = 1; step <= context.maxSteps; step += 1) {
     onEvent?.({ type: "step", step });
 
-    const turn = await provider.chatWithTools(
-      { system, messages: context.history, tools },
-      onToken
+    const turn = await withStreamingRetry(
+      streamToken => provider.chatWithTools(
+        { system, messages: context.history, tools },
+        streamToken
+      ),
+      onToken,
+      {
+        ...options.retry,
+        onRetry: info => onEvent?.({ type: "retry", ...info })
+      }
     );
 
     addUsage(usage, turn.usage);

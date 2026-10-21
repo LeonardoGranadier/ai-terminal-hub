@@ -6,6 +6,8 @@ import chalk from "chalk";
 import { ChatManager } from "../core/chat.js";
 import { createProvider } from "../providers/index.js";
 import { supportsTools } from "../providers/types.js";
+import { describeProviderError } from "../providers/errors.js";
+import type { RetryInfo } from "../core/retry.js";
 import { CodingAgent } from "../agents/coding-agent.js";
 import type { AgentRunResult } from "../agents/agent-loop.js";
 import type {
@@ -93,6 +95,15 @@ function parseId(value: string): number | null {
   const id = Number(value.trim());
 
   return Number.isSafeInteger(id) ? id : null;
+}
+
+function printRetry(provider: string, info: RetryInfo): void {
+  const seconds = (info.delayMs / 1000).toFixed(1);
+
+  console.log(chalk.gray(
+    `\n  ↻ ${describeProviderError(info.error, provider).split(".")[0]}; ` +
+    `nova tentativa em ${seconds} s (${info.attempt}/${info.maxAttempts})`
+  ));
 }
 
 // Mostra o que será revertido, pede confirmação e reverte só arquivos intactos.
@@ -982,6 +993,10 @@ export async function startTerminal(): Promise<void> {
               if (event.type === "command_end") {
                 printCommandResult(event.result);
               }
+
+              if (event.type === "retry") {
+                printRetry(provider.name, event);
+              }
             },
             async request => {
               const decision = await askApproval(rl, request);
@@ -1043,12 +1058,8 @@ export async function startTerminal(): Promise<void> {
 
           console.log();
         } catch (error) {
-          const message = error instanceof Error
-            ? error.message
-            : String(error);
-
           console.error(chalk.red(
-            `\nErro no agente: ${message}\n`
+            `\nErro no agente: ${describeProviderError(error, provider.name)}\n`
           ));
 
           // Alterações aprovadas antes do erro continuam no disco.
@@ -1093,7 +1104,8 @@ export async function startTerminal(): Promise<void> {
           token => {
             received = true;
             stdout.write(token);
-          }
+          },
+          info => printRetry(provider.name, info)
         );
 
         if (!received) {
@@ -1102,12 +1114,8 @@ export async function startTerminal(): Promise<void> {
 
         stdout.write("\n\n");
       } catch (error) {
-        const message = error instanceof Error
-          ? error.message
-          : String(error);
-
         console.error(chalk.red(
-          `\nErro na API: ${message}\n`
+          `\nErro na API: ${describeProviderError(error, provider.name)}\n`
         ));
       }
     }
