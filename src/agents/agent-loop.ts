@@ -1,65 +1,101 @@
-import { hubEvents } from "../core/events.js";
-import type { AIProvider, TokenHandler } from "../providers/types.js";
+import type {
+  AIProvider,
+  TokenHandler,
+  TokenUsage,
+  ToolCallingProvider,
+  ToolResult
+} from "../providers/types.js";
 import type { AgentContext } from "./agent-context.js";
-import type { ToolArgs, ToolRegistry } from "./tool-registry.js";
+import type { ToolRegistry } from "./tool-registry.js";
+
+export type AgentEvent =
+  | { type: "step"; step: number }
+  | { type: "tool_start"; name: string; args: Record<string, unknown> }
+  | { type: "tool_end"; name: string; ok: boolean; chars: number; durationMs: number; error?: string };
+
+export type AgentStopReason = "done" | "limit_reached";
+
+export interface AgentRunResult {
+  answer: string;
+  steps: number;
+  toolCalls: number;
+  stopReason: AgentStopReason;
+  usage: TokenUsage;
+}
 
 interface LoopOptions {
-  provider: AIProvider;
+  provider: AIProvider & ToolCallingProvider;
+  system: string;
   context: AgentContext;
   registry: ToolRegistry;
   onToken?: TokenHandler;
+  onEvent?: (event: AgentEvent) => void;
 }
 
-interface ToolCall {
-  tool: string;
-  args?: ToolArgs;
-}
+export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult> {
+  const { provider, system, context, registry, onToken, onEvent } = options;
+  const tools = registry.definitions();
+  const usage: TokenUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+  let toolCalls = 0;
+  let lastText = "";
 
-export async function runAgentLoop(options: LoopOptions): Promise<string> {
-  const { provider, context, registry, onToken } = options;
-  let lastAnswer = "";
+  for (let step = 1; step <= context.maxSteps; step += 1) {
+    onEvent?.({ type: "step", step });
 
-  for (let step = 0; step < context.maxSteps; step += 1) {
-    const answer = await provider.chat(context.history, onToken);
-    lastAnswer = answer;
-    context.add("assistant", answer);
+    const turn = await provider.chatWithTools(
+      { system, messages: context.history, tools },
+      onToken
+    );
 
-    const call = parseToolCall(answer);
+    addUsage(usage, turn.usage);
+    lastText = turn.text;
 
-    if (!call) {
-      return answer;
-    }
-
-    hubEvents.emitEvent({
-      type: "tool",
-      name: call.tool,
-      args: call.args ?? {}
+    context.add({
+      role: "assistant",
+      content: turn.text,
+      toolCalls: turn.toolCalls
     });
 
-    try {
-      const result = await registry.execute(call.tool, call.args);
-      context.add("user", `Resultado da tool ${call.tool}:\n${result || "(vazio)"}`);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      hubEvents.emitEvent({ type: "error", message });
-      context.add("user", `Erro da tool ${call.tool}: ${message}`);
+    if (turn.toolCalls.length === 0) {
+      return { answer: turn.text, steps: step, toolCalls, stopReason: "done", usage };
     }
+
+    const results: ToolResult[] = [];
+
+    for (const call of turn.toolCalls) {
+      toolCalls += 1;
+      onEvent?.({ type: "tool_start", name: call.name, args: call.args });
+      const started = Date.now();
+
+      try {
+        const content = await registry.execute(call.name, call.args);
+        results.push({ callId: call.id, name: call.name, content: content || "(vazio)", isError: false });
+        onEvent?.({ type: "tool_end", name: call.name, ok: true, chars: content.length, durationMs: Date.now() - started });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        results.push({ callId: call.id, name: call.name, content: message, isError: true });
+        onEvent?.({ type: "tool_end", name: call.name, ok: false, chars: 0, durationMs: Date.now() - started, error: message });
+      }
+    }
+
+    context.add({ role: "tool", results });
   }
 
-  return lastAnswer;
+  return {
+    answer: lastText,
+    steps: context.maxSteps,
+    toolCalls,
+    stopReason: "limit_reached",
+    usage
+  };
 }
 
-function parseToolCall(answer: string): ToolCall | null {
-  const match = answer.match(/\{[\s\S]*"tool"[\s\S]*\}/);
-
-  if (!match) {
-    return null;
+function addUsage(total: TokenUsage, turn: TokenUsage | null): void {
+  if (!turn) {
+    return;
   }
 
-  try {
-    const parsed = JSON.parse(match[0]) as ToolCall;
-    return parsed.tool ? parsed : null;
-  } catch {
-    return null;
-  }
+  total.inputTokens = (total.inputTokens ?? 0) + (turn.inputTokens ?? 0);
+  total.outputTokens = (total.outputTokens ?? 0) + (turn.outputTokens ?? 0);
+  total.totalTokens = (total.totalTokens ?? 0) + (turn.totalTokens ?? 0);
 }

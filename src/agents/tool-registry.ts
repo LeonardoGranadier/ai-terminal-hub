@@ -3,14 +3,19 @@ import { readProjectFile } from "../tools/read-file.js";
 import { searchProjectCode } from "../tools/search-code.js";
 import { gitDiff, gitLog, gitStatus } from "../tools/git-tools.js";
 import type { ProjectContext } from "../workspace/project-context.js";
+import type {
+  ToolDefinition,
+  ToolInputSchema
+} from "../providers/types.js";
 
-export type ToolArgs = Record<string, string | number | boolean | undefined>;
+export type ToolArgs = Record<string, unknown>;
 
-export interface Tool {
-  name: string;
-  description: string;
+export interface Tool extends ToolDefinition {
   execute(args: ToolArgs): Promise<string> | string;
 }
+
+// Limite de caracteres devolvidos ao modelo por chamada.
+export const MAX_TOOL_OUTPUT = 20_000;
 
 export class ToolRegistry {
   private readonly tools = new Map<string, Tool>();
@@ -27,6 +32,14 @@ export class ToolRegistry {
     return [...this.tools.values()];
   }
 
+  definitions(): ToolDefinition[] {
+    return this.list().map(({ name, description, inputSchema }) => ({
+      name,
+      description,
+      inputSchema
+    }));
+  }
+
   async execute(name: string, args: ToolArgs = {}): Promise<string> {
     const tool = this.tools.get(name);
 
@@ -34,52 +47,154 @@ export class ToolRegistry {
       throw new Error(`Tool desconhecida: ${name}`);
     }
 
-    return String(await tool.execute(args));
+    validateArgs(tool.inputSchema, args);
+
+    return truncate(String(await tool.execute(args)));
   }
+}
+
+export function validateArgs(schema: ToolInputSchema, args: ToolArgs): void {
+  for (const key of schema.required ?? []) {
+    if (args[key] === undefined || args[key] === null) {
+      throw new Error(`Argumento obrigatório ausente: ${key}`);
+    }
+  }
+
+  for (const [key, value] of Object.entries(args)) {
+    const property = schema.properties[key];
+
+    if (!property) {
+      throw new Error(`Argumento desconhecido: ${key}`);
+    }
+
+    if (value === undefined || value === null) {
+      continue;
+    }
+
+    const valid =
+      property.type === "string" ? typeof value === "string" :
+      property.type === "boolean" ? typeof value === "boolean" :
+      property.type === "integer" ? Number.isInteger(value) :
+      typeof value === "number" && Number.isFinite(value);
+
+    if (!valid) {
+      throw new Error(`Argumento ${key} deve ser do tipo ${property.type}.`);
+    }
+  }
+}
+
+function truncate(output: string): string {
+  if (output.length <= MAX_TOOL_OUTPUT) {
+    return output;
+  }
+
+  return `${output.slice(0, MAX_TOOL_OUTPUT)}\n[saída truncada em ${MAX_TOOL_OUTPUT} caracteres]`;
+}
+
+export function numberLines(
+  content: string,
+  startLine = 1,
+  endLine?: number
+): string {
+  const lines = content.split(/\r?\n/);
+  const start = Math.max(1, startLine);
+  const end = Math.min(lines.length, endLine ?? lines.length);
+
+  if (start > lines.length) {
+    return `(arquivo tem ${lines.length} linhas)`;
+  }
+
+  return lines
+    .slice(start - 1, end)
+    .map((line, index) => `${String(start + index).padStart(5)}  ${line}`)
+    .join("\n");
 }
 
 export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
   const registry = new ToolRegistry();
+  const maxListed = 500;
 
   registry.register({
     name: "list_files",
-    description: "Lista arquivos do workspace.",
-    execute: () => listProjectFiles(workspace).join("\n")
+    description:
+      "Lista caminhos de arquivos do workspace (ignora dependências, builds e segredos).",
+    inputSchema: { type: "object", properties: {} },
+    execute: () => {
+      const files = listProjectFiles(workspace, maxListed);
+      const note = files.length >= maxListed
+        ? `\n[lista limitada a ${maxListed} arquivos]`
+        : "";
+      return (files.join("\n") || "(nenhum arquivo)") + note;
+    }
   });
 
   registry.register({
     name: "read_file",
-    description: "Lê um arquivo de texto do workspace. Args: path",
-    execute: args => readProjectFile(workspace, String(args.path ?? ""))
+    description:
+      "Lê um arquivo de texto do workspace com linhas numeradas. Use start_line/end_line para trechos.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Caminho relativo à raiz do workspace." },
+        start_line: { type: "integer", description: "Primeira linha (1 = início)." },
+        end_line: { type: "integer", description: "Última linha, inclusiva." }
+      },
+      required: ["path"]
+    },
+    execute: args =>
+      numberLines(
+        readProjectFile(workspace, String(args.path)),
+        args.start_line as number | undefined,
+        args.end_line as number | undefined
+      )
   });
 
   registry.register({
     name: "search_code",
-    description: "Busca um termo no código. Args: query",
+    description:
+      "Busca um texto (sem distinguir maiúsculas) nos arquivos do workspace. Retorna arquivo:linha: trecho.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Texto literal a procurar." }
+      },
+      required: ["query"]
+    },
     execute: args => {
-      const hits = searchProjectCode(workspace, String(args.query ?? ""));
-      return hits
-        .map(hit => `${hit.file}:${hit.line}: ${hit.text}`)
-        .join("\n");
+      const hits = searchProjectCode(workspace, String(args.query));
+      return hits.length === 0
+        ? "(nenhum resultado)"
+        : hits.map(hit => `${hit.file}:${hit.line}: ${hit.text}`).join("\n");
     }
   });
 
   registry.register({
     name: "git_status",
     description: "Mostra git status do workspace.",
+    inputSchema: { type: "object", properties: {} },
     execute: () => gitStatus(workspace)
   });
 
   registry.register({
     name: "git_diff",
-    description: "Mostra git diff do workspace.",
+    description: "Mostra as alterações não commitadas (git diff).",
+    inputSchema: { type: "object", properties: {} },
     execute: () => gitDiff(workspace)
   });
 
   registry.register({
     name: "git_log",
-    description: "Mostra commits recentes. Args: limit",
-    execute: args => gitLog(workspace, Number(args.limit) || 8)
+    description: "Mostra commits recentes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", description: "Quantidade de commits (1 a 50)." }
+      }
+    },
+    execute: args => {
+      const limit = Math.min(50, Math.max(1, Number(args.limit) || 8));
+      return gitLog(workspace, limit);
+    }
   });
 
   return registry;

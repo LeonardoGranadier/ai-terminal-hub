@@ -1,10 +1,12 @@
-import { getSessionUsage } from "../database/usage.js";
+import { getSessionUsage, saveUsage } from "../database/usage.js";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import chalk from "chalk";
 
 import { ChatManager } from "../core/chat.js";
 import { createProvider } from "../providers/index.js";
+import { supportsTools } from "../providers/types.js";
+import { CodingAgent } from "../agents/coding-agent.js";
 
 import {
   getConfiguredModels,
@@ -35,7 +37,13 @@ import { ProjectContext } from "../workspace/project-context.js";
 import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
 import { helpText } from "./commands.js";
-import { printBanner, printError, printFileList, printSuccess } from "./renderer.js";
+import {
+  formatToolAction,
+  printBanner,
+  printError,
+  printFileList,
+  printSuccess
+} from "./renderer.js";
 
 const keys: Record<ProviderName, string> = {
   openai: "OPENAI_API_KEY",
@@ -790,6 +798,118 @@ export async function startTerminal(): Promise<void> {
             ? chalk.green("✓ Conversa excluída.")
             : chalk.red("Não foi possível excluir.")
         );
+
+        continue;
+      }
+
+      // Executar o Coding Agent (somente leitura nesta versão)
+      if (command === "/agent") {
+        const goal = input.slice("/agent".length).trim();
+
+        if (!goal) {
+          console.log(chalk.yellow(
+            "Uso: /agent explique como funciona o sistema de sessões"
+          ));
+          continue;
+        }
+
+        const provider = chat.getProvider();
+
+        if (!supportsTools(provider)) {
+          console.log(chalk.red(
+            `${provider.name} ainda não suporta o modo agente.`
+          ));
+          console.log(chalk.gray(
+            "Use /model claude ou /model openai."
+          ));
+          continue;
+        }
+
+        const agent = new CodingAgent(provider, workspace);
+        let atLineStart = true;
+
+        stdout.write(chalk.cyan(
+          `\nAgente • ${provider.name} • ${provider.model}\n`
+        ));
+
+        try {
+          const result = await agent.run(
+            goal,
+            token => {
+              stdout.write(token);
+              atLineStart = token.endsWith("\n");
+            },
+            event => {
+              if (!atLineStart) {
+                stdout.write("\n");
+                atLineStart = true;
+              }
+
+              if (event.type === "tool_start") {
+                stdout.write(chalk.gray(
+                  `  ⏺ ${formatToolAction(event.name, event.args)}\n`
+                ));
+              }
+
+              if (event.type === "tool_end" && !event.ok) {
+                stdout.write(chalk.yellow(
+                  `    ✗ ${event.error}\n`
+                ));
+              }
+            }
+          );
+
+          if (!result.answer.trim()) {
+            stdout.write("(Resposta vazia)");
+          }
+
+          stdout.write("\n\n");
+
+          if (result.stopReason === "limit_reached") {
+            console.log(chalk.yellow(
+              `Limite de ${result.steps} etapas atingido antes da resposta final. Ajuste MAX_AGENT_STEPS se necessário.`
+            ));
+          }
+
+          const inputTokens = result.usage.inputTokens ?? 0;
+          const outputTokens = result.usage.outputTokens ?? 0;
+          const cost = calculateCost({
+            provider: chat.getProviderName(),
+            model: provider.model,
+            inputTokens,
+            outputTokens
+          });
+
+          console.log(chalk.gray(
+            `${result.steps} etapa(s) • ${result.toolCalls} ferramenta(s) • ` +
+            `${inputTokens} tokens entrada / ${outputTokens} saída` +
+            (cost ? ` • custo estimado ${formatUSD(cost.totalCost)}` : "")
+          ));
+
+          // Registra o consumo na conversa atual, quando já existe uma.
+          const sessionId = chat.getSessionId();
+
+          if (sessionId !== null) {
+            saveUsage({
+              session_id: sessionId,
+              provider: chat.getProviderName(),
+              model: provider.model,
+              input_tokens: inputTokens,
+              output_tokens: outputTokens,
+              total_tokens: inputTokens + outputTokens
+            });
+          }
+
+          console.log();
+        } catch (error) {
+          const message = error instanceof Error
+            ? error.message
+            : String(error);
+
+          console.error(chalk.red(
+            `\nErro no agente: ${message}\n`
+          ));
+        }
 
         continue;
       }

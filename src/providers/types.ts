@@ -26,3 +26,65 @@ export interface AIProvider {
     onUsage?: UsageHandler
   ): Promise<string>;
 }
+
+// ---- Tool calling (usado pelo Coding Agent) ----
+
+export interface JsonSchemaProperty {
+  type: "string" | "integer" | "number" | "boolean";
+  description?: string;
+}
+
+export interface ToolInputSchema {
+  type: "object";
+  properties: Record<string, JsonSchemaProperty>;
+  required?: string[];
+}
+
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: ToolInputSchema;
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+}
+
+export interface ToolResult {
+  callId: string;
+  name: string;
+  content: string;
+  isError: boolean;
+}
+
+export type AgentMessage =
+  | { role: "user"; content: string }
+  | { role: "assistant"; content: string; toolCalls: ToolCall[] }
+  | { role: "tool"; results: ToolResult[] };
+
+export interface AgentRequest {
+  system: string;
+  messages: AgentMessage[];
+  tools: ToolDefinition[];
+}
+
+export interface AgentTurn {
+  text: string;
+  toolCalls: ToolCall[];
+  usage: TokenUsage | null;
+}
+
+export interface ToolCallingProvider {
+  chatWithTools(
+    request: AgentRequest,
+    onToken?: TokenHandler
+  ): Promise<AgentTurn>;
+}
+
+export function supportsTools(
+  provider: AIProvider
+): provider is AIProvider & ToolCallingProvider {
+  return typeof (provider as Partial<ToolCallingProvider>).chatWithTools === "function";
+}

@@ -22,7 +22,7 @@ export function searchProjectCode(
   }
 
   const hits: SearchHit[] = [];
-  const files = listProjectFiles(workspace, 400);
+  const files = listProjectFiles(workspace, 2000);
 
   for (const file of files) {
     if (hits.length >= maxHits) {

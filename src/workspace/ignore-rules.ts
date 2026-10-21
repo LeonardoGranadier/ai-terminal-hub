@@ -7,7 +7,6 @@ const ignoredNames = new Set([
   ".venv",
   "venv",
   "coverage",
-  "data",
   "downloads"
 ]);
 

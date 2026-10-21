@@ -3,6 +3,23 @@ import type { ProjectContext } from "../workspace/project-context.js";
 
 const allowedBinaries = new Set(["git", "npm", "npx", "node", "tsc"]);
 
+// Somente variáveis necessárias para os binários; chaves de API nunca são repassadas.
+const inheritedEnvKeys = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "TERM", "TMPDIR", "SHELL"];
+
+export function buildCommandEnv(
+  source: NodeJS.ProcessEnv = process.env
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { GIT_TERMINAL_PROMPT: "0" };
+
+  for (const key of inheritedEnvKeys) {
+    if (source[key] !== undefined) {
+      env[key] = source[key];
+    }
+  }
+
+  return env;
+}
+
 export interface CommandResult {
   command: string;
   stdout: string;
@@ -27,7 +44,7 @@ export function runWorkspaceCommand(
   return new Promise((resolvePromise, reject) => {
     const child = spawn(binary, args, {
       cwd: workspace.root,
-      env: process.env,
+      env: buildCommandEnv(),
       shell: false
     });
 
