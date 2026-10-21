@@ -51,6 +51,7 @@ import {
 } from "../database/tool-log.js";
 import { randomUUID } from "node:crypto";
 import { InterruptController } from "./interrupts.js";
+import { reflowSubmittedLine } from "./input-reflow.js";
 import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
 import { helpText } from "./commands.js";
@@ -569,6 +570,8 @@ export async function startTerminal(): Promise<void> {
         }
         continue;
       }
+
+      reflowSubmittedLine(stdout, prompt, line);
 
       const input = line.trim();
 
