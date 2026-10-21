@@ -6,6 +6,7 @@ import {
   type PendingChange
 } from "../tools/edit-file.js";
 import type { ProjectContext } from "./project-context.js";
+import type { JournalStore } from "../database/journal.js";
 
 // Estado de um arquivo antes da primeira alteração da tarefa e depois da última.
 interface FileRecord {
@@ -15,7 +16,8 @@ interface FileRecord {
 }
 
 export interface TaskRecord {
-  id: number;
+  // null até a primeira alteração ser persistida.
+  id: number | null;
   label: string;
   createdAt: Date;
   files: FileRecord[];
@@ -39,30 +41,62 @@ export interface UndoReport {
   skipped: { path: string; reason: string }[];
 }
 
-// Guarda, em memória, o que cada tarefa do agente alterou para permitir /undo.
+export interface JournalOptions {
+  // Com store e workspaceRoot, o registro sobrevive ao fechamento da CLI.
+  store?: JournalStore;
+  workspaceRoot?: string;
+  keep?: number;
+  onError?: (error: unknown) => void;
+}
+
+// Guarda o que cada tarefa do agente alterou para permitir /undo.
 export class ChangeJournal {
   private readonly tasks: TaskRecord[] = [];
-  private nextId = 1;
+  private readonly keep: number;
+
+  constructor(private readonly options: JournalOptions = {}) {
+    this.keep = options.keep ?? 20;
+
+    const persisted = this.persistence();
+
+    if (persisted) {
+      this.tryStore(() => this.tasks.push(...persisted.store.listTasks(persisted.root)));
+    }
+  }
 
   begin(label: string): TaskRecord {
-    const task: TaskRecord = { id: this.nextId++, label, createdAt: new Date(), files: [] };
+    const task: TaskRecord = { id: null, label, createdAt: new Date(), files: [] };
     this.tasks.push(task);
     return task;
   }
 
   record(task: TaskRecord, change: PendingChange): void {
-    const existing = task.files.find(file => file.path === change.path);
+    const afterHash = hashContent(change.after);
+    let file = task.files.find(entry => entry.path === change.path);
 
-    if (existing) {
-      existing.afterHash = hashContent(change.after);
-      return;
+    if (file) {
+      file.afterHash = afterHash;
+    } else {
+      file = { path: change.path, before: change.before, afterHash };
+      task.files.push(file);
     }
 
-    task.files.push({
-      path: change.path,
-      before: change.before,
-      afterHash: hashContent(change.after)
-    });
+    const persisted = this.persistence();
+
+    if (persisted) {
+      const { store, root } = persisted;
+      const saved = file;
+      const position = task.files.indexOf(saved);
+
+      this.tryStore(() => {
+        if (task.id === null) {
+          task.id = store.createTask(root, task.label);
+          store.pruneTasks(root, this.keep);
+        }
+
+        store.saveFile(task.id, position, saved);
+      });
+    }
   }
 
   // Descarta tarefas que terminaram sem alterar nada.
@@ -130,7 +164,29 @@ export class ChangeJournal {
       this.tasks.splice(index, 1);
     }
 
+    const persisted = this.persistence();
+    const taskId = plan.task.id;
+
+    if (persisted && taskId !== null) {
+      this.tryStore(() => persisted.store.deleteTask(taskId));
+    }
+
     return report;
+  }
+
+  private persistence(): { store: JournalStore; root: string } | null {
+    const { store, workspaceRoot } = this.options;
+
+    return store && workspaceRoot ? { store, root: workspaceRoot } : null;
+  }
+
+  // Falha ao persistir não desfaz a edição já aplicada; o registro segue em memória.
+  private tryStore(action: () => void): void {
+    try {
+      action();
+    } catch (error) {
+      this.options.onError?.(error);
+    }
   }
 }
 

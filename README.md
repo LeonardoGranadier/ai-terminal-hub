@@ -71,7 +71,7 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 
 ### Desfazer e interromper
 
-- **`/undo`** reverte os arquivos alterados pela última tarefa do agente. Antes, mostra o diff e pede confirmação. Arquivos que você editou depois do agente são preservados. Pode ser repetido para tarefas anteriores.
+- **`/undo`** reverte os arquivos alterados pela última tarefa do agente. Antes, mostra o diff e pede confirmação. Arquivos que você editou depois do agente são preservados. Pode ser repetido para tarefas anteriores e continua valendo depois de fechar a CLI: ficam guardadas as últimas 20 tarefas por projeto.
 - **Ctrl+C** interrompe a tarefa atual: a chamada à API, o comando em execução ou a aprovação pendente. No prompt, dois toques seguidos saem da CLI.
 
 ## Comandos
@@ -156,6 +156,6 @@ Estrutura de `src/`:
 
 ## Limitações conhecidas
 
-- O registro do `/undo` fica em memória e se perde ao sair da CLI. Depois disso, use o Git.
+- Para o `/undo` funcionar, o conteúdo original dos arquivos alterados pelo agente fica guardado no banco SQLite da instalação (`data/ai-hub.db`).
 - O agente lembra só as últimas 12 mensagens da conversa.
 - Erros temporários das APIs (429, 5xx) são tentados de novo até 3 vezes, mas só antes de a resposta começar a aparecer.

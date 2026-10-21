@@ -42,6 +42,7 @@ import {
 
 import { ProjectContext } from "../workspace/project-context.js";
 import { ChangeJournal } from "../workspace/change-journal.js";
+import { sqliteJournalStore } from "../database/journal.js";
 import { InterruptController } from "./interrupts.js";
 import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
@@ -122,11 +123,18 @@ async function undoLastTask(
   const plan = journal.planUndo(workspace);
 
   if (!plan) {
-    console.log(chalk.gray("Nenhuma alteração do agente para desfazer nesta sessão."));
+    console.log(chalk.gray("Nenhuma alteração do agente para desfazer neste projeto."));
     return;
   }
 
-  console.log(chalk.yellow(`\n↶ Desfazer tarefa: "${plan.task.label}"\n`));
+  const when = plan.task.createdAt.toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+
+  console.log(chalk.yellow(`\n↶ Desfazer tarefa: "${plan.task.label}" (${when})\n`));
 
   for (const step of plan.steps) {
     if (step.conflict) {
@@ -239,7 +247,13 @@ function showHelp(): void {
 
 export async function startTerminal(): Promise<void> {
   const workspace = new ProjectContext();
-  const journal = new ChangeJournal();
+  const journal = new ChangeJournal({
+    store: sqliteJournalStore,
+    workspaceRoot: workspace.root,
+    onError: error => console.log(chalk.yellow(
+      `Aviso: não foi possível salvar o registro do /undo (${error instanceof Error ? error.message : String(error)}). Ele vale só nesta sessão.`
+    ))
+  });
 
   const rl = createInterface({
     input: stdin,
@@ -266,6 +280,12 @@ export async function startTerminal(): Promise<void> {
 
   printBanner("v1.3.1");
   printSuccess(`Workspace: ${workspace.root}`);
+
+  if (journal.size() > 0) {
+    console.log(chalk.gray(
+      `${journal.size()} tarefa(s) do agente neste projeto podem ser desfeitas com /undo.`
+    ));
+  }
 
   const available = providerNames.filter(
     name => Boolean(process.env[keys[name]]?.trim())
