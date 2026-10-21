@@ -941,7 +941,7 @@ export async function startTerminal(): Promise<void> {
             `${provider.name} ainda não suporta o modo agente.`
           ));
           console.log(chalk.gray(
-            "Use /model claude, openai, deepseek ou grok."
+            "Troque de provedor com /model."
           ));
           continue;
         }

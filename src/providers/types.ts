@@ -50,6 +50,8 @@ export interface ToolCall {
   id: string;
   name: string;
   args: Record<string, unknown>;
+  // Assinatura opaca que o Gemini exige de volta junto com a chamada.
+  thoughtSignature?: string;
 }
 
 export interface ToolResult {
