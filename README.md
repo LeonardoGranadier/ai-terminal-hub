@@ -106,6 +106,7 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 | `MAX_FILE_BYTES` | Tamanho máximo de arquivo para leitura e edição (padrão: 100000). |
 | `MAX_LIST_FILES` | Máximo de arquivos exibidos por `/files` (padrão: 100). |
 | `COMMAND_TIMEOUT_MS` | Tempo limite de cada comando (padrão: 120000). |
+| `DEEPSEEK_BASE_URL` | Endereço alternativo da API do DeepSeek, para um proxy compatível (padrão: `https://api.deepseek.com`). Os testes da interface usam essa variável para apontar para um servidor falso local. |
 | `AI_HUB_DB_PATH` | Caminho alternativo do banco SQLite (padrão: `data/ai-hub.db`). |
 
 Os preços usados no custo estimado ficam em `src/config/pricing.ts`. São os preços públicos consultados em 21/10/2026, e o arquivo indica a fonte de cada um. A estimativa considera o cache de entrada informado pelo provedor, mas não outros descontos. No DeepSeek, usa o preço de pico, que é o mais alto. Modelos sem preço cadastrado mostram só os tokens.

@@ -1,0 +1,247 @@
+import assert from "node:assert/strict";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { after, before, describe, it } from "node:test";
+
+// Teste ponta a ponta da interface: roda a CLI de verdade, num workspace temporário, com o
+// DeepSeek apontado para um servidor local que imita a API (Chat Completions em streaming).
+// Nenhuma chamada sai para a internet e nenhuma chave real é usada.
+
+const entry = fileURLToPath(new URL("../src/index.ts", import.meta.url));
+const tsx = import.meta.resolve("tsx");
+
+interface Captured {
+  authorization?: string;
+  body: string;
+}
+
+type Turn =
+  | { tool: { name: string; args: Record<string, unknown> } }
+  | { text: string };
+
+function chunk(delta: Record<string, unknown>, extra: Record<string, unknown> = {}): string {
+  const payload = {
+    id: "fake",
+    object: "chat.completion.chunk",
+    created: 0,
+    model: "deepseek-flash",
+    choices: [{ index: 0, delta, finish_reason: null }],
+    ...extra
+  };
+
+  return `data: ${JSON.stringify(payload)}\n\n`;
+}
+
+function streamTurn(turn: Turn, index: number): string {
+  const usage = { prompt_tokens: 1000, completion_tokens: 20, total_tokens: 1020, prompt_cache_hit_tokens: 800 };
+  const parts = "tool" in turn
+    ? [chunk({
+        role: "assistant",
+        tool_calls: [{
+          index: 0,
+          id: `call_${index}`,
+          type: "function",
+          function: { name: turn.tool.name, arguments: JSON.stringify(turn.tool.args) }
+        }]
+      })]
+    : [chunk({ role: "assistant", content: turn.text.slice(0, 10) }), chunk({ content: turn.text.slice(10) })];
+
+  return [...parts, `data: ${JSON.stringify({ id: "fake", object: "chat.completion.chunk", created: 0, model: "deepseek-flash", choices: [], usage })}\n\n`, "data: [DONE]\n\n"].join("");
+}
+
+function readBody(request: IncomingMessage): Promise<string> {
+  return new Promise(resolve => {
+    let body = "";
+    request.on("data", part => (body += part));
+    request.on("end", () => resolve(body));
+  });
+}
+
+// Conversa com a CLI pelo stdout: espera um trecho aparecer depois do último ponto lido.
+class Session {
+  output = "";
+  private cursor = 0;
+  readonly exited: Promise<number | null>;
+
+  constructor(readonly child: ChildProcessWithoutNullStreams) {
+    child.stdout.on("data", part => (this.output += String(part)));
+    child.stderr.on("data", part => (this.output += String(part)));
+    this.exited = new Promise(resolve => child.on("close", resolve));
+  }
+
+  async waitFor(pattern: RegExp, timeoutMs = 15_000): Promise<string> {
+    const started = Date.now();
+
+    while (Date.now() - started < timeoutMs) {
+      const rest = this.output.slice(this.cursor);
+      const match = pattern.exec(rest);
+
+      if (match) {
+        this.cursor += match.index + match[0].length;
+        return rest.slice(0, match.index + match[0].length);
+      }
+
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+
+    throw new Error(`Tempo esgotado esperando ${pattern}. Saída até aqui:\n${this.output}`);
+  }
+
+  send(line: string): void {
+    this.child.stdin.write(`${line}\n`);
+  }
+}
+
+let root: string;
+let server: Server;
+let port: number;
+let turns: Turn[] = [];
+const requests: Captured[] = [];
+const children: ChildProcessWithoutNullStreams[] = [];
+
+before(async () => {
+  root = mkdtempSync(join(tmpdir(), "ai-hub-cli-"));
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src", "button.css"), ".botao {\n  background: red;\n}\n");
+  writeFileSync(join(root, ".env"), "SEGREDO_DO_PROJETO=nao-pode-vazar\n");
+
+  server = createServer(async (request, response) => {
+    const body = await readBody(request);
+    requests.push({ authorization: request.headers.authorization, body });
+
+    const turn = turns.shift();
+
+    if (!turn) {
+      response.writeHead(500).end("sem resposta roteirizada");
+      return;
+    }
+
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end(streamTurn(turn, requests.length));
+  });
+
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  port = (server.address() as AddressInfo).port;
+});
+
+after(() => {
+  // Uma falha no meio do teste deixaria a CLI esperando entrada.
+  for (const child of children) {
+    child.kill();
+  }
+
+  server.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+function startCli(): Session {
+  const child = spawn(process.execPath, ["--import", tsx, entry], {
+    cwd: root,
+    env: {
+      ...process.env,
+      // Definidas aqui, as chaves do .env do projeto não são carregadas (dotenv não sobrescreve).
+      OPENAI_API_KEY: "",
+      ANTHROPIC_API_KEY: "",
+      GEMINI_API_KEY: "",
+      XAI_API_KEY: "",
+      DEEPSEEK_API_KEY: "chave-de-teste",
+      DEEPSEEK_MODEL: "deepseek-flash",
+      DEEPSEEK_BASE_URL: `http://127.0.0.1:${port}`,
+      AI_HUB_DB_PATH: join(root, "teste.db"),
+      FORCE_COLOR: "0"
+    }
+  });
+
+  children.push(child);
+  return new Session(child);
+}
+
+describe("interface da CLI (ponta a ponta)", () => {
+  it("tarefa do agente com aprovação, /undo, /log e saída", async () => {
+    turns = [
+      { tool: { name: "read_file", args: { path: "src/button.css" } } },
+      { tool: { name: "edit_file", args: { path: "src/button.css", old_text: "background: red;", new_text: "background: blue;" } } },
+      { text: "Pronto: o botão agora é azul em src/button.css:2." }
+    ];
+
+    const cli = startCli();
+
+    const banner = await cli.waitFor(/❯ $/m);
+    assert.match(banner, /Coding Agent/);
+    assert.match(banner, /DeepSeek · deepseek-flash/);
+
+    cli.send("mude a cor do botão para azul");
+    const approval = await cli.waitFor(/Aplicar\? .*❯ $/m);
+    assert.match(approval, /Agente • DeepSeek • deepseek-flash/);
+    assert.match(approval, /⏺ Lendo src\/button\.css/);
+    assert.match(approval, /⚠ Alterar src\/button\.css/);
+    assert.match(approval, /^-\s+background: red;$/m);
+    assert.match(approval, /^\+\s+background: blue;$/m);
+    assert.equal(readFileSync(join(root, "src", "button.css"), "utf8").includes("red"), true, "nada muda antes da aprovação");
+
+    cli.send("s");
+    const done = await cli.waitFor(/Arquivos alterados:[\s\S]*❯ $/m);
+    assert.match(done, /Pronto: o botão agora é azul/);
+    assert.match(done, /• src\/button\.css/);
+    assert.match(done, /3 etapa\(s\) • 2 ferramenta\(s\) • 3000 tokens entrada \(2400 do cache\) \/ 60 saída • custo estimado/);
+    assert.match(readFileSync(join(root, "src", "button.css"), "utf8"), /background: blue;/);
+
+    cli.send("/log");
+    const log = await cli.waitFor(/❯ $/m);
+    assert.match(log, /✓ #1 Lendo src\/button\.css/);
+    assert.match(log, /✓ #2 Propondo alteração em src\/button\.css/);
+
+    cli.send("/undo");
+    await cli.waitFor(/Confirmar\? .*❯ $/m);
+    cli.send("s");
+    const undo = await cli.waitFor(/revertido[\s\S]*❯ $/m);
+    assert.match(undo, /src\/button\.css revertido/);
+    assert.match(readFileSync(join(root, "src", "button.css"), "utf8"), /background: red;/);
+
+    cli.send("/exit");
+    assert.equal(await cli.exited, 0);
+
+    // O que foi enviado ao provedor
+    assert.equal(requests.length, 3);
+    assert.ok(requests.every(request => request.authorization === "Bearer chave-de-teste"));
+    assert.ok(requests.every(request => !request.body.includes("nao-pode-vazar")), "o .env do projeto nunca vai para o provedor");
+
+    const first = JSON.parse(requests[0].body) as { tools: { function: { name: string } }[]; messages: { role: string; content: string }[] };
+    assert.ok(first.tools.some(tool => tool.function.name === "edit_file"));
+    assert.equal(first.messages[0].role, "system");
+    assert.match(first.messages[0].content, /Coding Agent do AI Terminal Hub/);
+    assert.equal(first.messages.at(-1)?.content, "mude a cor do botão para azul");
+  });
+
+  it("negar a alteração deixa o arquivo intacto e avisa o modelo", async () => {
+    requests.length = 0;
+    turns = [
+      { tool: { name: "edit_file", args: { path: "src/button.css", old_text: "background: red;", new_text: "background: green;" } } },
+      { text: "Entendido, não alterei nada." }
+    ];
+
+    const cli = startCli();
+    await cli.waitFor(/❯ $/m);
+
+    cli.send("pinte o botão de verde");
+    await cli.waitFor(/Aplicar\? .*❯ $/m);
+    cli.send("n");
+
+    const done = await cli.waitFor(/não alterei nada[\s\S]*❯ $/m);
+    assert.match(done, /✗ Alteração negada/);
+    assert.ok(!done.includes("Arquivos alterados"));
+    assert.match(readFileSync(join(root, "src", "button.css"), "utf8"), /background: red;/);
+
+    cli.send("/exit");
+    assert.equal(await cli.exited, 0);
+
+    const second = JSON.parse(requests[1].body) as { messages: { role: string; content: string }[] };
+    assert.equal(second.messages.at(-1)?.role, "tool");
+    assert.match(second.messages.at(-1)?.content ?? "", /NEGOU a alteração/);
+  });
+});

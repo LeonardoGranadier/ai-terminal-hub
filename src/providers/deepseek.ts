@@ -11,6 +11,11 @@ import type {
 import { chatCompletionsWithTools, toChatUsage } from "./chat-completions-tools.js";
 import { models } from "../config/models.js";
 
+// DEEPSEEK_BASE_URL permite um proxy compatível (e o servidor falso dos testes da interface).
+function baseURL(): string {
+  return process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com";
+}
+
 export class DeepSeekProvider implements AIProvider, ToolCallingProvider {
   name = "DeepSeek";
   model = models.deepseek;
@@ -23,7 +28,7 @@ export class DeepSeekProvider implements AIProvider, ToolCallingProvider {
   ): Promise<string> {
     const client = new OpenAI({
       apiKey: process.env.DEEPSEEK_API_KEY,
-      baseURL: "https://api.deepseek.com"
+      baseURL: baseURL()
     });
 
     const stream = await client.chat.completions.create({
@@ -54,7 +59,7 @@ export class DeepSeekProvider implements AIProvider, ToolCallingProvider {
   ): Promise<AgentTurn> {
     const client = new OpenAI({
       apiKey: process.env.DEEPSEEK_API_KEY,
-      baseURL: "https://api.deepseek.com"
+      baseURL: baseURL()
     });
 
     return chatCompletionsWithTools(client, this.model, request, onToken);
