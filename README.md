@@ -99,13 +99,14 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY` | Chaves. Só os provedores com chave ficam disponíveis. |
 | `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `GEMINI_MODEL`, `XAI_MODEL`, `DEEPSEEK_MODEL` | Modelo padrão de cada provedor. |
 | `OPENAI_MODELS`, `ANTHROPIC_MODELS`, `GEMINI_MODELS`, `XAI_MODELS`, `DEEPSEEK_MODELS` | Lista de modelos, separados por vírgula, para `/models` e `/use`. Para o Grok, `GROK_MODEL` e `GROK_MODELS` também são aceitos. |
-| `MAX_AGENT_STEPS` | Máximo de etapas por tarefa do agente (padrão: 8). |
+| `MAX_AGENT_STEPS` | Etapas por tarefa do agente antes de perguntar se deve continuar (padrão: 15). Cada "sim" libera mais 15. |
+| `AGENT_CONTEXT_CHARS` | Tamanho do histórico de uma tarefa, em caracteres, a partir do qual os resultados antigos de ferramentas são compactados (padrão: 120000). |
 | `MAX_FILE_BYTES` | Tamanho máximo de arquivo para leitura e edição (padrão: 100000). |
 | `MAX_LIST_FILES` | Máximo de arquivos exibidos por `/files` (padrão: 100). |
 | `COMMAND_TIMEOUT_MS` | Tempo limite de cada comando (padrão: 120000). |
 | `AI_HUB_DB_PATH` | Caminho alternativo do banco SQLite (padrão: `data/ai-hub.db`). |
 
-Os preços usados no custo estimado ficam em `src/config/pricing.ts`. São os preços públicos consultados em 21/10/2026, e o arquivo indica a fonte de cada um. A estimativa não considera cache de entrada nem descontos. No DeepSeek, usa o preço de pico, que é o mais alto. Modelos sem preço cadastrado mostram só os tokens.
+Os preços usados no custo estimado ficam em `src/config/pricing.ts`. São os preços públicos consultados em 21/10/2026, e o arquivo indica a fonte de cada um. A estimativa considera o cache de entrada informado pelo provedor, mas não outros descontos. No DeepSeek, usa o preço de pico, que é o mais alto. Modelos sem preço cadastrado mostram só os tokens.
 
 ## Segurança
 
@@ -159,5 +160,6 @@ Estrutura de `src/`:
 ## Limitações conhecidas
 
 - Para o `/undo` funcionar, o conteúdo original dos arquivos alterados pelo agente fica guardado no banco SQLite da instalação (`data/ai-hub.db`).
-- O agente lembra só as últimas 12 mensagens da conversa.
+- O agente recebe as últimas 12 mensagens da conversa; dos pedidos mais antigos, só um resumo de uma linha cada (até 20).
+- Em tarefas longas, os resultados antigos de ferramentas viram um aviso curto e o agente precisa ler de novo se precisar. Os argumentos das edições (`old_text`/`new_text`) não são compactados.
 - Erros temporários das APIs (429, 5xx) são tentados de novo até 3 vezes, mas só antes de a resposta começar a aparecer.

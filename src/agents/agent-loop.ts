@@ -8,6 +8,7 @@ import type {
 import type { AgentContext } from "./agent-context.js";
 import type { CommandResult } from "../tools/run-command.js";
 import type { PendingChange } from "../tools/edit-file.js";
+import { compactHistory } from "./context-compaction.js";
 import { withStreamingRetry, type RetryOptions } from "../core/retry.js";
 import {
   AgentCancelledError,
@@ -32,6 +33,7 @@ export type AgentEvent =
       denied?: "file" | "command" | "commit";
     }
   | { type: "command_end"; result: CommandResult }
+  | { type: "compacted"; results: number; savedChars: number }
   | { type: "retry"; attempt: number; maxAttempts: number; delayMs: number; error: unknown };
 
 export type AgentStopReason = "done" | "limit_reached" | "cancelled";
@@ -57,6 +59,8 @@ interface LoopOptions {
   retry?: RetryOptions;
   signal?: AbortSignal;
   cacheKey?: string;
+  // Chamado ao atingir o limite de etapas; devolve quantas etapas a mais permitir (0 encerra).
+  onLimitReached?: (steps: number) => Promise<number>;
 }
 
 export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult> {
@@ -97,12 +101,34 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     changedFiles
   });
 
-  for (let step = 1; step <= context.maxSteps; step += 1) {
+  let maxSteps = context.maxSteps;
+
+  for (let step = 1; ; step += 1) {
+    if (step > maxSteps) {
+      const extra = await options.onLimitReached?.(maxSteps) ?? 0;
+
+      if (signal?.aborted) {
+        return cancelled(maxSteps);
+      }
+
+      if (extra <= 0) {
+        break;
+      }
+
+      maxSteps += extra;
+    }
+
     if (signal?.aborted) {
       return cancelled(step - 1);
     }
 
     onEvent?.({ type: "step", step });
+
+    const compaction = compactHistory(context.history, context.contextChars);
+
+    if (compaction.compacted > 0) {
+      onEvent?.({ type: "compacted", results: compaction.compacted, savedChars: compaction.savedChars });
+    }
 
     let turn;
 
@@ -176,7 +202,7 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
 
   return {
     answer: lastText,
-    steps: context.maxSteps,
+    steps: maxSteps,
     toolCalls,
     stopReason: "limit_reached",
     usage,

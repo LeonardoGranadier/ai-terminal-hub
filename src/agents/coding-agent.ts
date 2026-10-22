@@ -46,19 +46,21 @@ export function buildSystemPrompt(workspace: ProjectContext): string {
 }
 
 // Últimas trocas da conversa (só texto) para dar continuidade sem reenviar saídas de tools.
+// Os pedidos mais antigos que isso entram como um resumo curto no início.
 export function priorConversation(
   history: ChatMessage[],
   maxMessages = 12,
-  maxChars = 4_000
+  maxChars = 4_000,
+  maxSummaryItems = 20
 ): AgentMessage[] {
-  const recent = history.slice(-maxMessages);
+  let start = Math.max(0, history.length - maxMessages);
 
   // Algumas APIs exigem que a conversa comece pelo usuário.
-  while (recent.length > 0 && recent[0].role !== "user") {
-    recent.shift();
+  while (start < history.length && history[start].role !== "user") {
+    start += 1;
   }
 
-  return recent.map(message => {
+  const recent = history.slice(start).map((message): AgentMessage => {
     const content = message.content.length > maxChars
       ? `${message.content.slice(0, maxChars)}\n[mensagem truncada]`
       : message.content;
@@ -67,6 +69,35 @@ export function priorConversation(
       ? { role: "user", content }
       : { role: "assistant", content, toolCalls: [] };
   });
+
+  const older = history
+    .slice(0, start)
+    .filter(message => message.role === "user")
+    .slice(-maxSummaryItems);
+  const first = recent[0];
+
+  if (older.length > 0 && first?.role === "user") {
+    const items = older.map(message => `- ${summarizeRequest(message.content)}`);
+
+    recent[0] = {
+      role: "user",
+      content: [
+        "[Resumo da conversa anterior: pedidos mais antigos do usuário, já atendidos. Os detalhes não estão mais no contexto.]",
+        ...items,
+        "",
+        "---",
+        "",
+        first.content
+      ].join("\n")
+    };
+  }
+
+  return recent;
+}
+
+function summarizeRequest(content: string, maxChars = 200): string {
+  const line = content.replace(/\s+/g, " ").trim();
+  return line.length > maxChars ? `${line.slice(0, maxChars)}…` : line;
 }
 
 // Mesma chave para todas as tarefas do workspace: instruções e ferramentas são idênticas,
@@ -99,7 +130,8 @@ export class CodingAgent {
     onEvent?: (event: AgentEvent) => void,
     approve?: ApprovalHandler,
     onChangeApplied?: (change: PendingChange) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onLimitReached?: (steps: number) => Promise<number>
   ): Promise<AgentRunResult> {
     this.context.add({ role: "user", content: goal });
 
@@ -113,7 +145,8 @@ export class CodingAgent {
       approve,
       onChangeApplied,
       signal,
-      cacheKey: workspaceCacheKey(this.workspace)
+      cacheKey: workspaceCacheKey(this.workspace),
+      onLimitReached
     });
   }
 }

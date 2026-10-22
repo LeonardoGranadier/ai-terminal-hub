@@ -55,6 +55,7 @@ import { reflowSubmittedLine } from "./input-reflow.js";
 import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
 import { helpText } from "./commands.js";
+import { loadSettings } from "../config/settings.js";
 import {
   formatToolAction,
   printToolCallDetail,
@@ -288,6 +289,25 @@ async function askApproval(
   return "deny";
 }
 
+// Pergunta se a tarefa continua após o limite de etapas; devolve as etapas extras (0 para parar).
+async function askContinue(
+  interrupts: InterruptController,
+  steps: number,
+  signal: AbortSignal
+): Promise<number> {
+  const extra = loadSettings().maxAgentSteps;
+  const reply = await interrupts.ask(chalk.yellow(
+    `\n⚠ Limite de ${steps} etapas atingido. Continuar por mais ${extra}? [s] sim  [n] parar ❯ `
+  ), signal);
+
+  if (reply === null) {
+    return 0;
+  }
+
+  const answer = reply.trim().toLowerCase();
+  return answer === "s" || answer === "sim" ? extra : 0;
+}
+
 function showHelp(): void {
   console.log(chalk.yellow(helpText()));
 }
@@ -475,6 +495,13 @@ export async function startTerminal(): Promise<void> {
             printCommandResult(event.result);
           }
 
+          if (event.type === "compacted") {
+            stdout.write(chalk.gray(
+              `  ⏺ Contexto compactado: ${event.results} resultado(s) antigo(s) de ferramentas resumido(s) ` +
+              `(−${event.savedChars.toLocaleString("pt-BR")} caracteres)\n`
+            ));
+          }
+
           if (event.type === "retry") {
             printRetry(provider.name, event);
           }
@@ -485,7 +512,12 @@ export async function startTerminal(): Promise<void> {
           return decision;
         },
         change => journal.record(task, change),
-        signal
+        signal,
+        async steps => {
+          const extra = await askContinue(interrupts, steps, signal);
+          atLineStart = true;
+          return extra;
+        }
       );
 
       if (!result.answer.trim() && result.stopReason === "done") {
@@ -512,7 +544,7 @@ export async function startTerminal(): Promise<void> {
 
       if (result.stopReason === "limit_reached") {
         console.log(chalk.yellow(
-          `Limite de ${result.steps} etapas atingido antes da resposta final. Ajuste MAX_AGENT_STEPS se necessário.`
+          `Tarefa parada em ${result.steps} etapas, antes da resposta final. Peça para continuar ou ajuste MAX_AGENT_STEPS.`
         ));
       }
 

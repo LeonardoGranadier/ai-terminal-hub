@@ -140,6 +140,97 @@ describe("agent loop", () => {
     assert.equal(result.stopReason, "limit_reached");
     assert.equal(provider.requests.length, 2);
   });
+
+  it("continua após o limite quando o usuário permite", async () => {
+    const looping = (): AgentTurn => ({
+      text: "",
+      toolCalls: [{ id: "x", name: "list_files", args: {} }],
+      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 }
+    });
+    const provider = new FakeProvider([
+      looping(),
+      looping(),
+      looping(),
+      { text: "Pronto.", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
+    ]);
+    const context = new AgentContext(workspace, 2);
+    context.add({ role: "user", content: "tarefa longa" });
+    const asked: number[] = [];
+
+    const result = await runAgentLoop({
+      provider,
+      system: "sys",
+      context,
+      registry: createDefaultTools(workspace),
+      onLimitReached: async steps => {
+        asked.push(steps);
+        return 2;
+      }
+    });
+
+    assert.equal(result.stopReason, "done");
+    assert.equal(result.answer, "Pronto.");
+    assert.equal(result.steps, 4);
+    assert.equal(result.usage.inputTokens, 4, "consumo somado nas etapas extras");
+    assert.deepEqual(asked, [2]);
+  });
+
+  it("para no limite quando o usuário recusa continuar", async () => {
+    const provider = new FakeProvider([
+      { text: "", toolCalls: [{ id: "x", name: "list_files", args: {} }], usage: null }
+    ]);
+    const context = new AgentContext(workspace, 1);
+    context.add({ role: "user", content: "tarefa" });
+
+    const result = await runAgentLoop({
+      provider,
+      system: "sys",
+      context,
+      registry: createDefaultTools(workspace),
+      onLimitReached: async () => 0
+    });
+
+    assert.equal(result.stopReason, "limit_reached");
+    assert.equal(result.steps, 1);
+  });
+
+  it("compacta resultados antigos antes de chamar o provedor", async () => {
+    const read = (id: string): AgentTurn => ({
+      text: "",
+      toolCalls: [{ id, name: "read_file", args: { path: "src/login.ts" } }],
+      usage: null
+    });
+    const provider = new FakeProvider([
+      read("r1"),
+      read("r2"),
+      read("r3"),
+      read("r4"),
+      { text: "fim", toolCalls: [], usage: null }
+    ]);
+    // Orçamento mínimo: tudo que pode ser compactado é compactado.
+    const context = new AgentContext(workspace, 10, 1);
+    context.add({ role: "user", content: "leia" });
+    const events: string[] = [];
+
+    // read_file de src/login.ts é pequeno; troca por um arquivo grande.
+    writeFileSync(join(root, "src", "login.ts"), "export const color = 'red';\n// segunda linha\n" + "// x\n".repeat(200));
+
+    await runAgentLoop({
+      provider,
+      system: "sys",
+      context,
+      registry: createDefaultTools(workspace),
+      onEvent: event => events.push(event.type)
+    });
+
+    writeFileSync(join(root, "src", "login.ts"), "export const color = 'red';\n// segunda linha\n");
+
+    assert.ok(events.includes("compacted"));
+    const last = provider.requests.at(-1)!.messages;
+    const toolContents = last.flatMap(message => (message.role === "tool" ? message.results.map(result => result.content) : []));
+    assert.match(toolContents[0], /Resultado antigo de read_file \(path: src\/login\.ts\)/);
+    assert.ok(!toolContents.at(-1)!.startsWith("[Resultado antigo"), "o resultado mais recente fica inteiro");
+  });
 });
 
 describe("tool registry", () => {
