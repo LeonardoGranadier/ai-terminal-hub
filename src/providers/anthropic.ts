@@ -12,9 +12,20 @@ import type {
   UsageHandler
 } from "./types.js";
 import { models } from "../config/models.js";
+import {
+  bindsThinkingToHistory,
+  getClaudeEffort,
+  supportsEffort
+} from "../config/effort.js";
 
 // Cache de prompt (5 minutos): leitura custa uma fração da entrada normal.
 const EPHEMERAL = { type: "ephemeral" } as const;
+
+// O raciocínio conta em max_tokens; os limites deixam espaço para ele e para a resposta.
+const CHAT_MAX_TOKENS = 16_000;
+const AGENT_MAX_TOKENS = 64_000;
+
+const BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
 export class AnthropicProvider implements AIProvider, ToolCallingProvider {
   name = "Claude";
@@ -37,9 +48,10 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
 
     const stream = client.messages.stream({
       model: this.model,
-      max_tokens: 2048,
-      messages: withCacheBreakpoint(params)
-    }, { signal });
+      max_tokens: CHAT_MAX_TOKENS,
+      messages: withCacheBreakpoint(params),
+      ...reasoningParams(this.model, false).body
+    } as Anthropic.MessageStreamParams, { signal });
 
     let answer = "";
 
@@ -52,7 +64,7 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
 
     onUsage?.(toUsage(final.usage));
 
-    return answer;
+    return answer || refusalText(final) || "";
   }
 
   async chatWithTools(
@@ -63,9 +75,11 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
       apiKey: process.env.ANTHROPIC_API_KEY
     });
 
+    const reasoning = reasoningParams(this.model, true);
     const stream = client.messages.stream({
       model: this.model,
-      max_tokens: 4096,
+      max_tokens: AGENT_MAX_TOKENS,
+      ...reasoning.body,
       // Marca fixa no fim das instruções: cobre ferramentas + instruções (prefixo estável).
       system: [{ type: "text", text: request.system, cache_control: EPHEMERAL }],
       tools: request.tools.map(tool => ({
@@ -75,7 +89,7 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
       })),
       // Segunda marca no último bloco: cada etapa lê do cache tudo o que veio antes.
       messages: withCacheBreakpoint(request.messages.map(toAnthropicMessage))
-    }, { signal: request.signal });
+    } as Anthropic.MessageStreamParams, { signal: request.signal, headers: reasoning.headers });
 
     stream.on("text", text => {
       onToken?.(text);
@@ -101,13 +115,52 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
     }
 
     return {
-      text,
+      text: text || refusalText(final) || "",
       toolCalls,
       usage: toUsage(final.usage),
       // Reenviado sem alteração: mantém os blocos de raciocínio e o prefixo do cache.
       providerContent: { provider: "anthropic", items: final.content }
     };
   }
+}
+
+// Campos de raciocínio aceitos pelo modelo. O SDK instalado ainda não os tipa, mas envia o corpo
+// como está. Com histórico (agente), a compactação altera resultados antigos de ferramentas:
+// "drop_block" faz a API descartar o raciocínio que dependia deles em vez de recusar o pedido.
+export function reasoningParams(
+  model: string,
+  withHistory: boolean
+): { body: Record<string, unknown>; headers?: Record<string, string> } {
+  const body: Record<string, unknown> = {};
+
+  if (supportsEffort(model)) {
+    body.output_config = { effort: getClaudeEffort() };
+  }
+
+  if (withHistory && bindsThinkingToHistory(model)) {
+    body.thinking = {
+      type: "adaptive",
+      block_binding: { prefix_mismatch_behavior: "drop_block" }
+    };
+
+    return { body, headers: { "anthropic-beta": BINDING_BETA } };
+  }
+
+  return { body };
+}
+
+// Recusa dos filtros de segurança: chega como resposta normal, sem texto.
+function refusalText(message: Anthropic.Message): string | null {
+  const { stop_reason: reason, stop_details: details } = message as unknown as {
+    stop_reason: string | null;
+    stop_details?: { category?: string };
+  };
+
+  if (reason !== "refusal") {
+    return null;
+  }
+
+  return `(O Claude recusou o pedido${details?.category ? `; categoria: ${details.category}` : ""}.)`;
 }
 
 // A Anthropic informa input_tokens sem os tokens de cache; aqui a entrada é o total.

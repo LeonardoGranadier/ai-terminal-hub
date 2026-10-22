@@ -83,6 +83,7 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 | `/models` · `/models openai` | Listar provedores · modelos configurados de um provedor |
 | `/model claude` · `/use 1` | Trocar provedor · selecionar modelo |
 | `/current` | Provedor e modelo ativos |
+| `/effort` · `/effort high` | Ver ou trocar o esforço de raciocínio do Claude (`low`, `medium`, `high`, `xhigh`, `max`) |
 | `/mode` · `/mode chat` · `/mode agent` | Ver ou alternar o modo |
 | `/agent PEDIDO` · `/chat MSG` | Uso avulso do agente ou do chat |
 | `/undo` | Desfazer a última tarefa do agente |
@@ -99,6 +100,7 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY` | Chaves. Só os provedores com chave ficam disponíveis. |
 | `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `GEMINI_MODEL`, `XAI_MODEL`, `DEEPSEEK_MODEL` | Modelo padrão de cada provedor. |
 | `OPENAI_MODELS`, `ANTHROPIC_MODELS`, `GEMINI_MODELS`, `XAI_MODELS`, `DEEPSEEK_MODELS` | Lista de modelos, separados por vírgula, para `/models` e `/use`. Para o Grok, `GROK_MODEL` e `GROK_MODELS` também são aceitos. |
+| `ANTHROPIC_EFFORT` | Esforço de raciocínio do Claude (padrão: `medium`). Quanto maior, mais o modelo pensa: melhor em tarefas difíceis, porém mais lento e caro, porque o raciocínio é cobrado como saída. Também pode ser trocado na sessão com `/effort`. |
 | `MAX_AGENT_STEPS` | Etapas por tarefa do agente antes de perguntar se deve continuar (padrão: 15). Cada "sim" libera mais 15. |
 | `AGENT_CONTEXT_CHARS` | Tamanho do histórico de uma tarefa, em caracteres, a partir do qual os resultados antigos de ferramentas são compactados (padrão: 120000). |
 | `MAX_FILE_BYTES` | Tamanho máximo de arquivo para leitura e edição (padrão: 100000). |

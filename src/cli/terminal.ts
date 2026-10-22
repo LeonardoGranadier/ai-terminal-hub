@@ -57,6 +57,13 @@ import { readProjectFile } from "../tools/read-file.js";
 import { helpText } from "./commands.js";
 import { loadSettings } from "../config/settings.js";
 import {
+  EFFORT_LEVELS,
+  getClaudeEffort,
+  parseEffort,
+  setClaudeEffort,
+  supportsEffort
+} from "../config/effort.js";
+import {
   formatToolAction,
   printToolCallDetail,
   printToolCallList,
@@ -289,6 +296,13 @@ async function askApproval(
   return "deny";
 }
 
+// Esforço de raciocínio, só para modelos do Claude que o aceitam.
+function effortLabel(provider: { name: string; model: string }, separator: string): string {
+  return provider.name === "Claude" && supportsEffort(provider.model)
+    ? `${separator}esforço ${getClaudeEffort()}`
+    : "";
+}
+
 // Pergunta se a tarefa continua após o limite de etapas; devolve as etapas extras (0 para parar).
 async function askContinue(
   interrupts: InterruptController,
@@ -383,7 +397,7 @@ export async function startTerminal(): Promise<void> {
   }
 
   printBanner(workspace.root, [
-    `${chat.getProvider().name} · ${chat.getProvider().model}`,
+    `${chat.getProvider().name} · ${chat.getProvider().model}${effortLabel(chat.getProvider(), " · ")}`,
     conversation,
     "/help"
   ]);
@@ -438,7 +452,7 @@ export async function startTerminal(): Promise<void> {
     }
 
     stdout.write(chalk.gray(
-      `\nAgente • ${provider.name} • ${provider.model}\n`
+      `\nAgente • ${provider.name} • ${provider.model}${effortLabel(provider, " • ")}\n`
     ));
 
     try {
@@ -832,7 +846,7 @@ export async function startTerminal(): Promise<void> {
         const provider = chat.getProvider();
 
         console.log(chalk.cyan(
-          `${provider.name} • ${provider.model}`
+          `${provider.name} • ${provider.model}${effortLabel(provider, " • ")}`
         ));
 
         const id = chat.getSessionId();
@@ -1343,6 +1357,36 @@ export async function startTerminal(): Promise<void> {
         }
 
         await runChat(message);
+        continue;
+      }
+
+      // Esforço de raciocínio do Claude
+      if (command === "/effort") {
+        if (argument) {
+          const level = parseEffort(argument);
+
+          if (!level) {
+            console.log(chalk.red(`Use /effort ${EFFORT_LEVELS.join(", ")}.`));
+            continue;
+          }
+
+          setClaudeEffort(level);
+          console.log(chalk.green(`Esforço do Claude: ${level}.`));
+          console.log(chalk.gray("O próximo pedido não aproveita o cache de prompt, porque o esforço faz parte dele."));
+        } else {
+          console.log(chalk.cyan(`Esforço do Claude: ${getClaudeEffort()}`));
+          console.log(chalk.gray(
+            "low responde mais rápido e gasta menos; high, xhigh e max pensam mais, demoram e custam mais.\n" +
+            `Níveis: ${EFFORT_LEVELS.join(", ")}. Padrão: ANTHROPIC_EFFORT no .env, ou medium.`
+          ));
+        }
+
+        const provider = chat.getProvider();
+
+        if (provider.name !== "Claude" || !supportsEffort(provider.model)) {
+          console.log(chalk.gray(`Vale para o Claude; ${provider.name} • ${provider.model} não usa esta opção.`));
+        }
+
         continue;
       }
 

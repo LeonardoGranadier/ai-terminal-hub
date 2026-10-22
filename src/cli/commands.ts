@@ -29,6 +29,7 @@ export function helpText(): string {
     "/model claude  Trocar provedor",
     "/use 1         Selecionar modelo",
     "/current       Mostrar modelo ativo",
+    "/effort        Esforço de raciocínio do Claude (low, medium, high, xhigh, max)",
     "/new           Nova conversa",
     "/sessions      Listar conversas",
     "/resume 2      Recuperar conversa",
