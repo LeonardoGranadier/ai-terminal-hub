@@ -15,7 +15,8 @@ import { models } from "../config/models.js";
 import {
   bindsThinkingToHistory,
   getClaudeEffort,
-  supportsEffort
+  supportsEffort,
+  writesProgressAsThinking
 } from "../config/effort.js";
 
 // Cache de prompt (5 minutos): leitura custa uma fração da entrada normal.
@@ -26,6 +27,7 @@ const CHAT_MAX_TOKENS = 16_000;
 const AGENT_MAX_TOKENS = 64_000;
 
 const BINDING_BETA = "thinking-binding-controls-2026-08-01";
+const UPDATES_BETA = "thinking-display-updates-2026-08-18";
 
 export class AnthropicProvider implements AIProvider, ToolCallingProvider {
   name = "Claude";
@@ -95,6 +97,23 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
       onToken?.(text);
     });
 
+    // Notas de progresso (display "updates") chegam como raciocínio com texto.
+    let progressOpen = false;
+
+    stream.on("thinking", delta => {
+      if (delta) {
+        progressOpen = true;
+        onToken?.(delta);
+      }
+    });
+
+    stream.on("contentBlock", block => {
+      if (block.type === "thinking" && progressOpen) {
+        progressOpen = false;
+        onToken?.("\n");
+      }
+    });
+
     const final = await stream.finalMessage();
 
     let text = "";
@@ -125,8 +144,11 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
 }
 
 // Campos de raciocínio aceitos pelo modelo. O SDK instalado ainda não os tipa, mas envia o corpo
-// como está. Com histórico (agente), a compactação altera resultados antigos de ferramentas:
-// "drop_block" faz a API descartar o raciocínio que dependia deles em vez de recusar o pedido.
+// como está. No agente:
+// - a compactação altera resultados antigos de ferramentas, e "drop_block" faz a API descartar
+//   o raciocínio que dependia deles em vez de recusar o pedido;
+// - display "updates" devolve como texto as notas de progresso entre ferramentas
+//   (o raciocínio em si continua oculto).
 export function reasoningParams(
   model: string,
   withHistory: boolean
@@ -137,16 +159,29 @@ export function reasoningParams(
     body.output_config = { effort: getClaudeEffort() };
   }
 
-  if (withHistory && bindsThinkingToHistory(model)) {
-    body.thinking = {
-      type: "adaptive",
-      block_binding: { prefix_mismatch_behavior: "drop_block" }
-    };
-
-    return { body, headers: { "anthropic-beta": BINDING_BETA } };
+  if (!withHistory) {
+    return { body };
   }
 
-  return { body };
+  const thinking: Record<string, unknown> = { type: "adaptive" };
+  const betas: string[] = [];
+
+  if (writesProgressAsThinking(model)) {
+    thinking.display = "updates";
+    betas.push(UPDATES_BETA);
+  }
+
+  if (bindsThinkingToHistory(model)) {
+    thinking.block_binding = { prefix_mismatch_behavior: "drop_block" };
+    betas.push(BINDING_BETA);
+  }
+
+  if (betas.length === 0) {
+    return { body };
+  }
+
+  body.thinking = thinking;
+  return { body, headers: { "anthropic-beta": betas.join(",") } };
 }
 
 // Recusa dos filtros de segurança: chega como resposta normal, sem texto.

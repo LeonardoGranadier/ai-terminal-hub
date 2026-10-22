@@ -33,3 +33,9 @@ export function supportsEffort(model: string): boolean {
 export function bindsThinkingToHistory(model: string): boolean {
   return /^claude-(opus|sonnet|haiku)-5-5|^claude-(fable|mythos)-5-1/.test(model);
 }
+
+// Modelos que escrevem as notas entre ferramentas dentro de blocos de raciocínio;
+// sem display "updates" essas notas chegam vazias e a tela fica sem texto.
+export function writesProgressAsThinking(model: string): boolean {
+  return /^claude-(opus|sonnet)-5-5|^claude-(fable|mythos)-5/.test(model);
+}

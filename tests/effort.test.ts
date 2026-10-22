@@ -5,7 +5,8 @@ import {
   getClaudeEffort,
   parseEffort,
   setClaudeEffort,
-  supportsEffort
+  supportsEffort,
+  writesProgressAsThinking
 } from "../src/config/effort.js";
 import { reasoningParams } from "../src/providers/anthropic.js";
 
@@ -46,6 +47,8 @@ describe("esforço do Claude", () => {
     }
 
     assert.ok(bindsThinkingToHistory("claude-opus-5-5"));
+    assert.ok(writesProgressAsThinking("claude-opus-5-5"));
+    assert.ok(!writesProgressAsThinking("claude-opus-5"));
     assert.ok(!bindsThinkingToHistory("claude-opus-5"));
   });
 
@@ -53,6 +56,17 @@ describe("esforço do Claude", () => {
     setClaudeEffort("low");
 
     assert.deepEqual(reasoningParams("claude-opus-5-5", true), {
+      body: {
+        output_config: { effort: "low" },
+        thinking: {
+          type: "adaptive",
+          display: "updates",
+          block_binding: { prefix_mismatch_behavior: "drop_block" }
+        }
+      },
+      headers: { "anthropic-beta": "thinking-display-updates-2026-08-18,thinking-binding-controls-2026-08-01" }
+    });
+    assert.deepEqual(reasoningParams("claude-haiku-5-5", true), {
       body: {
         output_config: { effort: "low" },
         thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } }
