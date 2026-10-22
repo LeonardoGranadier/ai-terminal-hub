@@ -45,6 +45,11 @@ export function buildSystemPrompt(workspace: ProjectContext): string {
   ].join("\n");
 }
 
+// Repetido depois de cada rodada de ferramentas: alguns modelos voltam ao inglês em tarefas
+// longas. Vai no fim da mensagem, sem editar nada já enviado, e custa poucos tokens por etapa.
+export const LANGUAGE_REMINDER =
+  "[Lembrete do AI Terminal Hub, não é saída de ferramenta: escreva todo texto para o usuário em português do Brasil.]";
+
 // Últimas trocas da conversa (só texto) para dar continuidade sem reenviar saídas de tools.
 // Os pedidos mais antigos que isso entram como um resumo curto no início.
 export function priorConversation(
@@ -146,7 +151,8 @@ export class CodingAgent {
       onChangeApplied,
       signal,
       cacheKey: workspaceCacheKey(this.workspace),
-      onLimitReached
+      onLimitReached,
+      reminder: LANGUAGE_REMINDER
     });
   }
 }

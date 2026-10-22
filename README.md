@@ -164,5 +164,6 @@ Estrutura de `src/`:
 
 - Para o `/undo` funcionar, o conteúdo original dos arquivos alterados pelo agente fica guardado no banco SQLite da instalação (`data/ai-hub.db`).
 - O agente recebe as últimas 12 mensagens da conversa; dos pedidos mais antigos, só um resumo de uma linha cada (até 20).
+- O agente responde em português do Brasil. Depois de cada rodada de ferramentas vai um lembrete curto de idioma (cerca de 30 tokens por etapa), no fim da mensagem, para não quebrar o cache.
 - Em tarefas longas, os resultados antigos de ferramentas viram um aviso curto e o agente precisa ler de novo se precisar. Os argumentos das edições (`old_text`/`new_text`) não são compactados.
 - Erros temporários das APIs (429, 5xx) são tentados de novo até 3 vezes, mas só antes de a resposta começar a aparecer.

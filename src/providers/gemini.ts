@@ -160,18 +160,21 @@ export function toGeminiContents(messages: AgentMessage[]): Content[] {
       return { role: "model", parts };
     }
 
-    return {
-      role: "user",
-      parts: message.results.map(result => ({
-        functionResponse: {
-          ...(isLocalId(result.callId) ? {} : { id: result.callId }),
-          name: result.name,
-          response: result.isError
-            ? { error: result.content }
-            : { output: result.content }
-        }
-      }))
-    };
+    const parts: Part[] = message.results.map(result => ({
+      functionResponse: {
+        ...(isLocalId(result.callId) ? {} : { id: result.callId }),
+        name: result.name,
+        response: result.isError
+          ? { error: result.content }
+          : { output: result.content }
+      }
+    }));
+
+    if (message.reminder) {
+      parts.push({ text: message.reminder });
+    }
+
+    return { role: "user", parts };
   });
 }
 

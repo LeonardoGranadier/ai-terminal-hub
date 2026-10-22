@@ -134,11 +134,15 @@ function toChatMessage(message: AgentMessage): ChatMessageParam[] {
     return [assistant];
   }
 
-  return message.results.map(result => ({
+  const results: ChatMessageParam[] = message.results.map(result => ({
     role: "tool" as const,
     tool_call_id: result.callId,
     content: result.isError ? `ERRO: ${result.content}` : result.content
   }));
+
+  return message.reminder
+    ? [...results, { role: "user", content: message.reminder }]
+    : results;
 }
 
 // Argumentos inválidos viram objeto vazio; a validação do registry rejeita depois.

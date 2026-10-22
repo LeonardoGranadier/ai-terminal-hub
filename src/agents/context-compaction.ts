@@ -23,6 +23,8 @@ export function historySize(history: AgentMessage[]): number {
       for (const result of message.results) {
         size += result.content.length;
       }
+
+      size += message.reminder?.length ?? 0;
     } else if (message.role === "assistant") {
       size += message.providerContent
         ? JSON.stringify(message.providerContent.items).length
@@ -80,7 +82,7 @@ export function compactHistory(
       return { ...result, content };
     });
 
-    history[index] = { role: "tool", results };
+    history[index] = { ...message, results };
   }
 
   return { compacted, savedChars };

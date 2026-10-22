@@ -80,7 +80,8 @@ export type AgentMessage =
       reasoning?: string;
       providerContent?: ProviderContent;
     }
-  | { role: "tool"; results: ToolResult[] };
+  // reminder: texto do próprio harness enviado depois dos resultados, na mesma mensagem.
+  | { role: "tool"; results: ToolResult[]; reminder?: string };
 
 export interface ProviderContent {
   provider: string;

@@ -272,15 +272,19 @@ export function toAnthropicMessage(
     return { role: "assistant", content };
   }
 
-  return {
-    role: "user",
-    content: message.results.map(result => ({
-      type: "tool_result" as const,
-      tool_use_id: result.callId,
-      content: result.content,
-      is_error: result.isError
-    }))
-  };
+  const content: Anthropic.ContentBlockParam[] = message.results.map(result => ({
+    type: "tool_result" as const,
+    tool_use_id: result.callId,
+    content: result.content,
+    is_error: result.isError
+  }));
+
+  // Texto depois dos tool_result, na mesma mensagem (formato aceito pela API).
+  if (message.reminder) {
+    content.push({ type: "text", text: message.reminder });
+  }
+
+  return { role: "user", content };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

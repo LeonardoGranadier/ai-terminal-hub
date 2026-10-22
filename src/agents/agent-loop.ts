@@ -61,6 +61,8 @@ interface LoopOptions {
   cacheKey?: string;
   // Chamado ao atingir o limite de etapas; devolve quantas etapas a mais permitir (0 encerra).
   onLimitReached?: (steps: number) => Promise<number>;
+  // Acrescentado a cada rodada de resultados; só anexa, então o prefixo do cache não muda.
+  reminder?: string;
 }
 
 export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult> {
@@ -197,7 +199,7 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
       }
     }
 
-    context.add({ role: "tool", results });
+    context.add({ role: "tool", results, ...(options.reminder ? { reminder: options.reminder } : {}) });
   }
 
   return {

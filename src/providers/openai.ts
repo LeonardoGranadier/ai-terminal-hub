@@ -159,11 +159,15 @@ export function toOpenAIInput(
     return items;
   }
 
-  return message.results.map(result => ({
+  const outputs: OpenAI.Responses.ResponseInputItem[] = message.results.map(result => ({
     type: "function_call_output" as const,
     call_id: result.callId,
     output: result.isError ? `ERRO: ${result.content}` : result.content
   }));
+
+  return message.reminder
+    ? [...outputs, { role: "user", content: message.reminder }]
+    : outputs;
 }
 
 // Argumentos inválidos viram objeto vazio; a validação do registry rejeita depois.

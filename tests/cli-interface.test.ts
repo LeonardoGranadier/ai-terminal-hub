@@ -241,7 +241,10 @@ describe("interface da CLI (ponta a ponta)", () => {
     assert.equal(await cli.exited, 0);
 
     const second = JSON.parse(requests[1].body) as { messages: { role: string; content: string }[] };
-    assert.equal(second.messages.at(-1)?.role, "tool");
-    assert.match(second.messages.at(-1)?.content ?? "", /NEGOU a alteração/);
+    const [toolMessage, reminder] = second.messages.slice(-2);
+    assert.equal(toolMessage.role, "tool");
+    assert.match(toolMessage.content, /NEGOU a alteração/);
+    assert.equal(reminder.role, "user");
+    assert.match(reminder.content, /português do Brasil/);
   });
 });
