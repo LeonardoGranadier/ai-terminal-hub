@@ -105,6 +105,9 @@ export function formatToolAction(
     case "run_command":
       return `Propondo executar: ${String(args.command)}`;
 
+    case "git_commit":
+      return `Propondo commit: ${String(args.message).split("\n")[0]}`;
+
     case "git_status":
     case "git_diff":
     case "git_log":

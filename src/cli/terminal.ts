@@ -228,6 +228,29 @@ async function askApproval(
 
     console.log(chalk.yellow(`\n⚠ ${title}\n`));
     printDiff(change.diff);
+  } else if (request.kind === "commit") {
+    const { plan } = request;
+
+    console.log(chalk.yellow("\n⚠ Criar commit\n"));
+    console.log(chalk.bold(`  ${plan.message.split("\n")[0]}`));
+
+    for (const line of plan.message.split("\n").slice(1)) {
+      console.log(chalk.gray(`  ${line}`));
+    }
+
+    console.log();
+
+    for (const line of plan.status) {
+      console.log(chalk.cyan(`  ${line}`));
+    }
+
+    if (plan.stat) {
+      console.log(chalk.gray(plan.stat.split("\n").map(line => `  ${line}`).join("\n")));
+    }
+
+    console.log(chalk.gray(
+      "\n  Só esses arquivos entram no commit; o que já estava no stage fica de fora. Hooks do repositório podem rodar."
+    ));
   } else {
     console.log(chalk.yellow("\n⚠ Executar comando\n"));
     console.log(chalk.bold(`  $ ${request.command}`));
@@ -238,7 +261,11 @@ async function askApproval(
     ));
   }
 
-  const action = request.kind === "file" ? "Aplicar" : "Executar";
+  const action = request.kind === "file"
+    ? "Aplicar"
+    : request.kind === "commit"
+      ? "Commitar"
+      : "Executar";
   const reply = await interrupts.ask(chalk.yellow(
     `\n${action}? [s] sim, uma vez  [n] negar  [c] cancelar tarefa ❯ `
   ), signal);
@@ -435,7 +462,9 @@ export async function startTerminal(): Promise<void> {
               ? "Alteração negada"
               : event.denied === "command"
                 ? "Comando negado"
-                : event.error;
+                : event.denied === "commit"
+                  ? "Commit negado"
+                  : event.error;
 
             stdout.write(chalk.yellow(
               `    ✗ ${text}\n`

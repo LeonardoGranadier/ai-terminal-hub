@@ -29,7 +29,7 @@ export type AgentEvent =
       durationMs: number;
       error?: string;
       // Presente quando a falha foi uma recusa do usuário na aprovação.
-      denied?: "file" | "command";
+      denied?: "file" | "command" | "commit";
     }
   | { type: "command_end"; result: CommandResult }
   | { type: "retry"; attempt: number; maxAttempts: number; delayMs: number; error: unknown };
@@ -84,7 +84,8 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     onCommandResult: (result: CommandResult) => {
       onEvent?.({ type: "command_end", result });
     },
-    signal
+    signal,
+    changedFiles: () => [...changedFiles]
   };
 
   const cancelled = (steps: number): AgentRunResult => ({

@@ -1,7 +1,14 @@
 import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
 import { searchProjectCode } from "../tools/search-code.js";
-import { gitDiff, gitLog, gitStatus } from "../tools/git-tools.js";
+import {
+  commitFiles,
+  gitDiff,
+  gitLog,
+  gitStatus,
+  prepareCommit,
+  type CommitPlan
+} from "../tools/git-tools.js";
 import {
   applyChange,
   prepareCreate,
@@ -26,7 +33,8 @@ export type ApprovalDecision = "approve" | "deny" | "cancel";
 
 export type ApprovalRequest =
   | { kind: "file"; change: PendingChange }
-  | { kind: "command"; command: string; cwd: string; timeoutMs: number };
+  | { kind: "command"; command: string; cwd: string; timeoutMs: number }
+  | { kind: "commit"; plan: CommitPlan };
 
 export type ApprovalHandler = (request: ApprovalRequest) => Promise<ApprovalDecision>;
 
@@ -36,6 +44,8 @@ export interface ToolExecutionContext {
   onChangeApplied?: (change: PendingChange) => void;
   onCommandResult?: (result: CommandResult) => void;
   signal?: AbortSignal;
+  // Arquivos alterados pelo agente na tarefa atual (padrão do git_commit).
+  changedFiles?: () => string[];
 }
 
 // Lançado quando o usuário cancela a tarefa inteira em uma aprovação.
@@ -51,7 +61,7 @@ export class AgentCancelledError extends Error {
 export class ToolDeniedError extends Error {
   constructor(
     message: string,
-    readonly kind: "file" | "command"
+    readonly kind: "file" | "command" | "commit"
   ) {
     super(message);
     this.name = "ToolDeniedError";
@@ -364,6 +374,47 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
       }
 
       return formatCommandResult(result);
+    }
+  });
+
+  registry.register({
+    name: "git_commit",
+    description:
+      "Propõe um commit Git com os arquivos indicados (ou, sem paths, os alterados nesta tarefa). " +
+      "Use SOMENTE quando o usuário pedir para commitar. O usuário vê mensagem, arquivos e resumo e precisa aprovar. " +
+      "Escreva a mensagem no estilo do projeto (veja git_log).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        message: { type: "string", description: "Mensagem do commit." },
+        paths: { type: "string", description: "Arquivos separados por espaço ou quebra de linha (opcional)." }
+      },
+      required: ["message"]
+    },
+    execute: async (args, context) => {
+      const paths = typeof args.paths === "string" && args.paths.trim()
+        ? args.paths.split(/[\s,]+/).filter(Boolean)
+        : context.changedFiles?.() ?? [];
+
+      const plan = await prepareCommit(workspace, String(args.message), paths, context.signal);
+      const decision = context.approve
+        ? await context.approve({ kind: "commit", plan })
+        : "deny";
+
+      if (decision === "cancel") {
+        throw new AgentCancelledError();
+      }
+
+      if (decision === "deny") {
+        throw new ToolDeniedError(
+          "O usuário NEGOU o commit. Nada foi commitado. Não repita o commit sem um novo pedido do usuário.",
+          "commit"
+        );
+      }
+
+      const hash = await commitFiles(workspace, plan, context.signal);
+
+      return `Commit ${hash} criado com aprovação do usuário (${plan.files.length} arquivo(s)): ${plan.message.split("\n")[0]}`;
     }
   });
 

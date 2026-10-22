@@ -1,4 +1,11 @@
-import { runWorkspaceCommand, type CommandResult } from "./run-command.js";
+import { sep } from "node:path";
+import {
+  runWorkspaceCommand,
+  spawnWorkspaceCommand,
+  type CommandResult
+} from "./run-command.js";
+import { isSensitiveFile } from "../workspace/file-permissions.js";
+import { isIgnoredName } from "../workspace/ignore-rules.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 
 export async function gitStatus(workspace: ProjectContext): Promise<string> {
@@ -35,4 +42,110 @@ function formatGitResult(result: CommandResult): string {
   }
 
   return [result.stdout, result.stderr].filter(Boolean).join("\n") || "(sem saída)";
+}
+
+export interface CommitPlan {
+  message: string;
+  files: string[];
+  // Linhas de `git status --porcelain` dos arquivos (ex.: " M src/a.ts", "?? src/b.ts").
+  status: string[];
+  // Resumo de linhas alteradas por arquivo, quando há commit anterior.
+  stat: string;
+}
+
+const MAX_COMMIT_MESSAGE = 2_000;
+
+// Valida mensagem e arquivos e monta o resumo mostrado na aprovação. Não grava nada.
+export async function prepareCommit(
+  workspace: ProjectContext,
+  message: string,
+  paths: string[],
+  signal?: AbortSignal
+): Promise<CommitPlan> {
+  const trimmed = message.trim();
+
+  if (!trimmed) {
+    throw new Error("Informe a mensagem do commit.");
+  }
+
+  if (trimmed.length > MAX_COMMIT_MESSAGE || trimmed.includes("\0")) {
+    throw new Error("Mensagem de commit inválida ou longa demais.");
+  }
+
+  if (paths.length === 0) {
+    throw new Error("Nenhum arquivo para commitar. Informe paths ou altere arquivos nesta tarefa.");
+  }
+
+  const files = [...new Set(paths.map(path => committablePath(workspace, path)))];
+
+  const inside = await git(workspace, ["rev-parse", "--is-inside-work-tree"], signal);
+
+  if (inside.exitCode !== 0 || inside.stdout !== "true") {
+    throw new Error("O workspace não é um repositório Git.");
+  }
+
+  const status = await git(workspace, ["status", "--porcelain", "--", ...files], signal);
+  const lines = status.stdout.split("\n").filter(Boolean);
+
+  if (lines.length === 0) {
+    throw new Error("Os arquivos informados não têm alterações para commitar.");
+  }
+
+  const hasHead = (await git(workspace, ["rev-parse", "--verify", "--quiet", "HEAD"], signal)).exitCode === 0;
+  const stat = hasHead
+    ? (await git(workspace, ["diff", "HEAD", "--stat", "--", ...files], signal)).stdout
+    : "";
+
+  return { message: trimmed, files, status: lines, stat };
+}
+
+// Adiciona só os arquivos do plano e faz o commit apenas deles (git commit -- paths),
+// sem levar o que o usuário já tinha deixado no stage.
+export async function commitFiles(
+  workspace: ProjectContext,
+  plan: CommitPlan,
+  signal?: AbortSignal
+): Promise<string> {
+  const add = await git(workspace, ["add", "--", ...plan.files], signal);
+
+  if (add.exitCode !== 0) {
+    throw new Error(`git add falhou: ${add.stderr || add.stdout}`);
+  }
+
+  const commit = await git(workspace, ["commit", "-m", plan.message, "--", ...plan.files], signal, 60_000);
+
+  if (commit.cancelled) {
+    throw new Error("Commit interrompido.");
+  }
+
+  if (commit.exitCode !== 0) {
+    throw new Error(`git commit falhou: ${commit.stderr || commit.stdout}`);
+  }
+
+  const hash = await git(workspace, ["rev-parse", "--short", "HEAD"], signal);
+  return hash.stdout;
+}
+
+// Caminho relativo validado: dentro do workspace, sem segredos nem diretórios protegidos.
+function committablePath(workspace: ProjectContext, path: string): string {
+  const relativePath = workspace.relativePath(workspace.resolveFile(path));
+
+  if (isSensitiveFile(relativePath)) {
+    throw new Error(`Commit bloqueado para arquivo sensível: ${relativePath}`);
+  }
+
+  if (relativePath.split(sep).some(segment => isIgnoredName(segment))) {
+    throw new Error(`Commit bloqueado para diretório protegido: ${relativePath}`);
+  }
+
+  return relativePath;
+}
+
+function git(
+  workspace: ProjectContext,
+  args: string[],
+  signal?: AbortSignal,
+  timeoutMs = 20_000
+): Promise<CommandResult> {
+  return spawnWorkspaceCommand(workspace, "git", args, timeoutMs, signal);
 }

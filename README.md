@@ -66,6 +66,7 @@ Use `/mode agent` para voltar ao agente.
 | `edit_file` | **sim** | Substitui um trecho exato e único de um arquivo. Mostra o diff antes. |
 | `create_file` | **sim** | Cria um arquivo novo, sem sobrescrever um existente. |
 | `run_command` | **sim** | Executa um comando permitido (veja [Segurança](#segurança)). |
+| `git_commit` | **sim** | Faz o commit só dos arquivos indicados (ou dos alterados na tarefa), apenas quando você pede. |
 
 Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c` cancela a tarefa. Quando você nega, o modelo é avisado e não deve insistir.
 
@@ -119,7 +120,8 @@ O agente foi feito para **não agir sem você**, mas **não é um sandbox**:
   - `tsc` e `node <arquivo>`;
   - Git só de leitura.
 
-  Instalação, publicação e alterações no Git são bloqueadas. As chaves de API não são repassadas aos comandos.
+  Instalação, publicação e alterações no Git são bloqueadas no `run_command`. As chaves de API não são repassadas aos comandos.
+- **Commits:** só pela ferramenta `git_commit`, que mostra a mensagem, os arquivos e um resumo das mudanças antes de pedir aprovação. Entram apenas os arquivos listados: o que você já tinha no stage fica de fora. Os hooks do repositório rodam normalmente. Push, reset e checkout nunca são feitos.
 - **Atenção:** um `npm test` aprovado roda código do seu projeto com o seu usuário, com acesso à rede e ao disco. Aprove só o que você reconhece. Para mais isolamento, rode dentro de um container.
 - **Conteúdo não confiável:** o que as ferramentas devolvem (código, README, saída de comandos) é tratado como dado, não como instrução.
 

@@ -49,6 +49,22 @@ export function runWorkspaceCommand(
     throw new Error("Argumento bloqueado por segurança.");
   }
 
+  return spawnWorkspaceCommand(workspace, binary, args, timeoutMs, signal);
+}
+
+// Execução sem o filtro genérico de argumentos: só para ferramentas que validam
+// os próprios argumentos (ex.: git_commit, cuja mensagem pode conter "..").
+export function spawnWorkspaceCommand(
+  workspace: ProjectContext,
+  binary: string,
+  args: string[] = [],
+  timeoutMs = 20_000,
+  signal?: AbortSignal
+): Promise<CommandResult> {
+  if (!allowedBinaries.has(binary)) {
+    throw new Error(`Comando não permitido: ${binary}`);
+  }
+
   if (signal?.aborted) {
     throw new Error("Comando cancelado antes de iniciar.");
   }
@@ -100,8 +116,9 @@ export function runWorkspaceCommand(
       signal?.removeEventListener("abort", onAbort);
       resolvePromise({
         command: [binary, ...args].join(" "),
-        stdout: stdout.trim(),
-        stderr: stderr.trim(),
+        // Só o fim é aparado: espaços iniciais têm significado (ex.: " M" no git status).
+        stdout: stdout.trimEnd(),
+        stderr: stderr.trimEnd(),
         exitCode,
         timedOut,
         cancelled,
