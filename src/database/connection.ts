@@ -41,63 +41,23 @@ db.exec(`
   );
 
   CREATE TABLE IF NOT EXISTS usage_records (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  session_id INTEGER NOT NULL,
-  provider TEXT NOT NULL,
-  model TEXT NOT NULL,
-  input_tokens INTEGER,
-  output_tokens INTEGER,
-  total_tokens INTEGER,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (session_id)
-    REFERENCES sessions(id)
-    ON DELETE CASCADE
-);
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    total_tokens INTEGER,
+    cached_input_tokens INTEGER,
+    cache_write_tokens INTEGER,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (session_id)
+      REFERENCES sessions(id)
+      ON DELETE CASCADE
+  );
 
-CREATE TABLE IF NOT EXISTS usage_records (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  session_id INTEGER NOT NULL,
-  provider TEXT NOT NULL,
-  model TEXT NOT NULL,
-  input_tokens INTEGER,
-  output_tokens INTEGER,
-  total_tokens INTEGER,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (session_id)
-    REFERENCES sessions(id)
-    ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS usage_records (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  session_id INTEGER NOT NULL,
-  provider TEXT NOT NULL,
-  model TEXT NOT NULL,
-  input_tokens INTEGER,
-  output_tokens INTEGER,
-  total_tokens INTEGER,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (session_id)
-    REFERENCES sessions(id)
-    ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS usage_records (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  session_id INTEGER NOT NULL,
-  provider TEXT NOT NULL,
-  model TEXT NOT NULL,
-  input_tokens INTEGER,
-  output_tokens INTEGER,
-  total_tokens INTEGER,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (session_id)
-    REFERENCES sessions(id)
-    ON DELETE CASCADE
-);
-
-CREATE INDEX IF NOT EXISTS idx_usage_session
-ON usage_records(session_id);
+  CREATE INDEX IF NOT EXISTS idx_usage_session
+    ON usage_records(session_id);
 
   CREATE INDEX IF NOT EXISTS idx_messages_session
     ON messages(session_id, id);
@@ -146,7 +106,7 @@ ON usage_records(session_id);
     ON tool_calls(workspace_root, id);
 `);
 
-// Migração: colunas de cache adicionadas depois da criação de usage_records.
+// Migração: bancos criados antes das colunas de cache.
 const usageColumns = new Set(
   (db.prepare("PRAGMA table_info(usage_records)").all() as unknown as { name: string }[])
     .map(column => column.name)

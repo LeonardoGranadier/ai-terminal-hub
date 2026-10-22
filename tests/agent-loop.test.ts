@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { AgentContext } from "../src/agents/agent-context.js";
 import { runAgentLoop } from "../src/agents/agent-loop.js";
+import { CodingAgent } from "../src/agents/coding-agent.js";
 import {
   createDefaultTools,
   numberLines,
@@ -230,6 +231,27 @@ describe("agent loop", () => {
     const toolContents = last.flatMap(message => (message.role === "tool" ? message.results.map(result => result.content) : []));
     assert.match(toolContents[0], /Resultado antigo de read_file \(path: src\/login\.ts\)/);
     assert.ok(!toolContents.at(-1)!.startsWith("[Resultado antigo"), "o resultado mais recente fica inteiro");
+  });
+});
+
+describe("prefixo do cache", () => {
+  it("instruções, ferramentas e chave são idênticas entre tarefas", async () => {
+    const provider = new FakeProvider([
+      { text: "um", toolCalls: [], usage: null },
+      { text: "dois", toolCalls: [], usage: null }
+    ]);
+
+    await new CodingAgent(provider, workspace).run("primeira");
+    await new CodingAgent(provider, workspace, [
+      { role: "user", content: "primeira" },
+      { role: "assistant", content: "um" }
+    ]).run("segunda");
+
+    const [first, second] = provider.requests;
+    assert.equal(second.system, first.system);
+    assert.deepEqual(second.tools, first.tools);
+    assert.equal(second.cacheKey, first.cacheKey);
+    assert.deepEqual(second.messages[0], first.messages[0]);
   });
 });
 
