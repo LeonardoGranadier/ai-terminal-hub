@@ -15,7 +15,8 @@ export async function chatCompletionsWithTools(
   client: OpenAI,
   model: string,
   request: AgentRequest,
-  onToken?: TokenHandler
+  onToken?: TokenHandler,
+  headers?: Record<string, string>
 ): Promise<AgentTurn> {
   const stream = await client.chat.completions.create({
     model,
@@ -30,7 +31,7 @@ export async function chatCompletionsWithTools(
     })),
     stream: true,
     stream_options: { include_usage: true }
-  }, { signal: request.signal });
+  }, { signal: request.signal, headers });
 
   let text = "";
   let reasoning = "";
@@ -64,11 +65,7 @@ export async function chatCompletionsWithTools(
     }
 
     if (chunk.usage) {
-      usage = {
-        inputTokens: chunk.usage.prompt_tokens,
-        outputTokens: chunk.usage.completion_tokens,
-        totalTokens: chunk.usage.total_tokens
-      };
+      usage = toChatUsage(chunk.usage);
     }
   }
 
@@ -85,6 +82,19 @@ export async function chatCompletionsWithTools(
     toolCalls,
     usage,
     reasoning: reasoning || undefined
+  };
+}
+
+// prompt_tokens já inclui os tokens do cache. DeepSeek informa prompt_cache_hit_tokens;
+// Grok (padrão OpenAI) informa prompt_tokens_details.cached_tokens.
+export function toChatUsage(
+  usage: OpenAI.Completions.CompletionUsage & { prompt_cache_hit_tokens?: number }
+): TokenUsage {
+  return {
+    inputTokens: usage.prompt_tokens,
+    outputTokens: usage.completion_tokens,
+    totalTokens: usage.total_tokens,
+    cachedInputTokens: usage.prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens ?? 0
   };
 }
 

@@ -8,6 +8,7 @@ import { runAgentLoop } from "../src/agents/agent-loop.js";
 import {
   createDefaultTools,
   numberLines,
+  readWithLimit,
   validateArgs
 } from "../src/agents/tool-registry.js";
 import type {
@@ -85,7 +86,13 @@ describe("agent loop", () => {
     assert.equal(result.stopReason, "done");
     assert.equal(result.answer, "A cor está em src/login.ts:1.");
     assert.equal(result.toolCalls, 1);
-    assert.deepEqual(result.usage, { inputTokens: 30, outputTokens: 12, totalTokens: 42 });
+    assert.deepEqual(result.usage, {
+      inputTokens: 30,
+      outputTokens: 12,
+      totalTokens: 42,
+      cachedInputTokens: 0,
+      cacheWriteTokens: 0
+    });
 
     const toolMessage = provider.requests[1].messages.at(-1);
     assert.equal(toolMessage?.role, "tool");
@@ -160,6 +167,17 @@ describe("tool registry", () => {
     const schema = { type: "object" as const, properties: { n: { type: "integer" as const } } };
     assert.throws(() => validateArgs(schema, { n: 1.5 }));
     assert.doesNotThrow(() => validateArgs(schema, { n: 3 }));
+  });
+
+  it("readWithLimit corta arquivos longos e indica como continuar", () => {
+    const content = Array.from({ length: 1000 }, (_, index) => `linha ${index + 1}`).join("\n");
+    const output = readWithLimit(content);
+
+    assert.equal(output.split("\n").length, 401);
+    assert.match(output, /mostrando linhas 1-400 de 1000/);
+    assert.match(readWithLimit(content, 900), /^  900  linha 900/);
+    assert.equal(readWithLimit(content, 10, 12).split("\n").length, 3);
+    assert.ok(!readWithLimit("a\nb").includes("mostrando"));
   });
 
   it("numberLines respeita os limites do arquivo", () => {

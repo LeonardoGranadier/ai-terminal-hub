@@ -9,9 +9,14 @@ export interface ChatMessage {
 export type TokenHandler = (token: string) => void;
 
 export interface TokenUsage {
+  // Total de tokens de entrada, incluindo os lidos e gravados em cache.
   inputTokens: number | null;
   outputTokens: number | null;
   totalTokens: number | null;
+  // Parte da entrada lida do cache (cobrada mais barato).
+  cachedInputTokens?: number | null;
+  // Parte da entrada gravada em cache (Anthropic cobra um adicional).
+  cacheWriteTokens?: number | null;
 }
 
 export type UsageHandler = (usage: TokenUsage) => void;
@@ -66,14 +71,29 @@ export type AgentMessage =
   | { role: "user"; content: string }
   // reasoning: raciocínio devolvido por alguns modelos (ex.: deepseek-reasoner),
   // que precisa ser reenviado durante a mesma tarefa.
-  | { role: "assistant"; content: string; toolCalls: ToolCall[]; reasoning?: string }
+  // providerContent: resposta original do provedor, reenviada sem alteração
+  // (preserva raciocínio e o prefixo do cache).
+  | {
+      role: "assistant";
+      content: string;
+      toolCalls: ToolCall[];
+      reasoning?: string;
+      providerContent?: ProviderContent;
+    }
   | { role: "tool"; results: ToolResult[] };
+
+export interface ProviderContent {
+  provider: string;
+  items: unknown[];
+}
 
 export interface AgentRequest {
   system: string;
   messages: AgentMessage[];
   tools: ToolDefinition[];
   signal?: AbortSignal;
+  // Identificador estável (por workspace) para os provedores roteiarem ao mesmo cache.
+  cacheKey?: string;
 }
 
 export interface AgentTurn {
@@ -81,6 +101,7 @@ export interface AgentTurn {
   toolCalls: ToolCall[];
   usage: TokenUsage | null;
   reasoning?: string;
+  providerContent?: ProviderContent;
 }
 
 export interface ToolCallingProvider {

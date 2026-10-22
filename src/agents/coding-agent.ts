@@ -17,6 +17,7 @@ import {
   type ToolRegistry
 } from "./tool-registry.js";
 import type { ProjectContext } from "../workspace/project-context.js";
+import { createHash } from "node:crypto";
 import type { PendingChange } from "../tools/edit-file.js";
 
 export function buildSystemPrompt(workspace: ProjectContext): string {
@@ -67,6 +68,13 @@ export function priorConversation(
   });
 }
 
+// Mesma chave para todas as tarefas do workspace: instruções e ferramentas são idênticas,
+// então o provedor pode servir esse prefixo do cache. Hash para não expor o caminho.
+export function workspaceCacheKey(workspace: ProjectContext): string {
+  const digest = createHash("sha256").update(workspace.root).digest("hex").slice(0, 16);
+  return `ai-hub-${digest}`;
+}
+
 export class CodingAgent {
   private readonly context: AgentContext;
   private readonly registry: ToolRegistry;
@@ -103,7 +111,8 @@ export class CodingAgent {
       onEvent,
       approve,
       onChangeApplied,
-      signal
+      signal,
+      cacheKey: workspaceCacheKey(this.workspace)
     });
   }
 }

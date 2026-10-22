@@ -145,3 +145,15 @@ ON usage_records(session_id);
   CREATE INDEX IF NOT EXISTS idx_tool_calls_workspace
     ON tool_calls(workspace_root, id);
 `);
+
+// Migração: colunas de cache adicionadas depois da criação de usage_records.
+const usageColumns = new Set(
+  (db.prepare("PRAGMA table_info(usage_records)").all() as unknown as { name: string }[])
+    .map(column => column.name)
+);
+
+for (const column of ["cached_input_tokens", "cache_write_tokens"]) {
+  if (!usageColumns.has(column)) {
+    db.exec(`ALTER TABLE usage_records ADD COLUMN ${column} INTEGER`);
+  }
+}

@@ -51,12 +51,7 @@ export class GeminiProvider implements AIProvider, ToolCallingProvider {
       const metadata = chunk.usageMetadata;
 
       if (metadata) {
-        // Tokens de raciocínio são cobrados como saída.
-        onUsage?.({
-          inputTokens: metadata.promptTokenCount ?? null,
-          outputTokens: (metadata.candidatesTokenCount ?? 0) + (metadata.thoughtsTokenCount ?? 0),
-          totalTokens: metadata.totalTokenCount ?? null
-        });
+        onUsage?.(toUsage(metadata));
       }
     }
 
@@ -114,19 +109,28 @@ export class GeminiProvider implements AIProvider, ToolCallingProvider {
       const metadata = chunk.usageMetadata;
 
       if (metadata) {
-        // Tokens de raciocínio são cobrados como saída.
-        const output = (metadata.candidatesTokenCount ?? 0) + (metadata.thoughtsTokenCount ?? 0);
-
-        usage = {
-          inputTokens: metadata.promptTokenCount ?? null,
-          outputTokens: output,
-          totalTokens: metadata.totalTokenCount ?? null
-        };
+        usage = toUsage(metadata);
       }
     }
 
     return { text, toolCalls, usage };
   }
+}
+
+// Tokens de raciocínio são cobrados como saída; promptTokenCount já inclui o cache implícito.
+function toUsage(metadata: {
+  promptTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+  totalTokenCount?: number;
+  cachedContentTokenCount?: number;
+}): TokenUsage {
+  return {
+    inputTokens: metadata.promptTokenCount ?? null,
+    outputTokens: (metadata.candidatesTokenCount ?? 0) + (metadata.thoughtsTokenCount ?? 0),
+    totalTokens: metadata.totalTokenCount ?? null,
+    cachedInputTokens: metadata.cachedContentTokenCount ?? 0
+  };
 }
 
 export function toGeminiContents(messages: AgentMessage[]): Content[] {

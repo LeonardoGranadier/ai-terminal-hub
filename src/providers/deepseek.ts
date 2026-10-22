@@ -8,7 +8,7 @@ import type {
   ToolCallingProvider,
   UsageHandler
 } from "./types.js";
-import { chatCompletionsWithTools } from "./chat-completions-tools.js";
+import { chatCompletionsWithTools, toChatUsage } from "./chat-completions-tools.js";
 import { models } from "../config/models.js";
 
 export class DeepSeekProvider implements AIProvider, ToolCallingProvider {
@@ -41,11 +41,7 @@ export class DeepSeekProvider implements AIProvider, ToolCallingProvider {
       onToken?.(text);
 
       if (chunk.usage) {
-        onUsage?.({
-          inputTokens: chunk.usage.prompt_tokens,
-          outputTokens: chunk.usage.completion_tokens,
-          totalTokens: chunk.usage.total_tokens
-        });
+        onUsage?.(toChatUsage(chunk.usage));
       }
     }
 

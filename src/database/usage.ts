@@ -8,6 +8,8 @@ export interface UsageRecord {
   input_tokens: number | null;
   output_tokens: number | null;
   total_tokens: number | null;
+  cached_input_tokens?: number | null;
+  cache_write_tokens?: number | null;
 }
 
 export interface UsageSummary {
@@ -15,6 +17,8 @@ export interface UsageSummary {
   input_tokens: number;
   output_tokens: number;
   total_tokens: number;
+  cached_input_tokens: number;
+  cache_write_tokens: number;
   measured_requests: number;
 }
 
@@ -28,16 +32,20 @@ export function saveUsage(
       model,
       input_tokens,
       output_tokens,
-      total_tokens
+      total_tokens,
+      cached_input_tokens,
+      cache_write_tokens
     )
-    VALUES (?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     usage.session_id,
     usage.provider,
     usage.model,
     usage.input_tokens,
     usage.output_tokens,
-    usage.total_tokens
+    usage.total_tokens,
+    usage.cached_input_tokens ?? null,
+    usage.cache_write_tokens ?? null
   );
 }
 
@@ -50,7 +58,9 @@ export function getSessionUsage(
       COUNT(total_tokens) AS measured_requests,
       COALESCE(SUM(input_tokens), 0) AS input_tokens,
       COALESCE(SUM(output_tokens), 0) AS output_tokens,
-      COALESCE(SUM(total_tokens), 0) AS total_tokens
+      COALESCE(SUM(total_tokens), 0) AS total_tokens,
+      COALESCE(SUM(cached_input_tokens), 0) AS cached_input_tokens,
+      COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens
     FROM usage_records
     WHERE session_id = ?
   `).get(sessionId) as unknown as UsageSummary;

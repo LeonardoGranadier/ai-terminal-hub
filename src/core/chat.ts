@@ -177,7 +177,9 @@ export class ChatManager {
         model: this.provider.model,
         input_tokens: tokenUsage.inputTokens,
         output_tokens: tokenUsage.outputTokens,
-        total_tokens: tokenUsage.totalTokens
+        total_tokens: tokenUsage.totalTokens,
+        cached_input_tokens: tokenUsage.cachedInputTokens ?? null,
+        cache_write_tokens: tokenUsage.cacheWriteTokens ?? null
       });
     }
   }

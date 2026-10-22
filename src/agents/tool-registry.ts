@@ -143,6 +143,30 @@ function truncate(output: string): string {
   return `${output.slice(0, MAX_TOOL_OUTPUT)}\n[saída truncada em ${MAX_TOOL_OUTPUT} caracteres]`;
 }
 
+// Sem end_line, lê no máximo READ_DEFAULT_LINES: arquivos inteiros encarecem
+// todas as etapas seguintes, já que a saída fica no histórico da tarefa.
+export const READ_DEFAULT_LINES = 400;
+
+export function readWithLimit(
+  content: string,
+  startLine?: number,
+  endLine?: number
+): string {
+  const start = Math.max(1, startLine ?? 1);
+
+  if (endLine !== undefined) {
+    return numberLines(content, start, endLine);
+  }
+
+  const total = content.split(/\r?\n/).length;
+  const end = start + READ_DEFAULT_LINES - 1;
+  const text = numberLines(content, start, end);
+
+  return end < total
+    ? `${text}\n[mostrando linhas ${start}-${end} de ${total}; use start_line/end_line para ler o restante]`
+    : text;
+}
+
 export function numberLines(
   content: string,
   startLine = 1,
@@ -183,7 +207,8 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
   registry.register({
     name: "read_file",
     description:
-      "Lê um arquivo de texto do workspace com linhas numeradas. Use start_line/end_line para trechos.",
+      `Lê um arquivo de texto do workspace com linhas numeradas (até ${READ_DEFAULT_LINES} linhas por vez). ` +
+      "Use start_line/end_line para trechos; prefira ler só o necessário.",
     inputSchema: {
       type: "object",
       properties: {
@@ -194,7 +219,7 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
       required: ["path"]
     },
     execute: args =>
-      numberLines(
+      readWithLimit(
         readProjectFile(workspace, String(args.path)),
         args.start_line as number | undefined,
         args.end_line as number | undefined

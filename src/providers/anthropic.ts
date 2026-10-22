@@ -6,11 +6,15 @@ import type {
   AIProvider,
   ChatMessage,
   TokenHandler,
+  TokenUsage,
   ToolCall,
   ToolCallingProvider,
   UsageHandler
 } from "./types.js";
 import { models } from "../config/models.js";
+
+// Cache de prompt (5 minutos): leitura custa uma fração da entrada normal.
+const EPHEMERAL = { type: "ephemeral" } as const;
 
 export class AnthropicProvider implements AIProvider, ToolCallingProvider {
   name = "Claude";
@@ -26,10 +30,15 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
       apiKey: process.env.ANTHROPIC_API_KEY
     });
 
+    const params: Anthropic.MessageParam[] = messages.map(message => ({
+      role: message.role,
+      content: message.content
+    }));
+
     const stream = client.messages.stream({
       model: this.model,
       max_tokens: 2048,
-      messages
+      messages: withCacheBreakpoint(params)
     }, { signal });
 
     let answer = "";
@@ -40,14 +49,8 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
     });
 
     const final = await stream.finalMessage();
-    const input = final.usage.input_tokens;
-    const output = final.usage.output_tokens;
 
-    onUsage?.({
-      inputTokens: input,
-      outputTokens: output,
-      totalTokens: input + output
-    });
+    onUsage?.(toUsage(final.usage));
 
     return answer;
   }
@@ -63,13 +66,15 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
     const stream = client.messages.stream({
       model: this.model,
       max_tokens: 4096,
-      system: request.system,
+      // Marca fixa no fim das instruções: cobre ferramentas + instruções (prefixo estável).
+      system: [{ type: "text", text: request.system, cache_control: EPHEMERAL }],
       tools: request.tools.map(tool => ({
         name: tool.name,
         description: tool.description,
         input_schema: { ...tool.inputSchema }
       })),
-      messages: request.messages.map(toAnthropicMessage)
+      // Segunda marca no último bloco: cada etapa lê do cache tudo o que veio antes.
+      messages: withCacheBreakpoint(request.messages.map(toAnthropicMessage))
     }, { signal: request.signal });
 
     stream.on("text", text => {
@@ -95,22 +100,58 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
       }
     }
 
-    const input = final.usage.input_tokens;
-    const output = final.usage.output_tokens;
-
     return {
       text,
       toolCalls,
-      usage: {
-        inputTokens: input,
-        outputTokens: output,
-        totalTokens: input + output
-      }
+      usage: toUsage(final.usage),
+      // Reenviado sem alteração: mantém os blocos de raciocínio e o prefixo do cache.
+      providerContent: { provider: "anthropic", items: final.content }
     };
   }
 }
 
-function toAnthropicMessage(
+// A Anthropic informa input_tokens sem os tokens de cache; aqui a entrada é o total.
+function toUsage(usage: Anthropic.Usage): TokenUsage {
+  const cached = usage.cache_read_input_tokens ?? 0;
+  const written = usage.cache_creation_input_tokens ?? 0;
+  const input = usage.input_tokens + cached + written;
+
+  return {
+    inputTokens: input,
+    outputTokens: usage.output_tokens,
+    totalTokens: input + usage.output_tokens,
+    cachedInputTokens: cached,
+    cacheWriteTokens: written
+  };
+}
+
+// Coloca o marcador de cache no último bloco da última mensagem.
+// Blocos de raciocínio não aceitam o marcador; nesse caso nada é marcado.
+export function withCacheBreakpoint(
+  messages: Anthropic.MessageParam[]
+): Anthropic.MessageParam[] {
+  const last = messages.at(-1);
+
+  if (!last) {
+    return messages;
+  }
+
+  const blocks: Anthropic.ContentBlockParam[] = typeof last.content === "string"
+    ? [{ type: "text", text: last.content }]
+    : [...last.content];
+
+  const tail = blocks.at(-1);
+
+  if (!tail || tail.type === "thinking" || tail.type === "redacted_thinking") {
+    return messages;
+  }
+
+  blocks[blocks.length - 1] = { ...tail, cache_control: EPHEMERAL } as Anthropic.ContentBlockParam;
+
+  return [...messages.slice(0, -1), { ...last, content: blocks }];
+}
+
+export function toAnthropicMessage(
   message: AgentMessage
 ): Anthropic.MessageParam {
   if (message.role === "user") {
@@ -118,6 +159,13 @@ function toAnthropicMessage(
   }
 
   if (message.role === "assistant") {
+    if (message.providerContent?.provider === "anthropic") {
+      return {
+        role: "assistant",
+        content: message.providerContent.items as Anthropic.ContentBlockParam[]
+      };
+    }
+
     const content: Anthropic.ContentBlockParam[] = [];
 
     if (message.content) {

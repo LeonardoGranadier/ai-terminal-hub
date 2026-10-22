@@ -50,11 +50,7 @@ export class OpenAIProvider implements AIProvider, ToolCallingProvider {
         const usage = event.response.usage;
 
         if (usage) {
-          onUsage?.({
-            inputTokens: usage.input_tokens,
-            outputTokens: usage.output_tokens,
-            totalTokens: usage.total_tokens
-          });
+          onUsage?.(toUsage(usage));
         }
       }
     }
@@ -72,6 +68,8 @@ export class OpenAIProvider implements AIProvider, ToolCallingProvider {
 
     const stream = await client.responses.create({
       model: this.model,
+      // Cache automático a partir de 1024 tokens; a chave mantém o roteamento no mesmo cache.
+      prompt_cache_key: request.cacheKey,
       instructions: request.system,
       input: request.messages.flatMap(toOpenAIInput),
       tools: request.tools.map(tool => ({
@@ -87,6 +85,7 @@ export class OpenAIProvider implements AIProvider, ToolCallingProvider {
     let text = "";
     const toolCalls: ToolCall[] = [];
     let usage: TokenUsage | null = null;
+    let output: unknown[] = [];
 
     for await (const event of stream) {
       if (event.type === "response.output_text.delta") {
@@ -95,6 +94,8 @@ export class OpenAIProvider implements AIProvider, ToolCallingProvider {
       }
 
       if (event.type === "response.completed") {
+        output = event.response.output;
+
         for (const item of event.response.output) {
           if (item.type === "function_call") {
             toolCalls.push({
@@ -108,20 +109,27 @@ export class OpenAIProvider implements AIProvider, ToolCallingProvider {
         const reported = event.response.usage;
 
         if (reported) {
-          usage = {
-            inputTokens: reported.input_tokens,
-            outputTokens: reported.output_tokens,
-            totalTokens: reported.total_tokens
-          };
+          usage = toUsage(reported);
         }
       }
     }
 
-    return { text, toolCalls, usage };
+    // Itens de saída (raciocínio, mensagem, chamadas) reenviados como vieram.
+    return { text, toolCalls, usage, providerContent: { provider: "openai", items: output } };
   }
 }
 
-function toOpenAIInput(
+// input_tokens já inclui os tokens servidos do cache.
+function toUsage(usage: OpenAI.Responses.ResponseUsage): TokenUsage {
+  return {
+    inputTokens: usage.input_tokens,
+    outputTokens: usage.output_tokens,
+    totalTokens: usage.total_tokens,
+    cachedInputTokens: usage.input_tokens_details?.cached_tokens ?? 0
+  };
+}
+
+export function toOpenAIInput(
   message: AgentMessage
 ): OpenAI.Responses.ResponseInputItem[] {
   if (message.role === "user") {
@@ -129,6 +137,10 @@ function toOpenAIInput(
   }
 
   if (message.role === "assistant") {
+    if (message.providerContent?.provider === "openai") {
+      return message.providerContent.items as OpenAI.Responses.ResponseInputItem[];
+    }
+
     const items: OpenAI.Responses.ResponseInputItem[] = [];
 
     if (message.content) {

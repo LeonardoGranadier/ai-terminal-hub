@@ -108,6 +108,17 @@ function parseId(value: string): number | null {
   return Number.isSafeInteger(id) ? id : null;
 }
 
+// Economia do cache em relação ao preço cheio, quando houver.
+function formatSaving(cost: { totalCost: number; costWithoutCache: number }): string {
+  const saved = cost.costWithoutCache - cost.totalCost;
+
+  if (saved <= 0 || cost.costWithoutCache === 0) {
+    return "";
+  }
+
+  return ` (${Math.round((saved / cost.costWithoutCache) * 100)}% menos com cache)`;
+}
+
 function describeMode(mode: "agent" | "chat"): string {
   return mode === "agent"
     ? "Modo: agente (lê o projeto; edições e comandos pedem aprovação). /mode chat para conversa simples."
@@ -478,17 +489,20 @@ export async function startTerminal(): Promise<void> {
 
       const inputTokens = result.usage.inputTokens ?? 0;
       const outputTokens = result.usage.outputTokens ?? 0;
+      const cachedTokens = result.usage.cachedInputTokens ?? 0;
       const cost = calculateCost({
         provider: chat.getProviderName(),
         model: provider.model,
         inputTokens,
-        outputTokens
+        outputTokens,
+        cachedInputTokens: cachedTokens,
+        cacheWriteTokens: result.usage.cacheWriteTokens ?? 0
       });
 
       console.log(chalk.gray(
         `${result.steps} etapa(s) • ${result.toolCalls} ferramenta(s) • ` +
-        `${inputTokens} tokens entrada / ${outputTokens} saída` +
-        (cost ? ` • custo estimado ${formatUSD(cost.totalCost)}` : "")
+        `${inputTokens} tokens entrada${cachedTokens > 0 ? ` (${cachedTokens} do cache)` : ""} / ${outputTokens} saída` +
+        (cost ? ` • custo estimado ${formatUSD(cost.totalCost)}${formatSaving(cost)}` : "")
       ));
 
       // Registra pedido, resposta e consumo na conversa (cria a sessão se preciso).
@@ -1014,6 +1028,15 @@ export async function startTerminal(): Promise<void> {
         console.log(`Requisições registradas: ${usage.requests}`);
         console.log(`Com métricas disponíveis: ${usage.measured_requests}`);
         console.log(`Tokens de entrada: ${usage.input_tokens}`);
+
+        if (usage.cached_input_tokens > 0) {
+          console.log(chalk.gray(`  lidos do cache: ${usage.cached_input_tokens}`));
+        }
+
+        if (usage.cache_write_tokens > 0) {
+          console.log(chalk.gray(`  gravados em cache: ${usage.cache_write_tokens}`));
+        }
+
         console.log(`Tokens de saída: ${usage.output_tokens}`);
         console.log(chalk.green(
           `Total de tokens: ${usage.total_tokens}`
@@ -1070,7 +1093,9 @@ export async function startTerminal(): Promise<void> {
           provider,
           model,
           inputTokens: usage.input_tokens,
-          outputTokens: usage.output_tokens
+          outputTokens: usage.output_tokens,
+          cachedInputTokens: usage.cached_input_tokens,
+          cacheWriteTokens: usage.cache_write_tokens
         });
 
         if (!costs) {
@@ -1102,6 +1127,13 @@ export async function startTerminal(): Promise<void> {
         console.log(chalk.green(
           `Total estimado: ${formatUSD(costs.totalCost)}`
         ));
+
+        if (costs.costWithoutCache - costs.totalCost > 0) {
+          console.log(chalk.gray(
+            `Sem cache seria: ${formatUSD(costs.costWithoutCache)} ` +
+            `(economia de ${Math.round((1 - costs.totalCost / costs.costWithoutCache) * 100)}%)`
+          ));
+        }
 
         console.log(chalk.gray(
           "\nEstimativa baseada nos preços configurados."

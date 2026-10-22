@@ -56,12 +56,19 @@ interface LoopOptions {
   onChangeApplied?: (change: PendingChange) => void;
   retry?: RetryOptions;
   signal?: AbortSignal;
+  cacheKey?: string;
 }
 
 export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult> {
-  const { provider, system, context, registry, onToken, onEvent, approve, onChangeApplied, signal } = options;
+  const { provider, system, context, registry, onToken, onEvent, approve, onChangeApplied, signal, cacheKey } = options;
   const tools = registry.definitions();
-  const usage: TokenUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+  const usage: TokenUsage = {
+    inputTokens: 0,
+    outputTokens: 0,
+    totalTokens: 0,
+    cachedInputTokens: 0,
+    cacheWriteTokens: 0
+  };
   let toolCalls = 0;
   let lastText = "";
   const changedFiles: string[] = [];
@@ -101,7 +108,7 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     try {
       turn = await withStreamingRetry(
         streamToken => provider.chatWithTools(
-          { system, messages: context.history, tools, signal },
+          { system, messages: context.history, tools, signal, cacheKey },
           streamToken
         ),
         onToken,
@@ -127,7 +134,8 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
       role: "assistant",
       content: turn.text,
       toolCalls: turn.toolCalls,
-      reasoning: turn.reasoning
+      reasoning: turn.reasoning,
+      providerContent: turn.providerContent
     });
 
     if (turn.toolCalls.length === 0) {
@@ -181,6 +189,8 @@ function addUsage(total: TokenUsage, turn: TokenUsage | null): void {
   }
 
   total.inputTokens = (total.inputTokens ?? 0) + (turn.inputTokens ?? 0);
+  total.cachedInputTokens = (total.cachedInputTokens ?? 0) + (turn.cachedInputTokens ?? 0);
+  total.cacheWriteTokens = (total.cacheWriteTokens ?? 0) + (turn.cacheWriteTokens ?? 0);
   total.outputTokens = (total.outputTokens ?? 0) + (turn.outputTokens ?? 0);
   total.totalTokens = (total.totalTokens ?? 0) + (turn.totalTokens ?? 0);
 }

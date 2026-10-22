@@ -56,7 +56,7 @@ describe("chatCompletionsWithTools", () => {
       { id: "c1", name: "read_file", args: { path: "a.ts" } },
       { id: "c2", name: "list_files", args: {} }
     ]);
-    assert.deepEqual(turn.usage, { inputTokens: 10, outputTokens: 4, totalTokens: 14 });
+    assert.deepEqual(turn.usage, { inputTokens: 10, outputTokens: 4, totalTokens: 14, cachedInputTokens: 0 });
 
     const params = calls[0] as { tools: { function: { name: string } }[]; stream_options: unknown };
     assert.equal(params.tools[0].function.name, "read_file");

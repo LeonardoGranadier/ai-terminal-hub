@@ -8,7 +8,7 @@ import type {
   ToolCallingProvider,
   UsageHandler
 } from "./types.js";
-import { chatCompletionsWithTools } from "./chat-completions-tools.js";
+import { chatCompletionsWithTools, toChatUsage } from "./chat-completions-tools.js";
 import { models } from "../config/models.js";
 
 export class GrokProvider implements AIProvider, ToolCallingProvider {
@@ -45,11 +45,7 @@ export class GrokProvider implements AIProvider, ToolCallingProvider {
       onToken?.(text);
 
       if (chunk.usage) {
-        onUsage?.({
-          inputTokens: chunk.usage.prompt_tokens,
-          outputTokens: chunk.usage.completion_tokens,
-          totalTokens: chunk.usage.total_tokens
-        });
+        onUsage?.(toChatUsage(chunk.usage));
       }
     }
 
@@ -69,6 +65,9 @@ export class GrokProvider implements AIProvider, ToolCallingProvider {
       baseURL: "https://api.x.ai/v1"
     });
 
-    return chatCompletionsWithTools(client, this.model, request, onToken);
+    // Cache automático; o cabeçalho mantém a conversa no mesmo servidor de cache.
+    const headers = request.cacheKey ? { "x-grok-conv-id": request.cacheKey } : undefined;
+
+    return chatCompletionsWithTools(client, this.model, request, onToken, headers);
   }
 }
