@@ -9,7 +9,8 @@ import {
   dirname,
   isAbsolute,
   relative,
-  resolve
+  resolve,
+  sep
 } from "node:path";
 
 export class ProjectContext {
@@ -58,14 +59,17 @@ export class ProjectContext {
     return resolve(realParent, basename(target));
   }
 
+  // Sempre com "/": é o que o usuário e o modelo veem (diffs, /undo, buscas) e o
+  // Windows também aceita ao resolver.
   relativePath(fullPath: string): string {
-    return relative(this.root, fullPath);
+    return relative(this.root, fullPath).split(sep).join("/");
   }
 
   assertInside(target: string): void {
     const rel = relative(this.root, target);
 
-    if (rel === ".." || rel.startsWith("../") || isAbsolute(rel)) {
+    // No Windows o separador é "\": "..\fora.ts" também sai do workspace.
+    if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
       throw new Error("Acesso negado: arquivo fora do workspace.");
     }
   }

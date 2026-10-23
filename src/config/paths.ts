@@ -1,6 +1,6 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, posix, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // Onde o AI Terminal Hub guarda as coisas do usuário.
@@ -29,15 +29,16 @@ export function appHome(
     return resolve(env.AI_HUB_HOME);
   }
 
+  // Separador do sistema pedido, não do atual (os testes cobrem os três em qualquer máquina).
   if (platform === "win32") {
-    return join(env.APPDATA || join(home, "AppData", "Roaming"), "ai-hub");
+    return win32.join(env.APPDATA || win32.join(home, "AppData", "Roaming"), "ai-hub");
   }
 
   if (platform === "darwin") {
-    return join(home, "Library", "Application Support", "ai-hub");
+    return posix.join(home, "Library", "Application Support", "ai-hub");
   }
 
-  return join(env.XDG_CONFIG_HOME || join(home, ".config"), "ai-hub");
+  return posix.join(env.XDG_CONFIG_HOME || posix.join(home, ".config"), "ai-hub");
 }
 
 export function userEnvPath(): string {

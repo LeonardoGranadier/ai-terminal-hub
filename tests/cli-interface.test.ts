@@ -129,14 +129,21 @@ before(async () => {
   port = (server.address() as AddressInfo).port;
 });
 
-after(() => {
+after(async () => {
   // Uma falha no meio do teste deixaria a CLI esperando entrada.
-  for (const child of children) {
+  // No Windows a pasta só pode ser apagada depois que os processos saem dela.
+  await Promise.all(children.map(child => new Promise<void>(resolve => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      resolve();
+      return;
+    }
+
+    child.once("exit", () => resolve());
     child.kill();
-  }
+  })));
 
   server.close();
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
 function startCli(): Session {

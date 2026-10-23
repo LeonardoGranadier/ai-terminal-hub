@@ -1,4 +1,3 @@
-import { sep } from "node:path";
 import {
   runWorkspaceCommand,
   spawnWorkspaceCommand,
@@ -134,7 +133,7 @@ function committablePath(workspace: ProjectContext, path: string): string {
     throw new Error(`Commit bloqueado para arquivo sensível: ${relativePath}`);
   }
 
-  if (relativePath.split(sep).some(segment => isIgnoredName(segment))) {
+  if (relativePath.split(/[\\/]/).some(segment => isIgnoredName(segment))) {
     throw new Error(`Commit bloqueado para diretório protegido: ${relativePath}`);
   }
 

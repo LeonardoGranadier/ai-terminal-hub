@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { after, describe, it } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { appHome, ensureUserEnv } from "../src/config/paths.js";
@@ -15,8 +15,9 @@ describe("pasta do usuário", () => {
     assert.equal(appHome({}, "linux", "/home/ana"), "/home/ana/.config/ai-hub");
     assert.equal(appHome({ XDG_CONFIG_HOME: "/cfg" }, "linux", "/home/ana"), "/cfg/ai-hub");
     assert.equal(appHome({}, "darwin", "/Users/ana"), "/Users/ana/Library/Application Support/ai-hub");
-    assert.equal(appHome({ APPDATA: "C:/Users/ana/AppData/Roaming" }, "win32", "C:/Users/ana"), join("C:/Users/ana/AppData/Roaming", "ai-hub"));
-    assert.equal(appHome({ AI_HUB_HOME: "/opt/hub", XDG_CONFIG_HOME: "/cfg" }, "linux", "/home/ana"), "/opt/hub");
+    assert.equal(appHome({ APPDATA: "C:\\Users\\ana\\AppData\\Roaming" }, "win32", "C:\\Users\\ana"), "C:\\Users\\ana\\AppData\\Roaming\\ai-hub");
+    assert.equal(appHome({}, "win32", "C:\\Users\\ana"), "C:\\Users\\ana\\AppData\\Roaming\\ai-hub");
+    assert.equal(appHome({ AI_HUB_HOME: "/opt/hub", XDG_CONFIG_HOME: "/cfg" }, "linux", "/home/ana"), resolve("/opt/hub"));
   });
 });
 

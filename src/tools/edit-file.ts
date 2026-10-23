@@ -9,7 +9,7 @@ import {
   unlinkSync,
   writeFileSync
 } from "node:fs";
-import { dirname, relative, resolve, sep } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { createUnifiedDiff } from "./diff.js";
 import {
   assertWritableFile,
@@ -249,7 +249,7 @@ function resolveNewFile(workspace: ProjectContext, filePath: string): string {
 }
 
 function assertEditablePath(path: string): void {
-  if (path.split(sep).some(segment => isIgnoredName(segment))) {
+  if (path.split(/[\\/]/).some(segment => isIgnoredName(segment))) {
     throw new Error("Edição bloqueada em diretórios protegidos (.git, node_modules, dist...).");
   }
 

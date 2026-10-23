@@ -24,7 +24,13 @@ old.close();
 process.env.AI_HUB_DB_PATH = path;
 const { getSessionUsage, getSessionUsageByModel, saveUsage } = await import("../src/database/usage.js");
 
-after(() => rmSync(dir, { recursive: true, force: true }));
+const { db } = await import("../src/database/connection.js");
+
+// No Windows o arquivo do banco não pode ser apagado com a conexão aberta.
+after(() => {
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 describe("migração de usage_records", () => {
   it("adiciona as colunas de cache sem perder registros antigos", () => {
