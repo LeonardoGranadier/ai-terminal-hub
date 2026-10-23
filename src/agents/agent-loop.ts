@@ -9,6 +9,11 @@ import type { AgentContext } from "./agent-context.js";
 import type { CommandResult } from "../tools/run-command.js";
 import type { PendingChange } from "../tools/edit-file.js";
 import { compactHistory } from "./context-compaction.js";
+import {
+  mergeChangeKind,
+  type FileChange,
+  type FileChangeKind
+} from "../workspace/workspace-snapshot.js";
 import { withStreamingRetry, type RetryOptions } from "../core/retry.js";
 import {
   AgentCancelledError,
@@ -34,6 +39,7 @@ export type AgentEvent =
     }
   | { type: "command_end"; result: CommandResult }
   | { type: "secrets_redacted"; tool: string; count: number; kinds: string[] }
+  | { type: "command_changes"; command: string; changes: FileChange[] }
   | { type: "compacted"; results: number; args: number; savedChars: number }
   | { type: "retry"; attempt: number; maxAttempts: number; delayMs: number; error: unknown };
 
@@ -45,7 +51,17 @@ export interface AgentRunResult {
   toolCalls: number;
   stopReason: AgentStopReason;
   usage: TokenUsage;
+  // Alterados por edit_file/create_file (registrados para /undo).
   changedFiles: string[];
+  // Alterados por comandos aprovados: efeito líquido na tarefa, não revertido pelo /undo.
+  commandChanges: CommandFileChange[];
+}
+
+export interface CommandFileChange {
+  path: string;
+  kind: FileChangeKind;
+  // Último comando que alterou o arquivo.
+  command: string;
 }
 
 interface LoopOptions {
@@ -79,6 +95,7 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
   let toolCalls = 0;
   let lastText = "";
   const changedFiles: string[] = [];
+  const commandChanges: CommandFileChange[] = [];
   const toolContext = {
     approve,
     onChangeApplied: (change: PendingChange) => {
@@ -90,6 +107,22 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     },
     onCommandResult: (result: CommandResult) => {
       onEvent?.({ type: "command_end", result });
+    },
+    onCommandChanges: (command: string, changes: FileChange[]) => {
+      for (const change of changes) {
+        const index = commandChanges.findIndex(entry => entry.path === change.path);
+        const kind = index === -1 ? change.kind : mergeChangeKind(commandChanges[index].kind, change.kind);
+
+        if (index !== -1) {
+          commandChanges.splice(index, 1);
+        }
+
+        if (kind) {
+          commandChanges.push({ path: change.path, kind, command });
+        }
+      }
+
+      onEvent?.({ type: "command_changes", command, changes });
     },
     onSecretsRedacted: (tool: string, count: number, kinds: string[]) => {
       onEvent?.({ type: "secrets_redacted", tool, count, kinds });
@@ -104,7 +137,8 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     toolCalls,
     stopReason: "cancelled",
     usage,
-    changedFiles
+    changedFiles,
+    commandChanges
   });
 
   let maxSteps = context.maxSteps;
@@ -177,7 +211,7 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     });
 
     if (turn.toolCalls.length === 0) {
-      return { answer: turn.text, steps: step, toolCalls, stopReason: "done", usage, changedFiles };
+      return { answer: turn.text, steps: step, toolCalls, stopReason: "done", usage, changedFiles, commandChanges };
     }
 
     const results: ToolResult[] = [];
@@ -217,7 +251,8 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     toolCalls,
     stopReason: "limit_reached",
     usage,
-    changedFiles
+    changedFiles,
+    commandChanges
   };
 }
 

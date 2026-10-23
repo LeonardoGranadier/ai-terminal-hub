@@ -84,6 +84,7 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 ### Desfazer e interromper
 
 - **`/undo`** reverte os arquivos alterados pela última tarefa do agente. Antes, mostra o diff e pede confirmação. Arquivos que você editou depois do agente são preservados. Pode ser repetido para tarefas anteriores e continua valendo depois de fechar a CLI: ficam guardadas as últimas 20 tarefas por projeto.
+- **Alterações feitas por comandos** (um script aprovado que grava arquivos, por exemplo) **não são revertidas pelo `/undo`**. Elas são detectadas e listadas logo depois do comando e no resumo da tarefa, em "Alterados por comandos". Pastas ignoradas (`node_modules`, `dist`…) e arquivos `.env` não entram nessa verificação.
 - **Ctrl+C** interrompe a tarefa atual: a chamada à API, o comando em execução ou a aprovação pendente. No prompt, dois toques seguidos saem da CLI.
 
 ## Comandos

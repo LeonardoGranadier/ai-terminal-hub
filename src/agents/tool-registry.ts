@@ -22,6 +22,13 @@ import {
 } from "../tools/run-command.js";
 import { loadSettings } from "../config/settings.js";
 import { redactSecrets } from "../core/secret-scan.js";
+import {
+  CHANGE_LABELS,
+  diffSnapshots,
+  takeSnapshot,
+  type FileChange,
+  type WorkspaceSnapshot
+} from "../workspace/workspace-snapshot.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 import type {
   ToolDefinition,
@@ -47,6 +54,8 @@ export interface ToolExecutionContext {
   signal?: AbortSignal;
   // Arquivos alterados pelo agente na tarefa atual (padrão do git_commit).
   changedFiles?: () => string[];
+  // Arquivos que um comando aprovado criou, alterou ou removeu (fora do /undo).
+  onCommandChanges?: (command: string, changes: FileChange[]) => void;
   // Segredos trocados por marcador antes de a saída ir para o modelo.
   onSecretsRedacted?: (tool: string, count: number, kinds: string[]) => void;
 }
@@ -401,14 +410,23 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
       }
 
       const [binary, ...rest] = verdict.argv;
+      const before = safeSnapshot(workspace);
       const result = await runWorkspaceCommand(workspace, binary, rest, timeoutMs, context.signal);
       context.onCommandResult?.(result);
+
+      // Mesmo cancelado, o comando pode ter alterado arquivos antes de ser encerrado.
+      const after = before && safeSnapshot(workspace);
+      const changes = before && after ? diffSnapshots(before, after) : [];
+
+      if (changes.length > 0) {
+        context.onCommandChanges?.(command, changes);
+      }
 
       if (result.cancelled) {
         throw new AgentCancelledError();
       }
 
-      return formatCommandResult(result);
+      return formatCommandResult(result) + describeCommandChanges(changes, before, after);
     }
   });
 
@@ -474,6 +492,36 @@ export function formatCommandResult(result: CommandResult): string {
     : output;
 
   return `$ ${result.command}\n${status} • ${result.durationMs} ms\n${tail}`;
+}
+
+function safeSnapshot(workspace: ProjectContext): WorkspaceSnapshot | null {
+  try {
+    return takeSnapshot(workspace);
+  } catch {
+    return null;
+  }
+}
+
+// Informa o modelo do que o comando alterou, para que ele não precise deduzir.
+function describeCommandChanges(
+  changes: FileChange[],
+  before: WorkspaceSnapshot | null,
+  after: WorkspaceSnapshot | null
+): string {
+  if (!before || !after) {
+    return "\n[Não foi possível verificar se o comando alterou arquivos.]";
+  }
+
+  const partial = before.complete && after.complete
+    ? ""
+    : " (verificação parcial: o projeto tem mais arquivos que o limite)";
+
+  if (changes.length === 0) {
+    return partial ? `\n[Nenhum arquivo alterado pelo comando${partial}.]` : "";
+  }
+
+  const list = changes.map(change => `${change.path} (${CHANGE_LABELS[change.kind]})`).join(", ");
+  return `\n[Arquivos alterados pelo comando${partial}: ${list}. Essas mudanças não são revertidas pelo /undo.]`;
 }
 
 async function requestChange(

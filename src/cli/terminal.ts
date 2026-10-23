@@ -54,6 +54,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { InterruptController } from "./interrupts.js";
 import { escapeInvisible } from "../core/safe-text.js";
+import { CHANGE_LABELS } from "../workspace/workspace-snapshot.js";
 import { reflowSubmittedLine } from "./input-reflow.js";
 import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
@@ -231,6 +232,11 @@ function agentSummary(result: AgentRunResult): string {
 
   if (result.changedFiles.length > 0) {
     parts.push(`[Arquivos alterados pelo agente: ${result.changedFiles.join(", ")}]`);
+  }
+
+  if (result.commandChanges.length > 0) {
+    const list = result.commandChanges.map(change => `${change.path} (${CHANGE_LABELS[change.kind]})`);
+    parts.push(`[Arquivos alterados por comandos: ${list.join(", ")}]`);
   }
 
   return parts.join("\n\n");
@@ -533,6 +539,13 @@ export async function startTerminal(): Promise<void> {
             printCommandResult(event.result);
           }
 
+          if (event.type === "command_changes") {
+            const list = event.changes
+              .map(change => `${escapeInvisible(change.path)} (${CHANGE_LABELS[change.kind]})`)
+              .join(", ");
+            stdout.write(chalk.yellow(`    ↳ O comando alterou: ${list}\n`));
+          }
+
           if (event.type === "secrets_redacted") {
             stdout.write(chalk.yellow(
               `    🔒 ${event.count} segredo(s) omitido(s) da saída de ${event.tool} antes de enviar ao modelo (${event.kinds.join(", ")})\n`
@@ -580,8 +593,26 @@ export async function startTerminal(): Promise<void> {
         for (const file of result.changedFiles) {
           console.log(chalk.green(`  • ${file}`));
         }
+      }
 
-        console.log(chalk.gray("Revise com git diff. Para desfazer esta tarefa: /undo"));
+      if (result.commandChanges.length > 0) {
+        console.log(chalk.yellow("Alterados por comandos (o /undo não reverte):"));
+
+        for (const change of result.commandChanges) {
+          console.log(chalk.yellow(
+            `  • ${escapeInvisible(change.path)} (${CHANGE_LABELS[change.kind]})`
+          ) + chalk.gray(` — ${escapeInvisible(change.command)}`));
+        }
+      }
+
+      if (result.changedFiles.length > 0 || result.commandChanges.length > 0) {
+        console.log(chalk.gray(
+          result.changedFiles.length === 0
+            ? "Revise com git diff."
+            : result.commandChanges.length === 0
+              ? "Revise com git diff. Para desfazer esta tarefa: /undo"
+              : "Revise com git diff. O /undo desfaz só as edições do agente, não o que os comandos alteraram."
+        ));
       } else if (result.stopReason === "cancelled") {
         console.log(chalk.gray("Nenhum arquivo foi alterado."));
       }
