@@ -7,6 +7,10 @@ import type { AgentMessage, ToolCall } from "../providers/types.js";
 // passa do orçamento, os resultados antigos viram um aviso curto, de uma vez só: o prefixo
 // do cache muda raramente, e não em toda etapa.
 //
+// Cada compactação invalida o cache a partir do primeiro trecho alterado, e o modelo pode
+// precisar reler o que foi resumido. Por isso ela só acontece quando economiza uma parte
+// relevante do orçamento (MIN_SAVINGS_RATIO); abaixo disso o histórico segue como está.
+//
 // Os argumentos longos das chamadas antigas (conteúdo de write_file, old_text/new_text de
 // edit_file) também viram um aviso: a edição já foi feita e o arquivo pode ser lido de novo.
 
@@ -19,6 +23,9 @@ export interface CompactionResult {
 
 // Resultados menores que isso não valem a troca.
 const MIN_RESULT_CHARS = 400;
+
+// Economia mínima, em fração do orçamento, para valer perder o cache.
+export const MIN_SAVINGS_RATIO = 0.25;
 
 export function historySize(history: AgentMessage[]): number {
   let size = 0;
@@ -43,10 +50,13 @@ export function historySize(history: AgentMessage[]): number {
 export function compactHistory(
   history: AgentMessage[],
   budgetChars: number,
-  keepRecentToolMessages = 2
+  keepRecentToolMessages = 2,
+  minSavingsRatio = MIN_SAVINGS_RATIO
 ): CompactionResult {
+  const none = { compacted: 0, compactedArgs: 0, savedChars: 0 };
+
   if (historySize(history) <= budgetChars) {
-    return { compacted: 0, compactedArgs: 0, savedChars: 0 };
+    return none;
   }
 
   const calls = new Map<string, ToolCall>();
@@ -67,6 +77,8 @@ export function compactHistory(
   let compacted = 0;
   let compactedArgs = 0;
   let savedChars = 0;
+  // Trocas calculadas antes de aplicar: só valem se a economia total compensar.
+  const replacements = new Map<number, AgentMessage>();
 
   // As respostas do modelo anteriores ao último resultado elegível já tiveram as chamadas executadas.
   const lastEligible = eligible.at(-1) ?? -1;
@@ -82,7 +94,7 @@ export function compactHistory(
     const compactedMessage = compactAssistant(message);
 
     if (compactedMessage) {
-      history[index] = compactedMessage.message;
+      replacements.set(index, compactedMessage.message);
       compactedArgs += compactedMessage.calls;
       savedChars += before - assistantSize(compactedMessage.message);
     }
@@ -95,18 +107,30 @@ export function compactHistory(
       continue;
     }
 
+    let changed = false;
     const results = message.results.map(result => {
       if (result.content.length < MIN_RESULT_CHARS) {
         return result;
       }
 
       const content = placeholder(result.name, calls.get(result.callId), result.content.length);
+      changed = true;
       compacted += 1;
       savedChars += result.content.length - content.length;
       return { ...result, content };
     });
 
-    history[index] = { ...message, results };
+    if (changed) {
+      replacements.set(index, { ...message, results });
+    }
+  }
+
+  if (replacements.size === 0 || savedChars < budgetChars * minSavingsRatio) {
+    return none;
+  }
+
+  for (const [index, message] of replacements) {
+    history[index] = message;
   }
 
   return { compacted, compactedArgs, savedChars };

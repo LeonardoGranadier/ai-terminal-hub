@@ -102,7 +102,7 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 | `OPENAI_MODELS`, `ANTHROPIC_MODELS`, `GEMINI_MODELS`, `XAI_MODELS`, `DEEPSEEK_MODELS` | Lista de modelos, separados por vírgula, para `/models` e `/use`. Para o Grok, `GROK_MODEL` e `GROK_MODELS` também são aceitos. |
 | `ANTHROPIC_EFFORT` | Esforço de raciocínio do Claude (padrão: `medium`). Quanto maior, mais o modelo pensa: melhor em tarefas difíceis, porém mais lento e caro, porque o raciocínio é cobrado como saída. Também pode ser trocado na sessão com `/effort`. |
 | `MAX_AGENT_STEPS` | Etapas por tarefa do agente antes de perguntar se deve continuar (padrão: 15). Cada "sim" libera mais 15. |
-| `AGENT_CONTEXT_CHARS` | Tamanho do histórico de uma tarefa, em caracteres, a partir do qual os resultados antigos de ferramentas são compactados (padrão: 120000). |
+| `AGENT_CONTEXT_CHARS` | Tamanho do histórico de uma tarefa, em caracteres, a partir do qual os resultados e argumentos longos antigos de ferramentas são compactados, se isso economizar ao menos 25% desse valor (padrão: 120000). |
 | `MAX_FILE_BYTES` | Tamanho máximo de arquivo para leitura e edição (padrão: 100000). |
 | `MAX_LIST_FILES` | Máximo de arquivos exibidos por `/files` (padrão: 100). |
 | `COMMAND_TIMEOUT_MS` | Tempo limite de cada comando (padrão: 120000). |
@@ -165,5 +165,5 @@ Estrutura de `src/`:
 - Para o `/undo` funcionar, o conteúdo original dos arquivos alterados pelo agente fica guardado no banco SQLite da instalação (`data/ai-hub.db`).
 - O agente recebe as últimas 12 mensagens da conversa; dos pedidos mais antigos, só um resumo de uma linha cada (até 20).
 - O agente responde em português do Brasil. Depois de cada rodada de ferramentas vai um lembrete curto de idioma (cerca de 30 tokens por etapa), no fim da mensagem, para não quebrar o cache.
-- Em tarefas longas, os resultados antigos de ferramentas viram um aviso curto e o agente precisa ler de novo se precisar. Os argumentos das edições (`old_text`/`new_text`) não são compactados.
+- Em tarefas longas, os resultados antigos de ferramentas e os argumentos longos de chamadas antigas (`content`, `old_text`/`new_text`) viram um aviso curto, e o agente precisa ler de novo se precisar. A compactação só acontece quando economiza ao menos 25% do orçamento, para não perder o cache por pouco.
 - Erros temporários das APIs (429, 5xx) são tentados de novo até 3 vezes, mas só antes de a resposta começar a aparecer.

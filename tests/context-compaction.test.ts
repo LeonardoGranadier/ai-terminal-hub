@@ -133,4 +133,22 @@ describe("compactHistory", () => {
     assert.equal(call.call_id, "e2");
     assert.match(JSON.parse(call.arguments).old_text, /argumento antigo omitido/);
   });
+
+  it("não compacta quando a economia fica abaixo de 25% do orçamento", () => {
+    const messages: AgentMessage[] = [
+      { role: "user", content: "ajuste o login" },
+      ...readStep("c1", "src/a.ts", 1_000),
+      ...readStep("c2", "src/b.ts", 5_000),
+      ...readStep("c3", "src/c.ts", 5_000)
+    ];
+    const before = structuredClone(messages);
+    const size = historySize(messages);
+
+    // Acima do orçamento, mas só c1 é elegível: ~1.000 caracteres, menos que 25% do orçamento.
+    assert.ok(size > 11_000);
+    assert.deepEqual(compactHistory(messages, 11_000, 2), { compacted: 0, compactedArgs: 0, savedChars: 0 });
+    assert.deepEqual(messages, before, "o histórico (e o cache) fica como estava");
+
+    assert.equal(compactHistory(messages, 3_000, 2).compacted, 1, "25% de 3.000 é menos que a economia");
+  });
 });
