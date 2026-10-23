@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withRequestReminder } from "../src/agents/coding-agent.js";
 import { after, before, describe, it } from "node:test";
 
 // Teste ponta a ponta da interface: roda a CLI de verdade, num workspace temporário, com o
@@ -224,7 +225,7 @@ describe("interface da CLI (ponta a ponta)", () => {
     assert.ok(first.tools.some(tool => tool.function.name === "edit_file"));
     assert.equal(first.messages[0].role, "system");
     assert.match(first.messages[0].content, /Coding Agent do AI Terminal Hub/);
-    assert.equal(first.messages.at(-1)?.content, "mude a cor do botão para azul");
+    assert.equal(first.messages.at(-1)?.content, withRequestReminder("mude a cor do botão para azul"));
   });
 
   it("negar a alteração deixa o arquivo intacto e avisa o modelo", async () => {

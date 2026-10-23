@@ -6,7 +6,12 @@ import { describe, it } from "node:test";
 import { AgentContext } from "../src/agents/agent-context.js";
 import { runAgentLoop } from "../src/agents/agent-loop.js";
 import { compactHistory } from "../src/agents/context-compaction.js";
-import { LANGUAGE_REMINDER } from "../src/agents/coding-agent.js";
+import {
+  CodingAgent,
+  LANGUAGE_REMINDER,
+  REQUEST_LANGUAGE_REMINDER,
+  withRequestReminder
+} from "../src/agents/coding-agent.js";
 import { createDefaultTools } from "../src/agents/tool-registry.js";
 import { toAnthropicMessage } from "../src/providers/anthropic.js";
 import { toChatMessages } from "../src/providers/chat-completions-tools.js";
@@ -86,5 +91,43 @@ describe("lembrete de idioma", () => {
 
     compactHistory(history, 1, 0);
     assert.ok(history[1].role === "tool" && history[1].reminder === "LEMBRETE");
+  });
+});
+
+describe("lembrete de idioma no pedido", () => {
+  it("vai no fim do pedido atual e dos pedidos do histórico, mantendo o prefixo entre tarefas", async () => {
+    const root = mkdtempSync(join(tmpdir(), "ai-hub-pedido-"));
+    const requests: AgentRequest[] = [];
+    const turns: AgentTurn[] = [
+      { text: "um", toolCalls: [], usage: null },
+      { text: "dois", toolCalls: [], usage: null }
+    ];
+    const provider: AIProvider & ToolCallingProvider = {
+      name: "Fake",
+      model: "fake",
+      chat: async () => "",
+      chatWithTools: async request => {
+        requests.push(structuredClone(request));
+        return turns.shift()!;
+      }
+    };
+
+    try {
+      const workspace = new ProjectContext(root);
+      await new CodingAgent(provider, workspace).run("rode os testes");
+      // O histórico salvo guarda o pedido sem o lembrete.
+      await new CodingAgent(provider, workspace, [
+        { role: "user", content: "rode os testes" },
+        { role: "assistant", content: "um" }
+      ]).run("e agora?");
+
+      const [first, second] = requests;
+      assert.deepEqual(first.messages, [{ role: "user", content: withRequestReminder("rode os testes") }]);
+      assert.ok(withRequestReminder("x").endsWith(REQUEST_LANGUAGE_REMINDER));
+      assert.deepEqual(second.messages[0], first.messages[0]);
+      assert.deepEqual(second.messages.at(-1), { role: "user", content: withRequestReminder("e agora?") });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

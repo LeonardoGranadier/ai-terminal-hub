@@ -54,6 +54,17 @@ export function buildSystemPrompt(workspace: ProjectContext): string {
 export const LANGUAGE_REMINDER =
   "[Lembrete do AI Terminal Hub, não é saída de ferramenta: escreva todo texto para o usuário em português do Brasil.]";
 
+// No fim de cada pedido do usuário: a primeira frase sai antes de qualquer rodada de
+// ferramentas, e alguns modelos (ex.: DeepSeek) a escrevem em inglês só com o system prompt.
+export const REQUEST_LANGUAGE_REMINDER =
+  "[Lembrete do AI Terminal Hub, não faz parte do pedido: responda em português do Brasil, desde a primeira frase.]";
+
+// Aplicado também aos pedidos reconstruídos do histórico (que é salvo sem o lembrete),
+// para que a conversa enviada na tarefa seguinte comece igual e o cache continue valendo.
+export function withRequestReminder(content: string): string {
+  return `${content}\n\n${REQUEST_LANGUAGE_REMINDER}`;
+}
+
 // Últimas trocas da conversa (só texto) para dar continuidade sem reenviar saídas de tools.
 // Os pedidos mais antigos que isso entram como um resumo curto no início.
 export function priorConversation(
@@ -129,7 +140,9 @@ export class CodingAgent {
     this.registry = createDefaultTools(workspace);
 
     for (const message of priorConversation(history)) {
-      this.context.add(message);
+      this.context.add(message.role === "user"
+        ? { ...message, content: withRequestReminder(message.content) }
+        : message);
     }
   }
 
@@ -142,7 +155,7 @@ export class CodingAgent {
     signal?: AbortSignal,
     onLimitReached?: (steps: number) => Promise<number>
   ): Promise<AgentRunResult> {
-    this.context.add({ role: "user", content: goal });
+    this.context.add({ role: "user", content: withRequestReminder(goal) });
 
     return runAgentLoop({
       provider: this.provider,
