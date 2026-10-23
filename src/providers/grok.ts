@@ -10,6 +10,7 @@ import type {
 } from "./types.js";
 import { chatCompletionsWithTools, toChatUsage } from "./chat-completions-tools.js";
 import { models } from "../config/models.js";
+import { policyBaseUrl } from "../config/policy.js";
 
 export class GrokProvider implements AIProvider, ToolCallingProvider {
   name = "Grok";
@@ -27,7 +28,7 @@ export class GrokProvider implements AIProvider, ToolCallingProvider {
 
     const client = new OpenAI({
       apiKey: process.env.XAI_API_KEY,
-      baseURL: "https://api.x.ai/v1"
+      baseURL: policyBaseUrl("grok") ?? "https://api.x.ai/v1"
     });
 
     const stream = await client.chat.completions.create({
@@ -62,7 +63,7 @@ export class GrokProvider implements AIProvider, ToolCallingProvider {
 
     const client = new OpenAI({
       apiKey: process.env.XAI_API_KEY,
-      baseURL: "https://api.x.ai/v1"
+      baseURL: policyBaseUrl("grok") ?? "https://api.x.ai/v1"
     });
 
     // Cache automático; o cabeçalho mantém a conversa no mesmo servidor de cache.

@@ -14,6 +14,7 @@ import type {
 } from "./types.js";
 
 import { models } from "../config/models.js";
+import { gatewayOption } from "./gateway.js";
 
 export class OpenAIProvider implements AIProvider, ToolCallingProvider {
   name = "OpenAI";
@@ -26,7 +27,8 @@ export class OpenAIProvider implements AIProvider, ToolCallingProvider {
     signal?: AbortSignal
   ): Promise<string> {
     const client = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY
+      apiKey: process.env.OPENAI_API_KEY,
+      ...gatewayOption("openai")
     });
 
     const stream = await client.responses.create({
@@ -63,7 +65,8 @@ export class OpenAIProvider implements AIProvider, ToolCallingProvider {
     onToken?: TokenHandler
   ): Promise<AgentTurn> {
     const client = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY
+      apiKey: process.env.OPENAI_API_KEY,
+      ...gatewayOption("openai")
     });
 
     const stream = await client.responses.create({

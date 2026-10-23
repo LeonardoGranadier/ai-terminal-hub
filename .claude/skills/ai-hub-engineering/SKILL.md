@@ -53,7 +53,8 @@ Evoluir o AI Terminal Hub para um Coding Agent de terminal, com experiência flu
 1. Descoberta de workspace e leitura segura; 2. Busca e explicação natural por tool calling; 3. Interface interativa com ações visíveis; 4. Edição com diff e confirmação; 5. Execução restrita de testes; 6. Checkpoints Git; 7. Multi-provider tool calling; 8. otimizações de custo e robustez.
 
 ## Lançamento público (planejado)
-O projeto hoje é privado, mas **será lançado ao público no futuro**. Toda mudança deve facilitar esse lançamento, não dificultá-lo:
+O projeto hoje é privado. O lançamento é para **uso em produção por times de empresas**, não distribuição aberta na internet. A segurança é o critério principal: a equipe de segurança da empresa precisa conseguir avaliar e controlar a ferramenta. Toda mudança deve facilitar esse lançamento, não dificultá-lo:
+- **Controle da empresa:** regras centrais vão na política (`src/config/policy.ts`, arquivo do sistema + `AI_HUB_POLICY`), que só pode ser apertada pelo usuário, nunca afrouxada; política inválida impede a CLI de abrir.
 - **Nada pessoal no código ou na documentação:** sem caminhos da máquina do autor, e-mails, chaves, nomes de pastas locais ou dados de sessões reais em testes e exemplos.
 - **Funcionar para quem nunca viu o projeto:** instalação e configuração descritas no README, padrões sensatos, mensagens de erro que dizem o que fazer (chave ausente, cota esgotada, modelo sem preço).
 - **Configurável, não fixo:** modelos, limites e preços por variável de ambiente ou arquivo de configuração; preços com data de referência, já que mudam.

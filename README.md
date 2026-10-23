@@ -237,9 +237,39 @@ Estrutura de `src/`:
 - Erros temporários das APIs (429, 5xx) são tentados de novo até 3 vezes, mas só antes de a resposta começar a aparecer. Quando a API pede uma espera, ela é respeitada; cota esgotada (por exemplo, o limite diário do Gemini gratuito ou a OpenAI sem créditos) não é repetida, e a mensagem diz quando tentar de novo.
 - Se o Gemini aceitar a conexão e parar de enviar dados por 2 minutos, a requisição é encerrada e conta como erro temporário. O relógio recomeça a cada trecho recebido, então respostas longas não são cortadas. Os SDKs da OpenAI e da Anthropic, usados também pelo DeepSeek e pelo Grok, já têm tempo limite próprio (10 minutos por requisição).
 
+## Uso em empresas
+
+A equipe de TI pode instalar uma **política** que define quais provedores e modelos podem ser usados, por qual endereço o código sai da máquina (a API oficial ou o gateway da empresa) e se o agente pode executar comandos. O arquivo fica numa pasta do sistema, que o usuário comum não altera:
+
+| Sistema | Caminho |
+|---|---|
+| Linux | `/etc/ai-hub/policy.json` |
+| macOS | `/Library/Application Support/ai-hub/policy.json` |
+| Windows | `%ProgramData%\ai-hub\policy.json` |
+
+```json
+{
+  "version": 1,
+  "providers": ["openai", "anthropic"],
+  "models": { "openai": ["gpt-5.5"], "anthropic": ["claude-opus-5-5"] },
+  "baseUrls": { "openai": "https://llm-gateway.empresa.com/v1" },
+  "runCommand": false
+}
+```
+
+- **`providers`**: só esses aparecem e podem ser escolhidos. Os demais aparecem em `/models` como "bloqueado pela política".
+- **`models`**: lista fechada por provedor. Ela substitui a do `.env`, e um modelo fora dela é recusado no `/use`, no `/resume` e antes de cada chamada à API.
+- **`baseUrls`**: endereço da API por provedor, com HTTPS obrigatório (HTTP só para `localhost`). Vale mais que `OPENAI_BASE_URL`, `DEEPSEEK_BASE_URL` e similares do usuário. Serve para a API oficial, que costuma ter contrato empresarial e retenção zero de dados, ou para um gateway compatível com a API do provedor, como LiteLLM, Portkey ou um proxy interno com auditoria. AWS Bedrock e Google Vertex usam autenticação própria e ainda não são suportados.
+- **`runCommand: false`**: o agente não recebe a ferramenta `run_command`. Ele continua lendo e editando, sempre com aprovação, e informa ao usuário quais comandos rodar.
+- **Chaves ausentes deixam tudo liberado.** Uma política com erro (JSON inválido, chave desconhecida, provedor inexistente) impede a CLI de abrir, para que um erro de digitação não desligue as regras.
+- **Política adicional:** a variável `AI_HUB_POLICY` aponta para uma política extra, por exemplo de um projeto. Ela é combinada com a do sistema pelo lado mais restrito: só consegue apertar as regras, nunca afrouxar.
+- **Na abertura**, a CLI mostra qual política está valendo.
+
+**Limite:** a política é uma proteção local. Quem tem controle total da máquina pode rodar uma cópia alterada da CLI. Para garantir o bloqueio, combine a política com controles de rede: a empresa só emite chaves válidas no gateway e bloqueia os endereços diretos dos provedores no firewall ou proxy.
+
 ## Planos
 
-O projeto é privado por enquanto, mas **será lançado ao público no futuro**. Até lá, as mudanças seguem a orientação da skill de engenharia (`.claude/skills/ai-hub-engineering/SKILL.md`, seção "Lançamento público"): nada pessoal no código, instalação clara para quem nunca viu o projeto, configuração por ambiente e portabilidade.
+O objetivo é o uso em produção por times de empresas. As mudanças seguem a orientação da skill de engenharia (`.claude/skills/ai-hub-engineering/SKILL.md`, seção "Lançamento público"): segurança em primeiro lugar, nada pessoal no código, instalação clara para quem nunca viu o projeto, configuração por ambiente e portabilidade. Próximos passos: auditoria exportável, prazo de retenção do histórico local e um documento de segurança para avaliação pelas empresas.
 
 ## Licença
 

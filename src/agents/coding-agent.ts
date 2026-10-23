@@ -20,6 +20,7 @@ import type { ProjectContext } from "../workspace/project-context.js";
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { WORKSPACE_TOKEN } from "./tool-registry.js";
+import { getPolicy } from "../config/policy.js";
 import type { PendingChange } from "../tools/edit-file.js";
 
 export function buildSystemPrompt(workspace: ProjectContext): string {
@@ -38,7 +39,9 @@ export function buildSystemPrompt(workspace: ProjectContext): string {
     "- Em edit_file, old_text é o texto do arquivo SEM os números de linha que read_file exibe à esquerda.",
     "- Não peça confirmação em texto antes de editar ou rodar comandos: chame edit_file, create_file ou run_command diretamente. A própria ferramenta mostra o diff ou o comando ao usuário e pede a aprovação.",
     "- Só afirme que algo foi alterado se o resultado da ferramenta confirmar; se for negada, não insista na mesma proposta.",
-    "- Para validar mudanças, use run_command com os scripts existentes no package.json (ex.: npm test, npm run check). Cada execução exige aprovação do usuário.",
+    getPolicy().runCommand
+      ? "- Para validar mudanças, use run_command com os scripts existentes no package.json (ex.: npm test, npm run check). Cada execução exige aprovação do usuário."
+      : "- A política da empresa desativou a execução de comandos: não há run_command. Para validar mudanças, diga ao usuário quais comandos rodar.",
     "- Nunca tente instalar pacotes ou publicar; isso é bloqueado. Um comando por chamada, sem pipes ou &&.",
     "- Commits: use git_commit SOMENTE quando o usuário pedir para commitar. Nunca faça push, reset, checkout ou outras operações que alterem o Git.",
     "- Relate o resultado real dos comandos (exit code e erros); não afirme que testes passaram sem ver a saída.",

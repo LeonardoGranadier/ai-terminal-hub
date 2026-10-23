@@ -13,6 +13,7 @@ import type {
 } from "./types.js";
 import { models } from "../config/models.js";
 import { PROVIDER_IDLE_TIMEOUT_MS, startIdleTimeout } from "./idle-timeout.js";
+import { policyBaseUrl } from "../config/policy.js";
 
 // IDs gerados localmente quando a API não envia um; não são reenviados ao Gemini.
 const LOCAL_ID_PREFIX = "gemini-local-";
@@ -30,9 +31,11 @@ export class GeminiProvider implements AIProvider, ToolCallingProvider {
   constructor(private readonly options: GeminiOptions = {}) {}
 
   private client(): GoogleGenAI {
+    const baseUrl = policyBaseUrl("gemini") ?? this.options.baseUrl;
+
     return new GoogleGenAI({
       apiKey: process.env.GEMINI_API_KEY,
-      ...(this.options.baseUrl ? { httpOptions: { baseUrl: this.options.baseUrl } } : {})
+      ...(baseUrl ? { httpOptions: { baseUrl } } : {})
     });
   }
 

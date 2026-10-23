@@ -26,6 +26,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadSettings } from "../config/settings.js";
+import { getPolicy } from "../config/policy.js";
 import { redactSecrets } from "../core/secret-scan.js";
 import { SENSITIVE_PATHSPECS } from "../workspace/file-permissions.js";
 import {
@@ -418,81 +419,84 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
       )
   });
 
-  registry.register({
-    name: "run_command",
-    description:
-      "Propõe executar UM comando no workspace (sem shell: nada de pipes, &&, redirecionamentos). " +
-      "Permitidos: npm test, npm run <script>, npx <ferramenta local>, tsc, node <arquivo>, git status/diff/log/show/blame/ls-files. " +
-      "Em git diff/log/show/ls-files, .env, chaves e credenciais ficam fora da saída; separe caminhos com \"--\" (git log -p -- src). " +
-      "Argumentos para o script do npm vão depois de \"--\" (npm test -- --grep x); caminhos sempre relativos ao workspace. " +
-      "Instalações, publicação, alterações de git e opções que rodam código inline (node -e, --require, --import) são bloqueadas. " +
-      "O usuário precisa aprovar cada execução.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        command: { type: "string", description: "Comando completo, ex.: npm test" }
+  // A política da empresa pode desligar a execução de comandos: a ferramenta nem é oferecida.
+  if (getPolicy().runCommand) {
+    registry.register({
+      name: "run_command",
+      description:
+        "Propõe executar UM comando no workspace (sem shell: nada de pipes, &&, redirecionamentos). " +
+        "Permitidos: npm test, npm run <script>, npx <ferramenta local>, tsc, node <arquivo>, git status/diff/log/show/blame/ls-files. " +
+        "Em git diff/log/show/ls-files, .env, chaves e credenciais ficam fora da saída; separe caminhos com \"--\" (git log -p -- src). " +
+        "Argumentos para o script do npm vão depois de \"--\" (npm test -- --grep x); caminhos sempre relativos ao workspace. " +
+        "Instalações, publicação, alterações de git e opções que rodam código inline (node -e, --require, --import) são bloqueadas. " +
+        "O usuário precisa aprovar cada execução.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          command: { type: "string", description: "Comando completo, ex.: npm test" }
+        },
+        required: ["command"]
       },
-      required: ["command"]
-    },
-    execute: async (args, context) => {
-      const verdict = evaluateCommand(String(args.command), arg => existsSync(join(workspace.root, arg)));
+      execute: async (args, context) => {
+        const verdict = evaluateCommand(String(args.command), arg => existsSync(join(workspace.root, arg)));
 
-      if (!verdict.allowed) {
-        throw new Error(`Comando bloqueado pela política: ${verdict.reason}`);
+        if (!verdict.allowed) {
+          throw new Error(`Comando bloqueado pela política: ${verdict.reason}`);
+        }
+
+        const command = formatCommand(verdict.argv);
+        const timeoutMs = loadSettings().commandTimeoutMs;
+        const decision = context.approve
+          ? await context.approve({
+            kind: "command",
+            command,
+            cwd: workspace.root,
+            timeoutMs,
+            details: describeExecution(workspace.root, verdict.argv)
+          })
+          : "deny";
+
+        if (decision === "cancel") {
+          throw new AgentCancelledError();
+        }
+
+        if (decision === "deny") {
+          throw new ToolDeniedError(
+            `O usuário NEGOU a execução de "${command}". Nada foi executado. ` +
+            "Não repita o mesmo comando; pergunte ou siga sem ele.",
+            "command"
+          );
+        }
+
+        const [binary, ...rest] = verdict.argv;
+        const before = safeSnapshot(workspace);
+        // Cópia do conteúdo para o /undo poder reverter o que o comando alterar.
+        const contents = before ? captureContents(workspace, before) : new Map<string, string>();
+        const result = await runWorkspaceCommand(workspace, binary, rest, timeoutMs, context.signal);
+        context.onCommandResult?.(result);
+
+        // Mesmo cancelado, o comando pode ter alterado arquivos antes de ser encerrado.
+        const after = before && safeSnapshot(workspace);
+        const changes = before && after
+          ? resolveCommandChanges(workspace, diffSnapshots(before, after), contents)
+          : [];
+
+        if (changes.length > 0) {
+          context.onCommandChanges?.(command, changes);
+        }
+
+        if (result.cancelled) {
+          throw new AgentCancelledError();
+        }
+
+        const excluded = verdict.argv.at(-1) === SENSITIVE_PATHSPECS.at(-1)
+          ? await describeSensitiveExclusions(workspace, context.signal)
+          : "";
+
+        return formatCommandResult(result) + excluded + describeCommandChanges(changes, before, after);
       }
-
-      const command = formatCommand(verdict.argv);
-      const timeoutMs = loadSettings().commandTimeoutMs;
-      const decision = context.approve
-        ? await context.approve({
-          kind: "command",
-          command,
-          cwd: workspace.root,
-          timeoutMs,
-          details: describeExecution(workspace.root, verdict.argv)
-        })
-        : "deny";
-
-      if (decision === "cancel") {
-        throw new AgentCancelledError();
-      }
-
-      if (decision === "deny") {
-        throw new ToolDeniedError(
-          `O usuário NEGOU a execução de "${command}". Nada foi executado. ` +
-          "Não repita o mesmo comando; pergunte ou siga sem ele.",
-          "command"
-        );
-      }
-
-      const [binary, ...rest] = verdict.argv;
-      const before = safeSnapshot(workspace);
-      // Cópia do conteúdo para o /undo poder reverter o que o comando alterar.
-      const contents = before ? captureContents(workspace, before) : new Map<string, string>();
-      const result = await runWorkspaceCommand(workspace, binary, rest, timeoutMs, context.signal);
-      context.onCommandResult?.(result);
-
-      // Mesmo cancelado, o comando pode ter alterado arquivos antes de ser encerrado.
-      const after = before && safeSnapshot(workspace);
-      const changes = before && after
-        ? resolveCommandChanges(workspace, diffSnapshots(before, after), contents)
-        : [];
-
-      if (changes.length > 0) {
-        context.onCommandChanges?.(command, changes);
-      }
-
-      if (result.cancelled) {
-        throw new AgentCancelledError();
-      }
-
-      const excluded = verdict.argv.at(-1) === SENSITIVE_PATHSPECS.at(-1)
-        ? await describeSensitiveExclusions(workspace, context.signal)
-        : "";
-
-      return formatCommandResult(result) + excluded + describeCommandChanges(changes, before, after);
-    }
-  });
+    });
+  }
 
   registry.register({
     name: "git_commit",

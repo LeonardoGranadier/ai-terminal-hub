@@ -10,10 +10,12 @@ import type {
 } from "./types.js";
 import { chatCompletionsWithTools, toChatUsage } from "./chat-completions-tools.js";
 import { models } from "../config/models.js";
+import { policyBaseUrl } from "../config/policy.js";
 
 // DEEPSEEK_BASE_URL permite um proxy compatível (e o servidor falso dos testes da interface).
 function baseURL(): string {
-  return process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com";
+  // A política da empresa vale mais que a variável do usuário.
+  return policyBaseUrl("deepseek") ?? (process.env.DEEPSEEK_BASE_URL || "https://api.deepseek.com");
 }
 
 export class DeepSeekProvider implements AIProvider, ToolCallingProvider {

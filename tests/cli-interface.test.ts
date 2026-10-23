@@ -147,7 +147,7 @@ after(async () => {
   rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
-function startCli(): Session {
+function startCli(extraEnv: NodeJS.ProcessEnv = {}): Session {
   const child = spawn(process.execPath, ["--import", tsx, entry], {
     cwd: root,
     env: {
@@ -163,7 +163,8 @@ function startCli(): Session {
       AI_HUB_DB_PATH: join(root, "teste.db"),
       // Pasta do usuário isolada: nada é criado no home de quem roda os testes.
       AI_HUB_HOME: join(root, "home"),
-      FORCE_COLOR: "0"
+      FORCE_COLOR: "0",
+      ...extraEnv
     }
   });
 
@@ -256,5 +257,47 @@ describe("interface da CLI (ponta a ponta)", () => {
     assert.match(toolMessage.content, /NEGOU a alteração/);
     assert.equal(reminder.role, "user");
     assert.match(reminder.content, /português do Brasil/);
+  });
+
+  it("política da empresa: endereço do gateway, sem run_command e aviso na abertura", async () => {
+    requests.length = 0;
+    turns = [{ text: "Olá! Em que posso ajudar?" }];
+    const policy = join(root, "politica.json");
+    writeFileSync(policy, JSON.stringify({
+      version: 1,
+      providers: ["deepseek"],
+      models: { deepseek: ["deepseek-flash"] },
+      baseUrls: { deepseek: `http://127.0.0.1:${port}` },
+      runCommand: false
+    }));
+
+    // O endereço do usuário aponta para uma porta fechada: só a política leva ao servidor.
+    const cli = startCli({ AI_HUB_POLICY: policy, DEEPSEEK_BASE_URL: "http://127.0.0.1:9" });
+    const banner = await cli.waitFor(/❯ $/m);
+    assert.match(banner, /Política da empresa: .*politica\.json/);
+
+    cli.send("/model grok");
+    assert.match(await cli.waitFor(/❯ $/m), /grok não é permitido pela política/);
+
+    cli.send("oi");
+    await cli.waitFor(/Em que posso ajudar[\s\S]*❯ $/m);
+    cli.send("/exit");
+    assert.equal(await cli.exited, 0);
+
+    const body = JSON.parse(requests[0].body) as { tools: { function: { name: string } }[]; messages: { content: string }[] };
+    const tools = body.tools.map(tool => tool.function.name);
+    assert.ok(tools.includes("read_file"));
+    assert.ok(!tools.includes("run_command"));
+    assert.match(body.messages[0].content, /desativou a execução de comandos/);
+  });
+
+  it("política inválida impede a CLI de abrir", async () => {
+    const policy = join(root, "politica-invalida.json");
+    writeFileSync(policy, JSON.stringify({ providers: ["deepseek"], runComand: false }));
+
+    const cli = startCli({ AI_HUB_POLICY: policy });
+    assert.equal(await cli.exited, 1);
+    assert.match(cli.output, /chave desconhecida "runComand"/);
+    assert.match(cli.output, /não abre com a política da empresa inválida/);
   });
 });

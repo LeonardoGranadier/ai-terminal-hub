@@ -16,7 +16,6 @@ import type {
 } from "../agents/tool-registry.js";
 
 import {
-  getConfiguredModels,
   providerNames,
   type ProviderName
 } from "../config/models.js";
@@ -60,6 +59,7 @@ import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
 import { helpText } from "./commands.js";
 import { loadSettings } from "../config/settings.js";
+import { getPolicy, isModelAllowed, isProviderAllowed, loadPolicy, modelsFor, setPolicy } from "../config/policy.js";
 import { userEnvPath } from "../config/paths.js";
 import { dbPath, migratedFrom } from "../database/connection.js";
 import {
@@ -364,6 +364,16 @@ function showHelp(): void {
 }
 
 export async function startTerminal(): Promise<void> {
+  // Sem uma política válida a CLI não abre: rodar sem as regras da empresa seria pior.
+  try {
+    setPolicy(loadPolicy());
+  } catch (error) {
+    console.error(chalk.red(escapeInvisible(error instanceof Error ? error.message : String(error))));
+    console.error(chalk.gray("A CLI não abre com a política da empresa inválida. Corrija o arquivo ou fale com a equipe de TI."));
+    process.exitCode = 1;
+    return;
+  }
+
   const workspace = new ProjectContext();
   const journal = new ChangeJournal({
     store: sqliteJournalStore,
@@ -396,8 +406,9 @@ export async function startTerminal(): Promise<void> {
   rl.on("SIGINT", onInterrupt);
   process.on("SIGINT", onInterrupt);
 
+  const policy = getPolicy();
   const available = providerNames.filter(
-    name => Boolean(process.env[keys[name]]?.trim())
+    name => Boolean(process.env[keys[name]]?.trim()) && isProviderAllowed(name)
   );
 
   if (available.length === 0) {
@@ -420,7 +431,7 @@ export async function startTerminal(): Promise<void> {
   const last = getLastSession();
   let conversation = "nova conversa";
 
-  if (last && available.includes(last.provider)) {
+  if (last && available.includes(last.provider) && isModelAllowed(last.provider, last.model)) {
     const provider = createProvider(last.provider);
     provider.model = last.model;
 
@@ -438,6 +449,10 @@ export async function startTerminal(): Promise<void> {
     conversation,
     "/help"
   ]);
+
+  if (policy.sources.length > 0) {
+    console.log(chalk.gray(`Política da empresa: ${policy.sources.map(escapeInvisible).join(", ")}\n`));
+  }
 
   if (migratedFrom) {
     console.log(chalk.gray(
@@ -787,9 +802,11 @@ export async function startTerminal(): Promise<void> {
           providerNames.forEach((name, index) => {
             console.log(
               `${index + 1}. ${name} ` +
-              (available.includes(name)
-                ? chalk.green("✓")
-                : chalk.gray("(sem chave)"))
+              (!isProviderAllowed(name)
+                ? chalk.gray("(bloqueado pela política)")
+                : available.includes(name)
+                  ? chalk.green("✓")
+                  : chalk.gray("(sem chave)"))
             );
           });
 
@@ -809,7 +826,7 @@ export async function startTerminal(): Promise<void> {
           continue;
         }
 
-        const models = getConfiguredModels(selected);
+        const models = modelsFor(selected);
 
         console.log(chalk.yellow(
           `\nModelos configurados para ${selected}:\n`
@@ -840,7 +857,7 @@ export async function startTerminal(): Promise<void> {
       // Selecionar um modelo do provedor atual
       if (command === "/use") {
         const currentName = chat.getProviderName();
-        const models = getConfiguredModels(currentName);
+        const models = modelsFor(currentName);
 
         const selectedIndex = Number(argument) - 1;
 
@@ -977,6 +994,11 @@ export async function startTerminal(): Promise<void> {
           continue;
         }
 
+        if (!isProviderAllowed(selected)) {
+          console.log(chalk.red(`O provedor ${selected} não é permitido pela política da empresa.`));
+          continue;
+        }
+
         if (!available.includes(selected)) {
           console.log(chalk.red(
             `Configure ${keys[selected]} no .env`
@@ -1067,6 +1089,13 @@ export async function startTerminal(): Promise<void> {
         if (!session) {
           console.log(chalk.red(
             "Sessão não encontrada."
+          ));
+          continue;
+        }
+
+        if (!isModelAllowed(session.provider, session.model)) {
+          console.log(chalk.red(
+            `Esta conversa usa ${session.provider} · ${escapeInvisible(session.model)}, que a política da empresa não permite.`
           ));
           continue;
         }

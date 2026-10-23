@@ -18,6 +18,7 @@ import {
   supportsEffort,
   writesProgressAsThinking
 } from "../config/effort.js";
+import { gatewayOption } from "./gateway.js";
 
 // Cache de prompt (5 minutos): leitura custa uma fração da entrada normal.
 const EPHEMERAL = { type: "ephemeral" } as const;
@@ -40,7 +41,8 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
     signal?: AbortSignal
   ): Promise<string> {
     const client = new Anthropic({
-      apiKey: process.env.ANTHROPIC_API_KEY
+      apiKey: process.env.ANTHROPIC_API_KEY,
+      ...gatewayOption("anthropic")
     });
 
     const params: Anthropic.MessageParam[] = messages.map(message => ({
@@ -74,7 +76,8 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
     onToken?: TokenHandler
   ): Promise<AgentTurn> {
     const client = new Anthropic({
-      apiKey: process.env.ANTHROPIC_API_KEY
+      apiKey: process.env.ANTHROPIC_API_KEY,
+      ...gatewayOption("anthropic")
     });
 
     const reasoning = reasoningParams(this.model, true);
