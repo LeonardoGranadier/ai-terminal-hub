@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import {
   createDefaultTools,
@@ -12,6 +12,7 @@ import {
   evaluateCommand,
   tokenizeCommand
 } from "../src/tools/command-policy.js";
+import { buildCommandEnv, resolveExecutable } from "../src/tools/run-command.js";
 import { ProjectContext } from "../src/workspace/project-context.js";
 
 let root: string;
@@ -23,6 +24,14 @@ before(() => {
   writeFileSync(join(root, "fail.js"), "console.error('falhou'); process.exit(3);\n");
   writeFileSync(join(root, "env.js"), "console.log('key=' + (process.env.OPENAI_API_KEY ?? 'ausente'));\n");
   writeFileSync(join(root, "hang.js"), "setInterval(() => {}, 1000);\n");
+  // Grava o próprio pid para o teste conferir que o processo neto também foi encerrado.
+  writeFileSync(join(root, "hang-pid.js"), "require('fs').writeFileSync('hang.pid', String(process.pid));\nsetInterval(() => {}, 1000);\n");
+  writeFileSync(join(root, "package.json"), JSON.stringify({
+    scripts: { test: "node ok.js", falha: "node fail.js", trava: "node hang-pid.js" }
+  }));
+  // tsc local do projeto (falso), como o de node_modules/typescript.
+  mkdirSync(join(root, "node_modules", "typescript", "bin"), { recursive: true });
+  writeFileSync(join(root, "node_modules", "typescript", "bin", "tsc"), "console.log('Version local-fake ' + process.argv.slice(2).join(' '));\n");
   workspace = new ProjectContext(root);
 });
 
@@ -148,5 +157,136 @@ describe("run_command", () => {
         process.env.COMMAND_TIMEOUT_MS = previous;
       }
     }
+  });
+});
+
+// Executam npm e tsc de verdade: no CI rodam em Linux, macOS e Windows,
+// onde npm/npx são scripts .cmd que o Node não executa sem shell.
+describe("run_command com npm e tsc", () => {
+  const withTimeout = async <T>(ms: string, body: () => Promise<T>) => {
+    const previous = process.env.COMMAND_TIMEOUT_MS;
+    process.env.COMMAND_TIMEOUT_MS = ms;
+
+    try {
+      return await body();
+    } finally {
+      if (previous === undefined) {
+        delete process.env.COMMAND_TIMEOUT_MS;
+      } else {
+        process.env.COMMAND_TIMEOUT_MS = previous;
+      }
+    }
+  };
+
+  it("roda npm test e npm run com o exit code certo", async () => {
+    const ok = await run("npm test").promise;
+    assert.match(ok, /exit code 0/);
+    assert.match(ok, /tudo certo/);
+
+    const failed = await run("npm run falha").promise;
+    assert.doesNotMatch(failed, /exit code 0/);
+    assert.match(failed, /falhou/);
+  });
+
+  it("usa o tsc instalado no projeto", async () => {
+    const output = await run("tsc --noEmit").promise;
+    assert.match(output, /exit code 0/);
+    assert.match(output, /Version local-fake --noEmit/);
+  });
+
+  it("no tempo limite, encerra também os processos abertos pelo npm", async () => {
+    const pidFile = join(root, "hang.pid");
+    rmSync(pidFile, { force: true });
+
+    const output = await withTimeout("8000", () => run("npm run trava").promise);
+    assert.match(output, /tempo esgotado/);
+    assert.ok(existsSync(pidFile), "o script chegou a rodar");
+
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    // O encerramento no Windows (taskkill) leva um instante.
+    for (let attempt = 0; attempt < 20 && alive(); attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+
+    assert.equal(alive(), false, "o node aberto pelo npm continuou rodando");
+  });
+});
+
+describe("resolveExecutable", () => {
+  const fakeNodeDir = () => {
+    const dir = mkdtempSync(join(tmpdir(), "ai-hub-node-"));
+    for (const cli of ["npm-cli.js", "npx-cli.js"]) {
+      const file = join(dir, "node_modules", "npm", "bin", cli);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, "");
+    }
+    return dir;
+  };
+
+  it("no Windows, roda npm e npx pelo Node, sem shell", () => {
+    const dir = fakeNodeDir();
+    const execPath = join(dir, "node.exe");
+
+    try {
+      assert.deepEqual(
+        resolveExecutable("npm", ["test"], root, "win32", execPath),
+        { file: execPath, args: [join(dir, "node_modules", "npm", "bin", "npm-cli.js"), "test"] }
+      );
+      assert.deepEqual(
+        resolveExecutable("npx", ["--no", "vitest"], root, "win32", execPath),
+        { file: execPath, args: [join(dir, "node_modules", "npm", "bin", "npx-cli.js"), "--no", "vitest"] }
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("no Windows, explica quando o npm não está junto do Node", () => {
+    assert.throws(() => resolveExecutable("npm", ["test"], root, "win32", join(tmpdir(), "sem-npm", "node.exe")), /npm não encontrado/);
+  });
+
+  it("em Linux e macOS, npm, git e node seguem pelo PATH", () => {
+    assert.deepEqual(resolveExecutable("npm", ["test"], root, "linux", "/usr/bin/node"), { file: "npm", args: ["test"] });
+    assert.deepEqual(resolveExecutable("git", ["status"], root, "win32", "C:\\node\\node.exe"), { file: "git", args: ["status"] });
+  });
+
+  it("tsc usa o do projeto e, sem ele, só o do PATH fora do Windows", () => {
+    const local = join(root, "node_modules", "typescript", "bin", "tsc");
+    assert.deepEqual(resolveExecutable("tsc", ["-v"], root, "linux", "/usr/bin/node"), { file: "/usr/bin/node", args: [local, "-v"] });
+
+    const empty = mkdtempSync(join(tmpdir(), "ai-hub-sem-tsc-"));
+
+    try {
+      assert.deepEqual(resolveExecutable("tsc", ["-v"], empty, "darwin", "/usr/bin/node"), { file: "tsc", args: ["-v"] });
+      assert.throws(() => resolveExecutable("tsc", ["-v"], empty, "win32", "C:\\node\\node.exe"), /npx tsc|instalado no projeto/);
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("buildCommandEnv no Windows", () => {
+  it("repassa o que o Windows exige e continua sem chaves de API", () => {
+    const env = buildCommandEnv({
+      PATH: "C:\\bin",
+      SYSTEMROOT: "C:\\Windows",
+      COMSPEC: "C:\\Windows\\system32\\cmd.exe",
+      APPDATA: "C:\\Users\\ana\\AppData\\Roaming",
+      OPENAI_API_KEY: "sk-x"
+    }, "win32");
+
+    assert.equal(env.SYSTEMROOT, "C:\\Windows");
+    assert.equal(env.COMSPEC, "C:\\Windows\\system32\\cmd.exe");
+    assert.equal(env.APPDATA, "C:\\Users\\ana\\AppData\\Roaming");
+    assert.equal(env.OPENAI_API_KEY, undefined);
   });
 });

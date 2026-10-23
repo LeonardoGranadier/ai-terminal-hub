@@ -1,4 +1,6 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { ProjectContext } from "../workspace/project-context.js";
 
 const allowedBinaries = new Set(["git", "npm", "npx", "node", "tsc"]);
@@ -6,22 +8,74 @@ const allowedBinaries = new Set(["git", "npm", "npx", "node", "tsc"]);
 // Somente variáveis necessárias para os binários; chaves de API nunca são repassadas.
 const inheritedEnvKeys = ["PATH", "HOME", "USER", "LANG", "LC_ALL", "TERM", "TMPDIR", "SHELL"];
 
+// No Windows o npm precisa de COMSPEC para rodar scripts, e muitos programas de SYSTEMROOT;
+// as pastas do usuário guardam a configuração e o cache do npm.
+const windowsEnvKeys = [
+  "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP",
+  "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA"
+];
+
 // Limite por stream; o excesso é descartado do início para preservar o final (onde ficam os erros).
 export const MAX_COMMAND_OUTPUT = 200_000;
 
 export function buildCommandEnv(
-  source: NodeJS.ProcessEnv = process.env
+  source: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform
 ): NodeJS.ProcessEnv {
   // CI evita modos interativos/watch em ferramentas de teste.
   const env: NodeJS.ProcessEnv = { GIT_TERMINAL_PROMPT: "0", CI: "true" };
+  const keys = platform === "win32" ? [...inheritedEnvKeys, ...windowsEnvKeys] : inheritedEnvKeys;
 
-  for (const key of inheritedEnvKeys) {
+  for (const key of keys) {
     if (source[key] !== undefined) {
       env[key] = source[key];
     }
   }
 
   return env;
+}
+
+export interface Executable {
+  file: string;
+  args: string[];
+}
+
+// O que de fato é executado, sempre sem shell.
+//
+// No Windows, npm e npx são scripts .cmd, que o Node não executa sem shell (e com shell os
+// argumentos passariam pelo cmd.exe). Em vez disso, o próprio Node roda o npm que vem
+// junto com ele. O tsc vem do projeto (node_modules/typescript) em qualquer sistema: é o que
+// o projeto usa, e não depende de uma instalação global.
+export function resolveExecutable(
+  binary: string,
+  args: string[],
+  root: string,
+  platform: NodeJS.Platform = process.platform,
+  execPath = process.execPath
+): Executable {
+  if (binary === "tsc") {
+    const local = join(root, "node_modules", "typescript", "bin", "tsc");
+
+    if (existsSync(local)) {
+      return { file: execPath, args: [local, ...args] };
+    }
+
+    if (platform === "win32") {
+      throw new Error("O TypeScript não está instalado no projeto (node_modules/typescript). Instale-o ou use npx tsc.");
+    }
+  }
+
+  if (platform === "win32" && (binary === "npm" || binary === "npx")) {
+    const cli = join(dirname(execPath), "node_modules", "npm", "bin", `${binary}-cli.js`);
+
+    if (!existsSync(cli)) {
+      throw new Error(`${binary} não encontrado junto ao Node (${cli}).`);
+    }
+
+    return { file: execPath, args: [cli, ...args] };
+  }
+
+  return { file: binary, args };
 }
 
 export interface CommandResult {
@@ -71,7 +125,8 @@ export function spawnWorkspaceCommand(
 
   return new Promise((resolvePromise, reject) => {
     const started = Date.now();
-    const child = spawn(binary, args, {
+    const executable = resolveExecutable(binary, args, workspace.root);
+    const child = spawn(executable.file, executable.args, {
       cwd: workspace.root,
       env: buildCommandEnv(),
       shell: false,
@@ -139,8 +194,14 @@ function killTree(pid: number | undefined): void {
     return;
   }
 
+  // No Windows não há grupo de processos: o taskkill /T encerra a árvore (npm → node).
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
+    return;
+  }
+
   try {
-    process.kill(process.platform === "win32" ? pid : -pid, "SIGKILL");
+    process.kill(-pid, "SIGKILL");
   } catch {
     // Processo já encerrado.
   }
