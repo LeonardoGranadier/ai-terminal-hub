@@ -108,6 +108,21 @@ db.exec(`
 
   CREATE INDEX IF NOT EXISTS idx_tool_calls_workspace
     ON tool_calls(workspace_root, id);
+
+  -- Gasto por chamada ao modelo, para os limites de custo da política. Só números, sem
+  -- ligação com as conversas: /delete e o prazo de retenção não o apagam.
+  CREATE TABLE IF NOT EXISTS spend_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cost_usd REAL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_spend_ledger_created
+    ON spend_ledger(created_at);
 `);
 
 // Conversas e cópias do /undo: só o dono lê, mesmo numa pasta compartilhada (ex.: o volume do

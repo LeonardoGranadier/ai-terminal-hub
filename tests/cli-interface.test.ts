@@ -346,4 +346,30 @@ describe("interface da CLI (ponta a ponta)", () => {
     assert.equal(await cli.exited, 1);
     assert.match(cli.output, /exige o registro de auditoria/);
   });
+
+  it("limite de custo: para a tarefa no meio e recusa a próxima", async () => {
+    requests.length = 0;
+    turns = [
+      { tool: { name: "read_file", args: { path: "src/button.css" } } },
+      { text: "não deveria chegar aqui" }
+    ];
+    const policy = join(root, "politica-custo.json");
+    writeFileSync(policy, JSON.stringify({ costLimits: { taskUsd: 0.0000001, dailyUsd: 0.0000002 } }));
+    // Banco próprio: o gasto dos outros testes não entra na conta.
+    const cli = startCli({ AI_HUB_POLICY: policy, AI_HUB_DB_PATH: join(root, "custo.db") });
+    assert.match(await cli.waitFor(/❯ $/m), /limite de custo: US\$ 2e-7 diário, US\$ 1e-7 por tarefa/);
+
+    cli.send("qual a cor do botão?");
+    const stopped = await cli.waitFor(/Tarefa parada:[^\n]*\n[\s\S]*❯ $/m);
+    assert.match(stopped, /Limite de custo por tarefa da política da empresa atingido/);
+    assert.equal(requests.length, 1, "a segunda chamada ao modelo não sai");
+
+    cli.send("e agora?");
+    assert.match(await cli.waitFor(/❯ $/m), /Limite de custo diário .* atingido.*amanhã/);
+    assert.equal(requests.length, 1);
+
+    cli.send("/exit");
+    assert.equal(await cli.exited, 0);
+    turns = [];
+  });
 });

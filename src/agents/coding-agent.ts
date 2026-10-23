@@ -156,7 +156,8 @@ export class CodingAgent {
     approve?: ApprovalHandler,
     onChangeApplied?: (change: PendingChange) => void,
     signal?: AbortSignal,
-    onLimitReached?: (steps: number) => Promise<number>
+    onLimitReached?: (steps: number) => Promise<number>,
+    canCallModel?: () => boolean
   ): Promise<AgentRunResult> {
     this.context.add({ role: "user", content: withRequestReminder(goal) });
 
@@ -172,7 +173,8 @@ export class CodingAgent {
       signal,
       cacheKey: workspaceCacheKey(this.workspace),
       onLimitReached,
-      reminder: LANGUAGE_REMINDER
+      reminder: LANGUAGE_REMINDER,
+      canCallModel
     });
   }
 }

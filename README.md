@@ -261,7 +261,8 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
   "baseUrls": { "openai": "https://llm-gateway.empresa.com/v1" },
   "runCommand": false,
   "auditLog": "/var/log/ai-hub/{user}.jsonl",
-  "retentionDays": 30
+  "retentionDays": 30,
+  "costLimits": { "dailyUsd": 5, "monthlyUsd": 50, "taskUsd": 1 }
 }
 ```
 
@@ -279,6 +280,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 
   **Nunca entra conteúdo:** nem o pedido, nem o código, nem a resposta. Textos livres (old_text, buscas) viram só o tamanho, e erros e comandos passam pelo filtro de segredos. Se o arquivo não puder ser gravado, a CLI não abre; se a gravação falhar no meio da sessão, nenhum pedido novo vai ao provedor até a CLI ser reaberta.
 - **`retentionDays`**: prazo do histórico local. Ao abrir a CLI, apaga mensagens, cópias do `/undo` e registros do `/log` mais antigos que o prazo. A conversa expirada continua listada, sem título nem mensagens, para não perder o histórico de consumo de `/usage` e `/costs`, que só tem números. Se o usuário definir `HISTORY_RETENTION_DAYS`, vale o menor dos dois prazos.
+- **`costLimits`**: limites de gasto em US$ por usuário, estimados pelos preços cadastrados: `dailyUsd` e `monthlyUsd` (dia e mês no horário local) e `taskUsd` (por tarefa). O limite é conferido antes de cada tarefa, de cada mensagem de chat e de cada chamada ao modelo dentro de uma tarefa. Ao ser atingido, a tarefa para e os pedidos novos são recusados até o período virar. Como a conferência acontece antes de cada chamada, a última chamada pode passar um pouco do limite. Modelos sem preço cadastrado ficam bloqueados enquanto houver limite. O gasto fica num registro próprio, só com números, que `/delete` e o prazo de retenção não apagam. Para um teto que o usuário não consiga contornar, configure também o orçamento no gateway da empresa.
 - **Chaves ausentes deixam tudo liberado.** Uma política com erro (JSON inválido, chave desconhecida, provedor inexistente) impede a CLI de abrir, para que um erro de digitação não desligue as regras.
 - **Política adicional:** a variável `AI_HUB_POLICY` aponta para uma política extra, por exemplo de um projeto. Ela é combinada com a do sistema pelo lado mais restrito: só consegue apertar as regras, nunca afrouxar.
 - **Na abertura**, a CLI mostra qual política está valendo.

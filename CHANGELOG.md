@@ -4,6 +4,14 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Limites de custo na política** (`costLimits`): `dailyUsd`, `monthlyUsd` e `taskUsd`.
+  - São conferidos antes de cada tarefa, de cada mensagem de chat e de cada chamada ao modelo. A tarefa para quando o limite é atingido.
+  - Modelos sem preço cadastrado ficam bloqueados enquanto houver limite.
+  - Quando um limite é atingido, a auditoria registra um evento `cost_limit`.
+- **Registro de gastos por chamada ao modelo** (`spend_ledger` no banco local, só números). O `/delete` e o prazo de retenção não o apagam, e ele inclui tarefas que terminam com erro ou são canceladas.
+
 ## [1.0.0] - 2026-10-23
 
 Primeira versão para uso em empresas.

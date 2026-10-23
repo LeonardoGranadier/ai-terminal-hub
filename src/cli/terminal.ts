@@ -5,7 +5,7 @@ import chalk from "chalk";
 
 import { ChatManager } from "../core/chat.js";
 import { createProvider } from "../providers/index.js";
-import { supportsTools } from "../providers/types.js";
+import { supportsTools, type TokenUsage } from "../providers/types.js";
 import { describeProviderError } from "../providers/errors.js";
 import type { RetryInfo } from "../core/retry.js";
 import { CodingAgent } from "../agents/coding-agent.js";
@@ -60,8 +60,11 @@ import { readProjectFile } from "../tools/read-file.js";
 import { hashContent } from "../tools/edit-file.js";
 import { helpText } from "./commands.js";
 import { loadSettings } from "../config/settings.js";
-import { getPolicy, isModelAllowed, isProviderAllowed, loadPolicy, minDefined, modelsFor, setPolicy } from "../config/policy.js";
+import { getPolicy, hasCostLimits, isModelAllowed, isProviderAllowed, loadPolicy, minDefined, modelsFor, setPolicy } from "../config/policy.js";
 import { purgedCount, purgeOlderThan } from "../database/retention.js";
+import { recordSpend, spentSince } from "../database/spend.js";
+import { checkCostLimits, describeCostLimit, formatCostLimits } from "../core/cost-limits.js";
+import { getModelPricing } from "../config/pricing.js";
 import { appVersion, userEnvPath } from "../config/paths.js";
 import { AuditLog, auditText, auditToolArgs, expandAuditPath } from "../core/audit.js";
 import { dbPath, migratedFrom } from "../database/connection.js";
@@ -520,7 +523,8 @@ export async function startTerminal(): Promise<void> {
   if (policy.sources.length > 0) {
     console.log(chalk.gray(
       `Política da empresa: ${policy.sources.map(escapeInvisible).join(", ")}` +
-      (auditPath ? ` · auditoria em ${escapeInvisible(auditPath)}` : "") + "\n"
+      (auditPath ? ` · auditoria em ${escapeInvisible(auditPath)}` : "") +
+      (hasCostLimits(policy) ? ` · limite de custo: ${formatCostLimits(policy.costLimits)}` : "") + "\n"
     ));
   }
 
@@ -538,6 +542,44 @@ export async function startTerminal(): Promise<void> {
 
   let mode: "agent" | "chat" = "agent";
   let toolLogWarned = false;
+  let spendWarned = false;
+
+  // Gasto de cada chamada ao modelo, para os limites de custo. Devolve o custo (0 sem preço).
+  const trackSpend = (providerName: string, model: string, usage: TokenUsage): number => {
+    try {
+      return recordSpend(providerName, model, usage) ?? 0;
+    } catch (error) {
+      if (!spendWarned) {
+        spendWarned = true;
+        console.log(chalk.yellow(
+          `Aviso: não foi possível gravar o registro de gastos (${error instanceof Error ? error.message : String(error)}).`
+        ));
+      }
+
+      return 0;
+    }
+  };
+
+  // Motivo para não chamar o modelo agora, ou null. Com limite de custo, um modelo sem preço
+  // cadastrado também é recusado: não haveria como medir o gasto.
+  const costBlock = (providerName: ProviderName, model: string, taskSpent = 0): string | null => {
+    if (!hasCostLimits(policy)) {
+      return null;
+    }
+
+    if (!getModelPricing(providerName, model)) {
+      return `O modelo ${model} não tem preço cadastrado, e a política da empresa define limite de custo. Escolha outro modelo com /use.`;
+    }
+
+    const hit = checkCostLimits(policy.costLimits, spentSince, taskSpent);
+
+    if (hit) {
+      audit.record("cost_limit", { provider: providerName, model, limit: hit.kind, spentUsd: hit.spent, limitUsd: hit.limit });
+      return describeCostLimit(hit);
+    }
+
+    return null;
+  };
 
   // Executa uma tarefa do Coding Agent (alterações e comandos exigem aprovação)
   const runAgentTask = async (goal: string): Promise<void> => {
@@ -558,11 +600,20 @@ export async function startTerminal(): Promise<void> {
       return;
     }
 
+    const blocked = costBlock(chat.getProviderName(), provider.model);
+
+    if (blocked) {
+      console.log(chalk.red(escapeInvisible(blocked)));
+      return;
+    }
+
     const agent = new CodingAgent(provider, workspace, chat.getHistory());
     const task = journal.begin(goal);
     const signal = interrupts.startTask();
     const runId = randomUUID();
     let atLineStart = true;
+    let taskSpent = 0;
+    let costStop: string | null = null;
 
     // Só o tamanho do pedido: o texto pode conter código.
     audit.record("task_start", {
@@ -710,6 +761,10 @@ export async function startTerminal(): Promise<void> {
           if (event.type === "retry") {
             printRetry(provider.name, event);
           }
+
+          if (event.type === "usage") {
+            taskSpent += trackSpend(chat.getProviderName(), provider.model, event.usage);
+          }
         },
         async request => {
           const decision = await askApproval(interrupts, request, signal);
@@ -723,6 +778,10 @@ export async function startTerminal(): Promise<void> {
           const extra = await askContinue(interrupts, steps, signal);
           atLineStart = true;
           return extra;
+        },
+        () => {
+          costStop = costBlock(chat.getProviderName(), provider.model, taskSpent);
+          return costStop === null;
         }
       );
 
@@ -768,6 +827,10 @@ export async function startTerminal(): Promise<void> {
         ));
       } else if (result.stopReason === "cancelled") {
         console.log(chalk.gray("Nenhum arquivo foi alterado."));
+      }
+
+      if (result.stopReason === "cost_limit" && costStop) {
+        console.log(chalk.yellow(`Tarefa parada: ${escapeInvisible(costStop)}`));
       }
 
       if (result.stopReason === "limit_reached") {
@@ -843,6 +906,13 @@ export async function startTerminal(): Promise<void> {
       return;
     }
 
+    const blocked = costBlock(chat.getProviderName(), provider.model);
+
+    if (blocked) {
+      console.log(chalk.red(escapeInvisible(blocked)));
+      return;
+    }
+
     audit.record("chat", { provider: chat.getProviderName(), model: provider.model, promptChars: input.length });
 
     stdout.write(chalk.cyan(
@@ -860,7 +930,8 @@ export async function startTerminal(): Promise<void> {
           stdout.write(escapeInvisible(token));
         },
         info => printRetry(provider.name, info),
-        signal
+        signal,
+        usage => trackSpend(chat.getProviderName(), provider.model, usage)
       );
 
       if (!received) {

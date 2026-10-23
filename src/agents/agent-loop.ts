@@ -41,9 +41,11 @@ export type AgentEvent =
   | { type: "secrets_redacted"; tool: string; count: number; kinds: string[] }
   | { type: "command_changes"; command: string; changes: CommandChange[] }
   | { type: "compacted"; results: number; args: number; savedChars: number }
+  // Consumo de uma chamada ao modelo, logo que ela termina (para o registro de gastos).
+  | { type: "usage"; usage: TokenUsage }
   | { type: "retry"; attempt: number; maxAttempts: number; delayMs: number; error: unknown };
 
-export type AgentStopReason = "done" | "limit_reached" | "cancelled";
+export type AgentStopReason = "done" | "limit_reached" | "cancelled" | "cost_limit";
 
 export interface AgentRunResult {
   answer: string;
@@ -82,6 +84,8 @@ interface LoopOptions {
   onLimitReached?: (steps: number) => Promise<number>;
   // Acrescentado a cada rodada de resultados; só anexa, então o prefixo do cache não muda.
   reminder?: string;
+  // Consultado antes de cada chamada ao modelo; false encerra a tarefa (limite de custo).
+  canCallModel?: () => boolean;
 }
 
 export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult> {
@@ -172,6 +176,10 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
 
     onEvent?.({ type: "step", step });
 
+    if (options.canCallModel && !options.canCallModel()) {
+      return { answer: lastText, steps: step - 1, toolCalls, stopReason: "cost_limit", usage, changedFiles, commandChanges };
+    }
+
     const compaction = compactHistory(context.history, context.contextChars);
 
     if (compaction.compacted > 0 || compaction.compactedArgs > 0) {
@@ -208,6 +216,10 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     }
 
     addUsage(usage, turn.usage);
+
+    if (turn.usage) {
+      onEvent?.({ type: "usage", usage: turn.usage });
+    }
     lastText = turn.text;
 
     context.add({

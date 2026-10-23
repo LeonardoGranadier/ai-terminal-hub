@@ -61,6 +61,39 @@ after(() => {
 });
 
 describe("agent loop", () => {
+  it("limite de custo: para antes da próxima chamada e informa o consumo de cada uma", async () => {
+    const provider = new FakeProvider([
+      {
+        text: "",
+        toolCalls: [{ id: "c1", name: "search_code", args: { query: "color" } }],
+        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 }
+      }
+    ]);
+    const context = new AgentContext(workspace, 5);
+    context.add({ role: "user", content: "onde está a cor?" });
+    const usages: number[] = [];
+    let checks = 0;
+
+    const result = await runAgentLoop({
+      provider,
+      system: "sys",
+      context,
+      registry: createDefaultTools(workspace),
+      onEvent: event => {
+        if (event.type === "usage") {
+          usages.push(event.usage.inputTokens ?? 0);
+        }
+      },
+      // Libera a primeira chamada e recusa a segunda.
+      canCallModel: () => ++checks === 1
+    });
+
+    assert.equal(result.stopReason, "cost_limit");
+    assert.equal(provider.requests.length, 1);
+    assert.equal(result.toolCalls, 1);
+    assert.deepEqual(usages, [10]);
+  });
+
   it("executa a tool pedida e devolve o resultado ao modelo", async () => {
     const provider = new FakeProvider([
       {

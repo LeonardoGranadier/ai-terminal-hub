@@ -74,6 +74,7 @@ A equipe de TI instala uma política em `/etc/ai-hub/policy.json` (Linux), `/Lib
 - **`runCommand: false`:** remove a execução de comandos.
 - **`auditLog`:** registro de auditoria em JSONL (seção 5).
 - **`retentionDays`:** prazo do histórico local.
+- **`costLimits`:** limites de gasto diário, mensal e por tarefa. A conferência acontece antes de cada chamada ao modelo, e a tarefa para quando o limite é atingido (`cost-limits.test.ts`, `agent-loop.test.ts`, `cli-interface.test.ts`).
 
 Garantias da política (`policy.test.ts`, `cli-interface.test.ts`):
 
@@ -103,7 +104,7 @@ Leia esta seção antes de aprovar o uso.
 
 1. **Comandos aprovados rodam sem sandbox, com os privilégios do usuário.** `npm test` executa o script do `package.json`, e `node arquivo.js` executa o arquivo. A ferramenta mostra o que vai rodar, mas não impede o que o usuário aprovou. Num repositório de terceiros, isso equivale a rodar o código dele. Para isolar, use a ferramenta em container (README, seção Uso em container) ou desligue os comandos com `runCommand: false`.
 2. **Hooks do Git rodam no commit aprovado.** A aprovação lista quais hooks vão rodar, mas não os inspeciona.
-3. **A política é uma proteção local.** Quem tem controle total da máquina pode rodar uma cópia alterada da CLI ou chamar a API do provedor diretamente. Para uma garantia real, a empresa deve só emitir chaves válidas no gateway e bloquear os endereços diretos dos provedores na rede.
+3. **A política é uma proteção local.** Quem tem controle total da máquina pode rodar uma cópia alterada da CLI, apagar o banco local (zerando o gasto contado para `costLimits`) ou chamar a API do provedor diretamente. O custo é uma estimativa pelos preços cadastrados, não a fatura do provedor. Para uma garantia real, a empresa deve só emitir chaves válidas no gateway e bloquear os endereços diretos dos provedores na rede.
 4. **A detecção de segredos é heurística.** Ela reconhece formatos conhecidos e nomes sensíveis, mas não tudo. Um segredo num formato próprio, num arquivo de extensão permitida, pode chegar ao provedor. Mantenha segredos fora do código (cofre de segredos, variáveis de ambiente).
 5. **O código lido vai ao provedor.** Os trechos que o modelo lê saem da máquina, e essa é a natureza da ferramenta. A escolha do provedor e do contrato (retenção zero de dados, região) é decisão da empresa, aplicada pela política.
 6. **Prompt injection não é eliminado, só contido.** Um modelo influenciado pode propor ações ruins ou dar respostas enganosas. O que impede o dano é a aprovação humana, a lista de comandos e os bloqueios de arquivos. Um usuário que aprova sem ler anula a proteção.
@@ -113,7 +114,7 @@ Leia esta seção antes de aprovar o uso.
 ## 7. Recomendações de implantação
 
 1. **Política:** instale-a com `providers` e `models` limitados aos contratos da empresa.
-2. **Gateway:** prefira um gateway próprio (`baseUrls`), com as chaves emitidas por ele, e bloqueie no firewall ou proxy o acesso direto aos endereços dos provedores.
+2. **Gateway:** prefira um gateway próprio (`baseUrls`), com as chaves emitidas por ele, e bloqueie no firewall ou proxy o acesso direto aos endereços dos provedores. Defina o orçamento por usuário também no gateway: o `costLimits` da CLI avisa e para as tarefas, mas o teto definitivo é o do gateway.
 3. **Auditoria:** ative `auditLog` e encaminhe o arquivo ao sistema de monitoramento de segurança (SIEM). Configure a rotação pelo sistema (logrotate) ou pelo coletor.
 4. **Retenção:** defina `retentionDays` conforme a política de dados da empresa (LGPD).
 5. **Comandos:** em projetos de terceiros ou de maior risco, use `runCommand: false` ou rode a ferramenta em container.

@@ -22,10 +22,20 @@ export interface Policy {
   auditLog: string | null;
   // Dias que o histórico local (conversas, /undo, /log) é mantido; null: sem prazo.
   retentionDays: number | null;
+  // Limites de gasto em US$ (estimado pelos preços cadastrados); vazio: sem limite.
+  costLimits: CostLimits;
 }
 
+export interface CostLimits {
+  dailyUsd?: number;
+  monthlyUsd?: number;
+  taskUsd?: number;
+}
+
+const costLimitKeys = ["dailyUsd", "monthlyUsd", "taskUsd"] as const;
+
 export const NO_POLICY: Policy = {
-  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, auditLog: null, retentionDays: null
+  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, auditLog: null, retentionDays: null, costLimits: {}
 };
 
 export function systemPolicyPath(
@@ -43,7 +53,7 @@ export function systemPolicyPath(
   return "/etc/ai-hub/policy.json";
 }
 
-const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "auditLog", "retentionDays"]);
+const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "auditLog", "retentionDays", "costLimits"]);
 
 // Valida com rigor: uma política com erro de digitação não pode virar "sem restrições".
 export function parsePolicy(text: string, source: string): Policy {
@@ -74,7 +84,7 @@ export function parsePolicy(text: string, source: string): Policy {
     fail("versão não suportada (use \"version\": 1).");
   }
 
-  const policy: Policy = { ...NO_POLICY, sources: [source], models: {}, baseUrls: {} };
+  const policy: Policy = { ...NO_POLICY, sources: [source], models: {}, baseUrls: {}, costLimits: {} };
 
   if (data.providers !== undefined) {
     if (!Array.isArray(data.providers) || data.providers.length === 0) {
@@ -122,6 +132,26 @@ export function parsePolicy(text: string, source: string): Policy {
     }
 
     policy.retentionDays = data.retentionDays as number;
+  }
+
+  if (data.costLimits !== undefined) {
+    const limits = objectField(data.costLimits, "costLimits", fail);
+
+    if (Object.keys(limits).length === 0) {
+      fail(`"costLimits" deve ter pelo menos um limite: ${costLimitKeys.join(", ")}.`);
+    }
+
+    for (const [key, value] of Object.entries(limits)) {
+      if (!(costLimitKeys as readonly string[]).includes(key)) {
+        fail(`limite desconhecido "costLimits.${key}". Aceitos: ${costLimitKeys.join(", ")}.`);
+      }
+
+      if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+        fail(`"costLimits.${key}" deve ser um valor em US$ maior que zero.`);
+      }
+
+      policy.costLimits[key as keyof CostLimits] = value as number;
+    }
   }
 
   return policy;
@@ -202,9 +232,28 @@ export function mergePolicies(policies: Policy[]): Policy {
       baseUrls,
       runCommand: merged.runCommand && next.runCommand,
       auditLog: merged.auditLog ?? next.auditLog,
-      retentionDays: minDefined(merged.retentionDays, next.retentionDays)
+      retentionDays: minDefined(merged.retentionDays, next.retentionDays),
+      costLimits: mergeCostLimits(merged.costLimits, next.costLimits)
     };
   }, NO_POLICY);
+}
+
+function mergeCostLimits(a: CostLimits, b: CostLimits): CostLimits {
+  const merged: CostLimits = {};
+
+  for (const key of costLimitKeys) {
+    const value = minDefined(a[key] ?? null, b[key] ?? null);
+
+    if (value !== null) {
+      merged[key] = value;
+    }
+  }
+
+  return merged;
+}
+
+export function hasCostLimits(policy = getPolicy()): boolean {
+  return Object.keys(policy.costLimits).length > 0;
 }
 
 export function minDefined(a: number | null, b: number | null): number | null {

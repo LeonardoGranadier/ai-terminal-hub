@@ -93,7 +93,8 @@ export class ChatManager {
     prompt: string,
     onToken?: TokenHandler,
     onRetry?: (info: RetryInfo) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onUsageReported?: UsageHandler
   ): Promise<string> {
     const messages: ChatMessage[] = [
       ...this.history,
@@ -107,6 +108,7 @@ export class ChatManager {
 
     const onUsage: UsageHandler = usage => {
       tokenUsage = usage;
+      onUsageReported?.(usage);
     };
 
     // Executa a requisição com streaming (com novas tentativas em erros temporários)
