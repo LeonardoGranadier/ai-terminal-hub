@@ -6,9 +6,14 @@ import type { AgentMessage, ToolCall } from "../providers/types.js";
 // (arquivos lidos, buscas, saídas de comandos) são a maior parte dele. Quando o histórico
 // passa do orçamento, os resultados antigos viram um aviso curto, de uma vez só: o prefixo
 // do cache muda raramente, e não em toda etapa.
+//
+// Os argumentos longos das chamadas antigas (conteúdo de write_file, old_text/new_text de
+// edit_file) também viram um aviso: a edição já foi feita e o arquivo pode ser lido de novo.
 
 export interface CompactionResult {
   compacted: number;
+  // Chamadas antigas com argumentos resumidos.
+  compactedArgs: number;
   savedChars: number;
 }
 
@@ -26,9 +31,7 @@ export function historySize(history: AgentMessage[]): number {
 
       size += message.reminder?.length ?? 0;
     } else if (message.role === "assistant") {
-      size += message.providerContent
-        ? JSON.stringify(message.providerContent.items).length
-        : message.content.length + JSON.stringify(message.toolCalls).length;
+      size += assistantSize(message);
     } else {
       size += message.content.length;
     }
@@ -43,7 +46,7 @@ export function compactHistory(
   keepRecentToolMessages = 2
 ): CompactionResult {
   if (historySize(history) <= budgetChars) {
-    return { compacted: 0, savedChars: 0 };
+    return { compacted: 0, compactedArgs: 0, savedChars: 0 };
   }
 
   const calls = new Map<string, ToolCall>();
@@ -62,7 +65,28 @@ export function compactHistory(
   const eligible = toolIndexes.slice(0, Math.max(0, toolIndexes.length - keepRecentToolMessages));
 
   let compacted = 0;
+  let compactedArgs = 0;
   let savedChars = 0;
+
+  // As respostas do modelo anteriores ao último resultado elegível já tiveram as chamadas executadas.
+  const lastEligible = eligible.at(-1) ?? -1;
+
+  for (let index = 0; index < lastEligible; index += 1) {
+    const message = history[index];
+
+    if (message.role !== "assistant") {
+      continue;
+    }
+
+    const before = assistantSize(message);
+    const compactedMessage = compactAssistant(message);
+
+    if (compactedMessage) {
+      history[index] = compactedMessage.message;
+      compactedArgs += compactedMessage.calls;
+      savedChars += before - assistantSize(compactedMessage.message);
+    }
+  }
 
   for (const index of eligible) {
     const message = history[index];
@@ -85,7 +109,85 @@ export function compactHistory(
     history[index] = { ...message, results };
   }
 
-  return { compacted, savedChars };
+  return { compacted, compactedArgs, savedChars };
+}
+
+type AssistantMessage = Extract<AgentMessage, { role: "assistant" }>;
+
+function assistantSize(message: AssistantMessage): number {
+  return message.providerContent
+    ? JSON.stringify(message.providerContent.items).length
+    : message.content.length + JSON.stringify(message.toolCalls).length;
+}
+
+// Troca os textos longos dos argumentos, mantendo id, nome e os argumentos curtos (path etc.).
+// A resposta original do provedor recebe a mesma troca, já que é ela que vai para a API.
+function compactAssistant(
+  message: AssistantMessage
+): { message: AssistantMessage; calls: number } | null {
+  const compactedById = new Map<string, Record<string, unknown>>();
+
+  const toolCalls = message.toolCalls.map(call => {
+    const args = compactArgs(call.args);
+
+    if (!args) {
+      return call;
+    }
+
+    compactedById.set(call.id, args);
+    return { ...call, args };
+  });
+
+  if (compactedById.size === 0) {
+    return null;
+  }
+
+  const providerContent = message.providerContent
+    ? {
+        ...message.providerContent,
+        items: message.providerContent.items.map(item => compactProviderItem(item, compactedById))
+      }
+    : undefined;
+
+  return {
+    message: { ...message, toolCalls, ...(providerContent ? { providerContent } : {}) },
+    calls: compactedById.size
+  };
+}
+
+// Formatos de chamada reenviados como vieram: tool_use (Anthropic) e function_call (OpenAI Responses).
+function compactProviderItem(item: unknown, compactedById: Map<string, Record<string, unknown>>): unknown {
+  if (typeof item !== "object" || item === null) {
+    return item;
+  }
+
+  const block = item as Record<string, unknown>;
+
+  if (block.type === "tool_use" && typeof block.id === "string" && compactedById.has(block.id)) {
+    return { ...block, input: compactedById.get(block.id) };
+  }
+
+  if (block.type === "function_call" && typeof block.call_id === "string" && compactedById.has(block.call_id)) {
+    return { ...block, arguments: JSON.stringify(compactedById.get(block.call_id)) };
+  }
+
+  return item;
+}
+
+function compactArgs(args: Record<string, unknown>): Record<string, unknown> | null {
+  let changed = false;
+  const compacted: Record<string, unknown> = {};
+
+  for (const [key, value] of Object.entries(args)) {
+    if (typeof value === "string" && value.length >= MIN_RESULT_CHARS) {
+      compacted[key] = `[argumento antigo omitido para economizar contexto: ${value.length} caracteres]`;
+      changed = true;
+    } else {
+      compacted[key] = value;
+    }
+  }
+
+  return changed ? compacted : null;
 }
 
 function placeholder(name: string, call: ToolCall | undefined, chars: number): string {

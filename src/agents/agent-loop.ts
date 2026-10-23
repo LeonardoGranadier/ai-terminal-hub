@@ -33,7 +33,7 @@ export type AgentEvent =
       denied?: "file" | "command" | "commit";
     }
   | { type: "command_end"; result: CommandResult }
-  | { type: "compacted"; results: number; savedChars: number }
+  | { type: "compacted"; results: number; args: number; savedChars: number }
   | { type: "retry"; attempt: number; maxAttempts: number; delayMs: number; error: unknown };
 
 export type AgentStopReason = "done" | "limit_reached" | "cancelled";
@@ -128,8 +128,13 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
 
     const compaction = compactHistory(context.history, context.contextChars);
 
-    if (compaction.compacted > 0) {
-      onEvent?.({ type: "compacted", results: compaction.compacted, savedChars: compaction.savedChars });
+    if (compaction.compacted > 0 || compaction.compactedArgs > 0) {
+      onEvent?.({
+        type: "compacted",
+        results: compaction.compacted,
+        args: compaction.compactedArgs,
+        savedChars: compaction.savedChars
+      });
     }
 
     let turn;

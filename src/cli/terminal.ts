@@ -117,6 +117,15 @@ function parseId(value: string): number | null {
 }
 
 // Economia do cache em relação ao preço cheio, quando houver.
+function compactionSummary(results: number, args: number): string {
+  const parts = [
+    results > 0 ? `${results} resultado(s) antigo(s) de ferramentas` : "",
+    args > 0 ? `${args} chamada(s) antiga(s) com argumentos longos` : ""
+  ].filter(Boolean);
+
+  return `${parts.join(" e ")} resumido(s)`;
+}
+
 function formatSaving(cost: { totalCost: number; costWithoutCache: number }): string {
   const saved = cost.costWithoutCache - cost.totalCost;
 
@@ -511,7 +520,7 @@ export async function startTerminal(): Promise<void> {
 
           if (event.type === "compacted") {
             stdout.write(chalk.gray(
-              `  ⏺ Contexto compactado: ${event.results} resultado(s) antigo(s) de ferramentas resumido(s) ` +
+              `  ⏺ Contexto compactado: ${compactionSummary(event.results, event.args)} ` +
               `(−${event.savedChars.toLocaleString("pt-BR")} caracteres)\n`
             ));
           }

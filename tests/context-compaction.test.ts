@@ -31,7 +31,7 @@ describe("compactHistory", () => {
     const messages = history();
     const before = structuredClone(messages);
 
-    assert.deepEqual(compactHistory(messages, 1_000_000), { compacted: 0, savedChars: 0 });
+    assert.deepEqual(compactHistory(messages, 1_000_000), { compacted: 0, compactedArgs: 0, savedChars: 0 });
     assert.deepEqual(messages, before);
   });
 
@@ -64,5 +64,73 @@ describe("compactHistory", () => {
     compactHistory(messages, 1, 0);
 
     assert.equal(compactHistory(messages, 1, 0).compacted, 0);
+  });
+
+  it("resume argumentos longos de chamadas antigas e mantém os curtos", () => {
+    const content = "y".repeat(3_000);
+    const messages: AgentMessage[] = [
+      { role: "user", content: "crie o arquivo" },
+      { role: "assistant", content: "", toolCalls: [{ id: "w1", name: "write_file", args: { path: "src/a.ts", content } }] },
+      { role: "tool", results: [{ callId: "w1", name: "write_file", content: "ok", isError: false }] },
+      { role: "assistant", content: "", toolCalls: [{ id: "w2", name: "write_file", args: { path: "src/b.ts", content } }] },
+      { role: "tool", results: [{ callId: "w2", name: "write_file", content: "ok", isError: false }] }
+    ];
+    const before = historySize(messages);
+    const result = compactHistory(messages, 1, 1);
+
+    assert.equal(result.compactedArgs, 1, "só w1: w2 é a chamada mais recente");
+    const old = messages[1];
+    const recent = messages[3];
+    assert.ok(old.role === "assistant" && recent.role === "assistant");
+    assert.equal(old.toolCalls[0].id, "w1");
+    assert.equal(old.toolCalls[0].args.path, "src/a.ts");
+    assert.match(String(old.toolCalls[0].args.content), /argumento antigo omitido.*3000 caracteres/);
+    assert.equal(recent.toolCalls[0].args.content, content);
+    assert.equal(historySize(messages), before - result.savedChars);
+    assert.equal(compactHistory(messages, 1, 1).compactedArgs, 0, "não compacta de novo");
+  });
+
+  it("aplica a mesma troca na resposta original do provedor", () => {
+    const old_text = "a".repeat(1_000);
+    const thinking = { type: "thinking", thinking: "pensando", signature: "sig" };
+    const messages: AgentMessage[] = [
+      { role: "user", content: "edite" },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: "e1", name: "edit_file", args: { path: "a.ts", old_text, new_text: "b" } }],
+        providerContent: {
+          provider: "anthropic",
+          items: [thinking, { type: "tool_use", id: "e1", name: "edit_file", input: { path: "a.ts", old_text, new_text: "b" } }]
+        }
+      },
+      { role: "tool", results: [{ callId: "e1", name: "edit_file", content: "ok", isError: false }] },
+      {
+        role: "assistant",
+        content: "",
+        toolCalls: [{ id: "e2", name: "edit_file", args: { path: "a.ts", old_text, new_text: "c" } }],
+        providerContent: {
+          provider: "openai",
+          items: [{ type: "function_call", call_id: "e2", name: "edit_file", arguments: JSON.stringify({ path: "a.ts", old_text, new_text: "c" }) }]
+        }
+      },
+      { role: "tool", results: [{ callId: "e2", name: "edit_file", content: "ok", isError: false }] },
+      { role: "assistant", content: "", toolCalls: [{ id: "e3", name: "read_file", args: { path: "a.ts" } }] },
+      { role: "tool", results: [{ callId: "e3", name: "read_file", content: "ok", isError: false }] }
+    ];
+
+    compactHistory(messages, 1, 1);
+
+    const anthropic = messages[1];
+    const openai = messages[3];
+    assert.ok(anthropic.role === "assistant" && openai.role === "assistant");
+    const [keptThinking, toolUse] = anthropic.providerContent!.items as Record<string, any>[];
+    assert.deepEqual(keptThinking, thinking, "o raciocínio fica como veio");
+    assert.equal(toolUse.id, "e1");
+    assert.equal(toolUse.input.new_text, "b");
+    assert.match(toolUse.input.old_text, /argumento antigo omitido/);
+    const call = (openai.providerContent!.items as Record<string, any>[])[0];
+    assert.equal(call.call_id, "e2");
+    assert.match(JSON.parse(call.arguments).old_text, /argumento antigo omitido/);
   });
 });
