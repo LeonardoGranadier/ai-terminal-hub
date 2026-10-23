@@ -60,7 +60,50 @@ import {
 	};
   }
   
+  export interface CombinedCost {
+	// Soma só dos modelos com preço configurado; null se nenhum tem.
+	cost: CostResult | null;
+	// "provedor/modelo" sem preço configurado.
+	unpriced: string[];
+  }
+
+  // Custo de uma sessão que pode ter usado mais de um modelo: cada um com o seu preço.
+  export function combineCosts(
+	inputs: CostInput[]
+  ): CombinedCost {
+	let cost: CostResult | null = null;
+	const unpriced: string[] = [];
+
+	for (const input of inputs) {
+	  const part = calculateCost(input);
+
+	  if (!part) {
+		unpriced.push(`${input.provider}/${input.model}`);
+		continue;
+	  }
+
+	  cost = cost
+		? {
+			inputCost: cost.inputCost + part.inputCost,
+			outputCost: cost.outputCost + part.outputCost,
+			totalCost: cost.totalCost + part.totalCost,
+			costWithoutCache: cost.costWithoutCache + part.costWithoutCache
+		  }
+		: part;
+	}
+
+	return { cost, unpriced };
+  }
+
   export function formatUSD(value: number): string {
 	return `US$ ${value.toFixed(6)}`;
   }
-  
+
+  // " (72% do cache)": parte da entrada servida do cache, cobrada mais barato.
+  export function formatCacheShare(cached: number | null | undefined, input: number): string {
+	if (!cached || input <= 0) {
+	  return "";
+	}
+
+	return ` (${Math.round((cached / input) * 100)}% do cache)`;
+  }

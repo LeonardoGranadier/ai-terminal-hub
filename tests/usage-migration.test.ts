@@ -22,7 +22,7 @@ old.exec(`
 old.close();
 
 process.env.AI_HUB_DB_PATH = path;
-const { getSessionUsage, saveUsage } = await import("../src/database/usage.js");
+const { getSessionUsage, getSessionUsageByModel, saveUsage } = await import("../src/database/usage.js");
 
 after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -43,5 +43,27 @@ describe("migração de usage_records", () => {
     assert.equal(usage.input_tokens, 300);
     assert.equal(usage.cached_input_tokens, 150);
     assert.equal(usage.requests, 2);
+  });
+});
+
+describe("consumo por modelo", () => {
+  it("separa a sessão por provedor e modelo, na ordem de uso", () => {
+    saveUsage({
+      session_id: 1,
+      provider: "anthropic",
+      model: "claude-opus-5-5",
+      input_tokens: 1_000,
+      output_tokens: 50,
+      total_tokens: 1_050,
+      cached_input_tokens: 800,
+      cache_write_tokens: 100
+    });
+
+    const groups = getSessionUsageByModel(1);
+    assert.deepEqual(groups.map(group => `${group.provider}/${group.model}`), ["openai/gpt-5.5", "anthropic/claude-opus-5-5"]);
+    assert.equal(groups[0].input_tokens, 300);
+    assert.equal(groups[0].requests, 2);
+    assert.equal(groups[1].cached_input_tokens, 800);
+    assert.equal(groups[1].cache_write_tokens, 100);
   });
 });

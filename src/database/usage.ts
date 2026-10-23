@@ -67,3 +67,30 @@ export function getSessionUsage(
 
   return row;
 }
+
+export interface ModelUsage extends UsageSummary {
+  provider: string;
+  model: string;
+}
+
+// Consumo da sessão separado por modelo, na ordem em que foram usados.
+export function getSessionUsageByModel(
+  sessionId: number
+): ModelUsage[] {
+  return db.prepare(`
+    SELECT
+      provider,
+      model,
+      COUNT(*) AS requests,
+      COUNT(total_tokens) AS measured_requests,
+      COALESCE(SUM(input_tokens), 0) AS input_tokens,
+      COALESCE(SUM(output_tokens), 0) AS output_tokens,
+      COALESCE(SUM(total_tokens), 0) AS total_tokens,
+      COALESCE(SUM(cached_input_tokens), 0) AS cached_input_tokens,
+      COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens
+    FROM usage_records
+    WHERE session_id = ?
+    GROUP BY provider, model
+    ORDER BY MIN(id)
+  `).all(sessionId) as unknown as ModelUsage[];
+}

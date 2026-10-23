@@ -1,4 +1,4 @@
-import { getSessionUsage } from "../database/usage.js";
+import { getSessionUsage, getSessionUsageByModel } from "../database/usage.js";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import chalk from "chalk";
@@ -31,6 +31,8 @@ import {
 
 import {
   calculateCost,
+  combineCosts,
+  formatCacheShare,
   formatUSD
 } from "../core/costs.js";
 
@@ -1114,7 +1116,10 @@ export async function startTerminal(): Promise<void> {
         console.log(`Tokens de entrada: ${usage.input_tokens}`);
 
         if (usage.cached_input_tokens > 0) {
-          console.log(chalk.gray(`  lidos do cache: ${usage.cached_input_tokens}`));
+          console.log(chalk.gray(
+            `  lidos do cache: ${usage.cached_input_tokens} ` +
+            `(${Math.round((usage.cached_input_tokens / usage.input_tokens) * 100)}% da entrada)`
+          ));
         }
 
         if (usage.cache_write_tokens > 0) {
@@ -1148,8 +1153,6 @@ export async function startTerminal(): Promise<void> {
         }
 
         const usage = getSessionUsage(sessionId);
-        const provider = chat.getProviderName();
-        const model = chat.getProvider().model;
 
         if (usage.measured_requests === 0) {
           console.log(chalk.yellow(
@@ -1158,33 +1161,21 @@ export async function startTerminal(): Promise<void> {
           continue;
         }
 
-        // O cálculo por totais só é válido quando todas
-        // as requisições usam o mesmo modelo.
-        const session = getSession(sessionId);
-
-        if (
-          !session ||
-          session.provider !== provider ||
-          session.model !== model
-        ) {
-          console.log(chalk.yellow(
-            "O modelo da sessão não corresponde ao modelo atual."
-          ));
-          continue;
-        }
-
-        const costs = calculateCost({
-          provider,
-          model,
-          inputTokens: usage.input_tokens,
-          outputTokens: usage.output_tokens,
-          cachedInputTokens: usage.cached_input_tokens,
-          cacheWriteTokens: usage.cache_write_tokens
-        });
+        // Cada modelo com o seu preço: a sessão pode ter trocado de modelo no meio.
+        const byModel = getSessionUsageByModel(sessionId);
+        const inputs = byModel.map(group => ({
+          provider: group.provider,
+          model: group.model,
+          inputTokens: group.input_tokens,
+          outputTokens: group.output_tokens,
+          cachedInputTokens: group.cached_input_tokens,
+          cacheWriteTokens: group.cache_write_tokens
+        }));
+        const { cost: costs, unpriced } = combineCosts(inputs);
 
         if (!costs) {
           console.log(chalk.yellow(
-            `Preços não configurados para ${provider}/${model}.`
+            `Preços não configurados para ${unpriced.join(", ")}.`
           ));
           continue;
         }
@@ -1193,12 +1184,20 @@ export async function startTerminal(): Promise<void> {
           "\nAI TERMINAL HUB — CUSTOS\n"
         ));
 
-        console.log(`Sessão: #${sessionId}`);
-        console.log(`Provedor: ${provider}`);
-        console.log(`Modelo: ${model}\n`);
+        console.log(`Sessão: #${sessionId}\n`);
 
-        console.log(`Tokens de entrada: ${usage.input_tokens}`);
-        console.log(`Tokens de saída: ${usage.output_tokens}\n`);
+        for (const input of inputs) {
+          const cost = calculateCost(input);
+
+          console.log(
+            `${input.provider}/${input.model}: ` +
+            `${input.inputTokens} entrada${formatCacheShare(input.cachedInputTokens, input.inputTokens)} / ` +
+            `${input.outputTokens} saída • ` +
+            (cost ? formatUSD(cost.totalCost) : chalk.yellow("sem preço configurado"))
+          );
+        }
+
+        console.log();
 
         console.log(
           `Custo de entrada: ${formatUSD(costs.inputCost)}`
@@ -1222,6 +1221,12 @@ export async function startTerminal(): Promise<void> {
         console.log(chalk.gray(
           "\nEstimativa baseada nos preços configurados."
         ));
+
+        if (unpriced.length > 0) {
+          console.log(chalk.yellow(
+            `Fora do total, sem preço configurado: ${unpriced.join(", ")}.`
+          ));
+        }
 
         if (usage.measured_requests < usage.requests) {
           console.log(chalk.yellow(
