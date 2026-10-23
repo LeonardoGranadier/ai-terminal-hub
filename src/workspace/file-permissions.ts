@@ -27,14 +27,19 @@ const blockedPatterns = [
   /\.(pem|key|p12|pfx|jks|keystore)$/
 ];
 
-// Mesmos arquivos como pathspecs de exclusão do git, para que diffs e logs não mostrem
-// o conteúdo de um segredo que já foi commitado.
-export const SENSITIVE_PATHSPECS = [
+const sensitiveGlobs = [
   ".env", ".env.*", ".envrc", ".npmrc", ".git-credentials", ".netrc", ".pgpass", ".htpasswd",
   "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "credentials", "credentials.json",
   "secret.*", "secrets.*", "service*account*.json", "client*secret*.json",
   "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore"
-].map(glob => `:(exclude,glob,icase)**/${glob}`);
+];
+
+// Mesmos arquivos como pathspecs de exclusão do git, para que diffs e logs não mostrem
+// o conteúdo de um segredo que já foi commitado.
+export const SENSITIVE_PATHSPECS = sensitiveGlobs.map(glob => `:(exclude,glob,icase)**/${glob}`);
+
+// Os mesmos padrões para listar (só os nomes) os arquivos sensíveis versionados.
+export const SENSITIVE_MATCH_PATHSPECS = sensitiveGlobs.map(glob => `:(glob,icase)**/${glob}`);
 
 const allowedExtensions = new Set([
   ".ts",

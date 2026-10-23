@@ -3,7 +3,7 @@ import {
   spawnWorkspaceCommand,
   type CommandResult
 } from "./run-command.js";
-import { isSensitiveFile, SENSITIVE_PATHSPECS } from "../workspace/file-permissions.js";
+import { isSensitiveFile, SENSITIVE_MATCH_PATHSPECS, SENSITIVE_PATHSPECS } from "../workspace/file-permissions.js";
 import { isIgnoredName } from "../workspace/ignore-rules.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 
@@ -21,7 +21,56 @@ export async function gitStatus(workspace: ProjectContext): Promise<string> {
 // contêm ".env", então a chamada não passa pelo filtro genérico de argumentos.
 export async function gitDiff(workspace: ProjectContext): Promise<string> {
   const result = await spawnWorkspaceCommand(workspace, "git", ["diff", "--", ".", ...SENSITIVE_PATHSPECS]);
-  return formatGitResult(result);
+  return formatGitResult(result) + await describeSensitiveExclusions(workspace);
+}
+
+const MAX_SENSITIVE_NAMES = 20;
+
+// Nomes (nunca o conteúdo) dos arquivos sensíveis no índice ou em qualquer commit.
+export async function listTrackedSensitiveFiles(
+  workspace: ProjectContext,
+  signal?: AbortSignal
+): Promise<string[] | null> {
+  try {
+    const [index, history] = await Promise.all([
+      spawnWorkspaceCommand(workspace, "git", ["ls-files", "-z", "--", ...SENSITIVE_MATCH_PATHSPECS], 10_000, signal),
+      spawnWorkspaceCommand(workspace, "git", ["log", "--all", "-z", "--format=", "--name-only", "--", ...SENSITIVE_MATCH_PATHSPECS], 10_000, signal)
+    ]);
+
+    if (index.exitCode !== 0 || index.timedOut) {
+      return null;
+    }
+
+    // Repositório sem commits: o log falha, mas o índice basta.
+    const names = [index.stdout, history.exitCode === 0 ? history.stdout : ""]
+      .flatMap(output => output.split("\0"))
+      .map(name => name.trim())
+      .filter(Boolean);
+
+    return [...new Set(names)].sort();
+  } catch {
+    return null;
+  }
+}
+
+// Nota ao modelo: sem ela, a ausência dos arquivos na saída parece dizer que não estão
+// versionados, e o modelo tranquiliza o usuário por engano.
+export async function describeSensitiveExclusions(workspace: ProjectContext, signal?: AbortSignal): Promise<string> {
+  const names = await listTrackedSensitiveFiles(workspace, signal);
+
+  if (names === null) {
+    return "\n[Arquivos sensíveis (.env, chaves, credenciais) foram omitidos desta saída pelo AI Terminal Hub; a ausência deles não indica que não estejam versionados.]";
+  }
+
+  if (names.length === 0) {
+    return "\n[Nenhum arquivo sensível (.env, chaves, credenciais) está versionado neste repositório, no índice ou no histórico.]";
+  }
+
+  const shown = names.slice(0, MAX_SENSITIVE_NAMES).join(", ");
+  const more = names.length > MAX_SENSITIVE_NAMES ? ` e mais ${names.length - MAX_SENSITIVE_NAMES}` : "";
+
+  return `\n[Arquivos sensíveis versionados (no índice ou no histórico), omitidos desta saída pelo AI Terminal Hub: ${shown}${more}. ` +
+    "O conteúdo não é exibido. Se forem segredos reais, avise o usuário: eles podem estar expostos no histórico do Git.]";
 }
 
 export async function gitLog(

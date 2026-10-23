@@ -117,6 +117,17 @@ describe("segredos nas ferramentas", () => {
     assert.equal(readFileSync(join(root, "a.ts"), "utf8"), original);
   });
 
+  it("nota sem arquivos sensíveis versionados", async () => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+    git("init", "-q");
+    writeFileSync(join(root, ".env"), "SENHA=local\n");
+    writeFileSync(join(root, "a.ts"), "export const a = 1;\n");
+    git("add", "a.ts");
+
+    const output = await createDefaultTools(workspace).execute("run_command", { command: "git ls-files" }, { approve: async () => "approve" });
+    assert.match(output, /Nenhum arquivo sensível .* está versionado/);
+  });
+
   it("git_diff não mostra arquivos sensíveis versionados", async () => {
     const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
     git("init", "-q");
@@ -136,6 +147,7 @@ describe("segredos nas ferramentas", () => {
 
     assert.match(diff, /export const a = 2/);
     assert.ok(!diff.includes("nova-vazada"));
+    assert.match(diff, /omitidos desta saída.*\.env, secrets\.yml/);
   });
 
   it("git log -p, show e ls-files via run_command não mostram arquivos sensíveis commitados", async () => {
@@ -165,10 +177,20 @@ describe("segredos nas ferramentas", () => {
       assert.match(output, /exit code 0/, command);
       assert.match(output, /a\.ts/, command);
       assert.ok(!output.includes("vazada"), command);
-      // A primeira linha é o comando, cujo resumo das exclusões cita ".env".
-      const gitOutput = output.split("\n").slice(1).join("\n");
+      // A primeira linha (o comando) e a nota final citam os nomes; o conteúdo do git, não.
+      const gitOutput = output.split("\n").slice(1).filter(line => !line.startsWith("[Arquivos sensíveis")).join("\n");
       assert.ok(!gitOutput.includes(".env") && !gitOutput.includes("secrets.yml"), command);
     }
+
+    // Sem a nota, o modelo concluía que os arquivos não estavam versionados.
+    const note = await tools.execute("run_command", { command: "git ls-files" }, context);
+    assert.match(note, /Arquivos sensíveis versionados .*: \.env, secrets\.yml\./);
+
+    // Removido do índice, mas ainda no histórico.
+    git("rm", "-q", "--cached", ".env", "secrets.yml");
+    git("commit", "-qm", "remove segredos");
+    const history = await tools.execute("run_command", { command: "git ls-files" }, context);
+    assert.match(history, /Arquivos sensíveis versionados .*: \.env, secrets\.yml\./);
 
     assert.equal(commands[0], `git log -p -- ${SENSITIVE_EXCLUSION_LABEL}`);
     assert.equal(commands[3], `git log --stat -- a.ts ${SENSITIVE_EXCLUSION_LABEL}`);

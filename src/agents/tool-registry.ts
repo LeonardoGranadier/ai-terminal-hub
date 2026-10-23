@@ -3,6 +3,7 @@ import { readProjectFile } from "../tools/read-file.js";
 import { searchProjectCode } from "../tools/search-code.js";
 import {
   commitFiles,
+  describeSensitiveExclusions,
   gitDiff,
   gitLog,
   gitStatus,
@@ -25,6 +26,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { loadSettings } from "../config/settings.js";
 import { redactSecrets } from "../core/secret-scan.js";
+import { SENSITIVE_PATHSPECS } from "../workspace/file-permissions.js";
 import {
   captureContents,
   CHANGE_LABELS,
@@ -476,7 +478,11 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
         throw new AgentCancelledError();
       }
 
-      return formatCommandResult(result) + describeCommandChanges(changes, before, after);
+      const excluded = verdict.argv.at(-1) === SENSITIVE_PATHSPECS.at(-1)
+        ? await describeSensitiveExclusions(workspace, context.signal)
+        : "";
+
+      return formatCommandResult(result) + excluded + describeCommandChanges(changes, before, after);
     }
   });
 
