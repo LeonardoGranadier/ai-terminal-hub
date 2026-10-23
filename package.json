@@ -12,6 +12,7 @@
     "dist",
     "README.md",
     "SECURITY.md",
+    "CHANGELOG.md",
     "LICENSE",
     ".env.example"
   ],

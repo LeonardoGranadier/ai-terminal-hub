@@ -1,0 +1,72 @@
+# Changelog
+
+As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e as versões seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/). Mudanças na política da empresa, no registro de auditoria ou no banco local que exijam ação de quem administra a ferramenta aparecem destacadas em **Atenção**.
+
+## [Não lançado]
+
+## [1.0.0] - 2026-10-23
+
+Primeira versão para uso em empresas.
+
+### Agente
+
+- Agente de programação no terminal, com tool calling nativo em OpenAI, Anthropic (Claude), Google Gemini, xAI Grok e DeepSeek.
+- **Leitura e busca:** `list_files`, `search_code`, `read_file`, `git_status`, `git_diff` e `git_log`.
+- **Ações com aprovação a cada uso:**
+  - `edit_file` e `create_file`, com diff;
+  - `run_command`, restrito a `npm test`/`npm run`, `npx` sem download, `tsc`, `node <arquivo>` e git de leitura;
+  - `git_commit`, só com os arquivos indicados.
+- **`/undo`:** reverte a última tarefa, inclusive arquivos alterados por comandos aprovados, sem sobrescrever edições posteriores do usuário. O registro fica salvo no SQLite.
+- **Tarefas longas:** continuação depois do limite de etapas e compactação do contexto, só quando economiza ao menos 25%.
+- **Interrupção:** Ctrl+C interrompe o agente, comandos e respostas.
+- **Conversa:** continuidade entre pedidos, `/log` das chamadas de ferramentas e respostas sempre em português do Brasil.
+
+### Segurança
+
+- **Aprovação à prova de falsificação:**
+  - o comando aprovado é exatamente o executado, sem shell;
+  - caracteres invisíveis, de controle e bidi são recusados ou exibidos escapados;
+  - a aprovação mostra o script real do `package.json` (com `pre` e `post`), a origem do `npx` e do `tsc`, um aviso de `.npmrc` e os hooks que rodam no commit.
+- **Política de comandos:** recusa caminhos fora do workspace e opções que gravam arquivos, leem fora do projeto ou executam código (`node -e`, `--require`, `--output`, `--ext-diff`, configuração do npm). As chaves de API não são repassadas aos comandos.
+- **Segredos:**
+  - chaves conhecidas, JWTs, chaves privadas, senhas em URL e valores de variáveis sensíveis são omitidos antes de ir ao modelo;
+  - arquivos de credenciais (`.env*`, `.npmrc`, chaves SSH, `secrets.*`, certificados) nunca são lidos;
+  - esses arquivos ficam fora de `git diff`, `git log -p`, `git show` e `git ls-files`, mesmo se versionados, e o modelo é avisado de quais estão versionados (só os nomes).
+- **Repositórios de terceiros:** o git não roda se o `.git/config` define comandos externos (fsmonitor, diff externo, textconv, filtros).
+- **Workspace como limite:** caminhos absolutos, `..` e links simbólicos para fora são recusados, e os comandos git ficam restritos ao workspace mesmo dentro de um repositório maior. Nomes protegidos são reconhecidos sem diferenciar maiúsculas e com pontos ou espaços no fim (macOS e Windows).
+- **Terminal:** sequências de escape vindas de arquivos, comandos ou do modelo são neutralizadas.
+
+### Empresas
+
+- **Política central** em `/etc/ai-hub/policy.json` (ou o equivalente no macOS e no Windows), que o usuário só pode apertar:
+  - provedores e modelos permitidos;
+  - endereço da API ou do gateway da empresa (`baseUrls`);
+  - `runCommand`;
+  - `auditLog`;
+  - `retentionDays`.
+- **Política inválida impede a abertura da CLI.**
+- **Auditoria em JSONL:** quem, onde, provedor, aprovações, comandos, exit codes e SHA-256 dos arquivos alterados, sem conteúdo. Se a gravação falhar, nenhum pedido vai ao provedor.
+- **`SECURITY.md`** para a avaliação pela equipe de segurança: fluxo de dados, modelo de ameaças, controles com os testes correspondentes, limites e recomendações de implantação.
+
+### Privacidade
+
+- O modelo recebe só o nome da pasta do projeto. Caminhos locais nas saídas viram `<workspace>` e `~`.
+- **Configuração e banco** ficam na pasta do usuário, com migração automática das versões de desenvolvimento.
+- **Permissões restritas:** a pasta fica com `700`, e o `.env` e o banco com `600`.
+- **Prazo de retenção do histórico local** (`HISTORY_RETENTION_DAYS` ou `retentionDays`), com o conteúdo apagado sobrescrito no arquivo do banco.
+
+### Custos
+
+- Tokens e custo estimado por tarefa, com cache de prompt em todos os provedores.
+- `/usage`, `/costs` (por modelo, com a parte vinda do cache) e `/stats`.
+- Novas tentativas em falhas temporárias, respeitando a espera pedida pela API. Cota esgotada não é repetida.
+
+### Plataformas
+
+- Linux, macOS e Windows; Node.js 22.5 ou superior.
+- No Windows, `npm`, `npx` e `tsc` rodam sem shell, e o comando é encerrado junto com os subprocessos.
+- **Container** (`Dockerfile`) com usuário sem privilégios, aceitando qualquer uid (`--user`) e a política montada como somente leitura.
+- **CI no GitHub Actions:** Linux a cada push; macOS e Windows em pull requests e sob demanda.
+
+[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/releases/tag/v1.0.0

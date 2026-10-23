@@ -287,7 +287,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 
 ## Planos
 
-O objetivo é o uso em produção por times de empresas. As mudanças seguem a orientação da skill de engenharia (`.claude/skills/ai-hub-engineering/SKILL.md`, seção "Lançamento público"): segurança em primeiro lugar, nada pessoal no código, instalação clara para quem nunca viu o projeto, configuração por ambiente e portabilidade. O documento para a avaliação de segurança pelas empresas é o [SECURITY.md](SECURITY.md).
+O objetivo é o uso em produção por times de empresas. As mudanças seguem a orientação da skill de engenharia (`.claude/skills/ai-hub-engineering/SKILL.md`, seção "Lançamento público"): segurança em primeiro lugar, nada pessoal no código, instalação clara para quem nunca viu o projeto, configuração por ambiente e portabilidade. O documento para a avaliação de segurança pelas empresas é o [SECURITY.md](SECURITY.md). As mudanças de cada versão ficam no [CHANGELOG.md](CHANGELOG.md).
 
 ## Licença
 
