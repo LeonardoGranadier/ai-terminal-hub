@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { ProjectContext } from "../workspace/project-context.js";
 import { SENSITIVE_PATHSPECS } from "../workspace/file-permissions.js";
 import { formatCommand } from "./command-policy.js";
+import { assertSafeGitConfig } from "./git-safety.js";
 
 const allowedBinaries = new Set(["git", "npm", "npx", "node", "tsc"]);
 
@@ -124,6 +125,11 @@ export function spawnWorkspaceCommand(
 
   if (signal?.aborted) {
     throw new Error("Comando cancelado antes de iniciar.");
+  }
+
+  // Toda execução do git passa por aqui, inclusive git_status e git_diff, que rodam sem aprovação.
+  if (binary === "git") {
+    assertSafeGitConfig(workspace.root, buildCommandEnv());
   }
 
   return new Promise((resolvePromise, reject) => {
