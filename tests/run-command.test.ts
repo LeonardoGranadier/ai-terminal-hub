@@ -190,9 +190,20 @@ describe("evaluateCommand", () => {
 
     assert.equal(evaluateCommand("git log --follow src/a.ts").allowed, false);
 
+    // Sem caminho, "." restringe ao workspace (o repositório pode ser maior que ele).
+    assert.deepEqual(tail("git status --short").paths, ["."]);
+    assert.deepEqual(tail("git log -p --").paths, ["."]);
+    assert.deepEqual(tail("git log -p -- src").paths, ["src"]);
+
+    for (const command of ["git log -- :/", "git diff :/src", "git show HEAD -- ':!a.ts'", "git log -- :^x"]) {
+      assert.equal(evaluateCommand(command).allowed, false, command);
+    }
+
+    assert.equal(evaluateCommand("git show :a.ts").allowed, true);
+
     // Sem conteúdo de arquivos: segue sem alteração.
-    const status = evaluateCommand("git status --short");
-    assert.ok(status.allowed && status.argv.join(" ") === "git status --short");
+    const blame = evaluateCommand("git blame a.ts");
+    assert.ok(blame.allowed && blame.argv.join(" ") === "git blame a.ts");
   });
 
   it("impede o npx de baixar pacotes", () => {

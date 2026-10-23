@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -76,5 +76,46 @@ describe("git em repositório com .git/config malicioso", () => {
 
     const status = await createDefaultTools(new ProjectContext(root)).execute("git_status", {});
     assert.match(status, /a\.ts/);
+  });
+});
+
+describe("workspace numa subpasta do repositório", () => {
+  let root: string;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "ai-hub-parent-"));
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+    git("init", "-q");
+    git("config", "user.email", "teste@exemplo.com");
+    git("config", "user.name", "Teste");
+    git("config", "commit.gpgsign", "false");
+    mkdirSync(join(root, "projeto"));
+    writeFileSync(join(root, "fora.ts"), "export const fora = 1;\n");
+    writeFileSync(join(root, "projeto", "dentro.ts"), "export const dentro = 1;\n");
+    git("add", "-A");
+    git("commit", "-qm", "inicial");
+    writeFileSync(join(root, "fora.ts"), "export const fora = 2;\n");
+    writeFileSync(join(root, "projeto", "dentro.ts"), "export const dentro = 2;\n");
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("git_status, git_diff e os comandos git aprovados não mostram arquivos de fora", async () => {
+    const tools = createDefaultTools(new ProjectContext(join(root, "projeto")));
+    const context = { approve: async () => "approve" as const };
+    const outputs = [
+      await tools.execute("git_status", {}),
+      await tools.execute("git_diff", {}),
+      ...await Promise.all(["git status", "git diff", "git log -p", "git show HEAD", "git ls-files"].map(command =>
+        tools.execute("run_command", { command }, context)
+      ))
+    ];
+
+    for (const output of outputs) {
+      assert.match(output, /dentro/);
+      assert.ok(!output.includes("fora"), output);
+    }
   });
 });

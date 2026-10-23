@@ -31,7 +31,8 @@ const blockedNpmCommands = new Set([
 
 // Subcomandos que mostram conteúdo, nomes ou hashes de arquivos versionados: recebem as
 // exclusões de arquivos sensíveis, como o git_diff (um .env commitado não aparece em git log -p).
-const pathspecGitCommands = new Set(["diff", "log", "show", "ls-files"]);
+// O status entra para ficar restrito ao workspace, como os demais.
+const pathspecGitCommands = new Set(["status", "diff", "log", "show", "ls-files"]);
 
 // Exibido no lugar das exclusões. Não pode vir do modelo: o tokenizador recusa "<" e ">".
 export const SENSITIVE_EXCLUSION_LABEL = "<exceto .env, chaves e credenciais>";
@@ -155,20 +156,26 @@ export function formatCommand(argv: string[]): string {
 
 // Acrescenta as exclusões depois de "--". Sem "--", os argumentos que são caminhos (existem
 // no workspace ou têm curinga) vão para depois dele, como o git faria; os demais seguem
-// como revisões.
+// como revisões. Sem caminho nenhum, entra ".": só com exclusões o git consideraria o
+// repositório inteiro, e o workspace pode ser uma subpasta dele (até um repositório na
+// pasta pessoal).
 function withSensitiveExclusions(argv: string[], subIndex: number, isPath: (arg: string) => boolean): string[] {
-  if (argv.includes("--", subIndex + 1)) {
-    return [...argv, ...SENSITIVE_PATHSPECS];
+  const separator = argv.indexOf("--", subIndex + 1);
+
+  if (separator !== -1) {
+    const paths = argv.slice(separator + 1);
+    return [...argv, ...(paths.length > 0 ? [] : ["."]), ...SENSITIVE_PATHSPECS];
   }
 
   const rest = argv.slice(subIndex + 1);
   const isPathArg = (arg: string) => !arg.startsWith("-") && (/[*?[]/.test(arg) || isPath(arg));
+  const paths = rest.filter(isPathArg);
 
   return [
     ...argv.slice(0, subIndex + 1),
     ...rest.filter(arg => !isPathArg(arg)),
     "--",
-    ...rest.filter(isPathArg),
+    ...(paths.length > 0 ? paths : ["."]),
     ...SENSITIVE_PATHSPECS
   ];
 }
@@ -239,6 +246,13 @@ export function evaluateCommand(command: string, isPath: (arg: string) => boolea
 
       if (blocked) {
         return { allowed: false, reason: `Opção do git bloqueada: ${blocked} (grava arquivos, lê fora do repositório ou roda programas externos).` };
+      }
+
+      // Pathspec mágico: ":/" aponta para a raiz do repositório, fora do workspace.
+      const magic = args.find(arg => /^:[/!^]/.test(arg));
+
+      if (magic) {
+        return { allowed: false, reason: `Pathspec mágico não permitido: ${magic}. Use caminhos relativos ao workspace.` };
       }
 
       if (pathspecGitCommands.has(sub)) {

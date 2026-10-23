@@ -6,14 +6,17 @@ import {
   type CommandResult
 } from "./run-command.js";
 import { isSensitiveFile, SENSITIVE_MATCH_PATHSPECS, SENSITIVE_PATHSPECS } from "../workspace/file-permissions.js";
-import { isIgnoredName } from "../workspace/ignore-rules.js";
+import { isProtectedSegment } from "../workspace/ignore-rules.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 
 export async function gitStatus(workspace: ProjectContext): Promise<string> {
+  // "." restringe ao workspace quando ele é uma subpasta do repositório.
   const result = await runWorkspaceCommand(workspace, "git", [
     "status",
     "--short",
-    "--branch"
+    "--branch",
+    "--",
+    "."
   ]);
 
   return formatGitResult(result);
@@ -221,7 +224,7 @@ function committablePath(workspace: ProjectContext, path: string): string {
     throw new Error(`Commit bloqueado para arquivo sensível: ${relativePath}`);
   }
 
-  if (relativePath.split(/[\\/]/).some(segment => isIgnoredName(segment))) {
+  if (relativePath.split(/[\\/]/).some(segment => isProtectedSegment(segment))) {
     throw new Error(`Commit bloqueado para diretório protegido: ${relativePath}`);
   }
 

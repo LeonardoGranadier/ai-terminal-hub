@@ -8,6 +8,7 @@ import { redactSecrets, SECRET_MARKER } from "../src/core/secret-scan.js";
 import { createDefaultTools } from "../src/agents/tool-registry.js";
 import { evaluateCommand, SENSITIVE_EXCLUSION_LABEL } from "../src/tools/command-policy.js";
 import { isSensitiveFile } from "../src/workspace/file-permissions.js";
+import { isProtectedSegment } from "../src/workspace/ignore-rules.js";
 import { ProjectContext } from "../src/workspace/project-context.js";
 
 // Montados em tempo de execução para que scanners de segredo não acusem o próprio teste.
@@ -192,7 +193,7 @@ describe("segredos nas ferramentas", () => {
     const history = await tools.execute("run_command", { command: "git ls-files" }, context);
     assert.match(history, /Arquivos sensíveis versionados .*: \.env, secrets\.yml\./);
 
-    assert.equal(commands[0], `git log -p -- ${SENSITIVE_EXCLUSION_LABEL}`);
+    assert.equal(commands[0], `git log -p -- . ${SENSITIVE_EXCLUSION_LABEL}`);
     assert.equal(commands[3], `git log --stat -- a.ts ${SENSITIVE_EXCLUSION_LABEL}`);
   });
 });
@@ -209,6 +210,18 @@ describe("arquivos sensíveis", () => {
     for (const name of ["secrets.ts", "keys.ts", "credentials.ts", "package.json"]) {
       assert.equal(isSensitiveFile(name), false, name);
     }
+  });
+
+  it("reconhece nomes que o Windows e o macOS tratam como iguais", () => {
+    for (const name of ["id_rsa.", "secrets.yml ", ".ENV", "Credentials.JSON"]) {
+      assert.equal(isSensitiveFile(name), true, name);
+    }
+
+    for (const segment of [".git", ".GIT", ".git.", "Node_Modules", "DIST "]) {
+      assert.equal(isProtectedSegment(segment), true, segment);
+    }
+
+    assert.equal(isProtectedSegment("src"), false);
   });
 
   it("run_command recusa argumentos que apontam para credenciais", () => {

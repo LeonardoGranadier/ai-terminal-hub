@@ -15,7 +15,7 @@ import {
   assertWritableFile,
   maxFileBytes
 } from "../workspace/file-permissions.js";
-import { isIgnoredName } from "../workspace/ignore-rules.js";
+import { isProtectedSegment } from "../workspace/ignore-rules.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 import { SECRET_MARKER } from "../core/secret-scan.js";
 
@@ -271,7 +271,7 @@ function resolveNewFile(workspace: ProjectContext, filePath: string): string {
 }
 
 function assertEditablePath(path: string): void {
-  if (path.split(/[\\/]/).some(segment => isIgnoredName(segment))) {
+  if (path.split(/[\\/]/).some(segment => isProtectedSegment(segment))) {
     throw new Error("Edição bloqueada em diretórios protegidos (.git, node_modules, dist...).");
   }
 

@@ -66,7 +66,8 @@ export function maxFileBytes(): number {
 }
 
 export function isSensitiveFile(filePath: string): boolean {
-  const name = basename(filePath).toLowerCase();
+  // Pontos e espaços no fim são ignorados pelo Windows: "id_rsa." abre "id_rsa".
+  const name = basename(filePath).toLowerCase().replace(/[. ]+$/, "");
   return blockedNames.has(name) || name.startsWith(".env.") || blockedPatterns.some(pattern => pattern.test(name));
 }
 
