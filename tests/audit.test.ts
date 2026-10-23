@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { AuditLog, auditText, auditToolArgs, expandAuditPath } from "../src/core/audit.js";
 import { parsePolicy, mergePolicies } from "../src/config/policy.js";
@@ -18,8 +18,10 @@ describe("auditoria", () => {
   });
 
   it("expande ~ e {user} no caminho", () => {
-    assert.equal(expandAuditPath("~/logs/{user}.jsonl", "ana", "/home/ana"), "/home/ana/logs/ana.jsonl");
-    assert.equal(expandAuditPath("/var/log/ai-hub/{user}.jsonl", "ana", "/home/ana"), "/var/log/ai-hub/ana.jsonl");
+    // resolve(): no Windows o caminho absoluto ganha a letra do disco.
+    assert.equal(expandAuditPath("~/logs/{user}.jsonl", "ana", "/home/ana"), resolve("/home/ana/logs/ana.jsonl"));
+    assert.equal(expandAuditPath("~\\logs\\{user}.jsonl", "ana", "/home/ana"), resolve("/home/ana\\logs\\ana.jsonl"));
+    assert.equal(expandAuditPath("/var/log/ai-hub/{user}.jsonl", "ana", "/home/ana"), resolve("/var/log/ai-hub/ana.jsonl"));
   });
 
   it("textos sem segredos, numa linha e com tamanho limitado", () => {

@@ -15,7 +15,8 @@ const MAX_FIELD_CHARS = 500;
 // "~" e "{user}" no caminho: um arquivo por usuário evita permissões compartilhadas.
 export function expandAuditPath(path: string, user = safeUser(), home = homedir()): string {
   const expanded = path.replaceAll("{user}", user);
-  return resolve(expanded === "~" || expanded.startsWith("~/") ? home + expanded.slice(1) : expanded);
+  // "~\" também, para quem escreve o caminho no estilo do Windows.
+  return resolve(expanded === "~" || /^~[\\/]/.test(expanded) ? home + expanded.slice(1) : expanded);
 }
 
 function safeUser(): string {
