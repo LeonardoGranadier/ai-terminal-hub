@@ -130,7 +130,8 @@ Os preços usados no custo estimado ficam em `src/config/pricing.ts`. São os pr
 O agente foi feito para **não agir sem você**, mas **não é um sandbox**:
 
 - **Workspace:** leitura e escrita só dentro da pasta atual. Caminhos com `..`, absolutos e symlinks que apontam para fora são bloqueados.
-- **Arquivos sensíveis:** `.env*`, `.npmrc` e chaves SSH nunca são lidos nem editados. Edições em `.git`, `node_modules`, `dist` e `build` são bloqueadas. Só extensões de texto conhecidas são aceitas, com limite de tamanho por arquivo (`MAX_FILE_BYTES`, padrão 100 KB).
+- **Arquivos sensíveis:** `.env*`, `.npmrc`, `.git-credentials`, `.netrc`, chaves SSH, `credentials.json`, `secrets.*`, contas de serviço (`service-account*.json`) e certificados (`*.pem`, `*.key`) nunca são lidos nem editados, e ficam fora do `git_diff` mesmo se estiverem versionados. Edições em `.git`, `node_modules`, `dist` e `build` são bloqueadas. Só extensões de texto conhecidas são aceitas, com limite de tamanho por arquivo (`MAX_FILE_BYTES`, padrão 100 KB).
+- **Segredos dentro de arquivos:** antes de qualquer saída de ferramenta chegar ao modelo (arquivo lido, busca, diff, saída de comando), chaves conhecidas (OpenAI, Anthropic, Google, AWS, GitHub, npm, Slack, Stripe), JWTs, chaves privadas, senhas em URLs e valores de variáveis como `DB_PASSWORD=` são trocados por `[segredo omitido: tipo]`. A CLI avisa quando isso acontece. A detecção é por padrões: um segredo em formato desconhecido pode passar, então não guarde credenciais no código.
 - **Edições:** o diff aparece antes. O arquivo é conferido de novo na hora de gravar e, se mudou durante a aprovação, a alteração é recusada. A gravação é atômica.
 - **Comandos:** não há shell, então pipes, `&&` e redirecionamentos são recusados. Só são permitidos:
   - `npm test` e `npm run <script>`;

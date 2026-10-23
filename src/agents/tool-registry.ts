@@ -21,6 +21,7 @@ import {
   type CommandResult
 } from "../tools/run-command.js";
 import { loadSettings } from "../config/settings.js";
+import { redactSecrets } from "../core/secret-scan.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 import type {
   ToolDefinition,
@@ -46,6 +47,8 @@ export interface ToolExecutionContext {
   signal?: AbortSignal;
   // Arquivos alterados pelo agente na tarefa atual (padrão do git_commit).
   changedFiles?: () => string[];
+  // Segredos trocados por marcador antes de a saída ir para o modelo.
+  onSecretsRedacted?: (tool: string, count: number, kinds: string[]) => void;
 }
 
 // Lançado quando o usuário cancela a tarefa inteira em uma aprovação.
@@ -111,7 +114,37 @@ export class ToolRegistry {
 
     validateArgs(tool.inputSchema, args);
 
-    return truncate(String(await tool.execute(args, context)));
+    let output: string;
+
+    try {
+      output = String(await tool.execute(args, context));
+    } catch (error) {
+      // Mensagens de erro também vão ao modelo (ex.: stderr do git commit).
+      if (error instanceof Error && !(error instanceof AgentCancelledError) && !(error instanceof ToolDeniedError)) {
+        const redacted = redactSecrets(error.message);
+
+        if (redacted.count > 0) {
+          context.onSecretsRedacted?.(name, redacted.count, redacted.kinds);
+          throw new Error(redacted.text);
+        }
+      }
+
+      throw error;
+    }
+
+    // Antes de truncar: um bloco de chave cortado ao meio ainda seria detectado,
+    // mas assim a contagem informada ao usuário é a do conteúdo inteiro.
+    const redacted = redactSecrets(output);
+
+    if (redacted.count === 0) {
+      return truncate(output);
+    }
+
+    context.onSecretsRedacted?.(name, redacted.count, redacted.kinds);
+
+    return truncate(redacted.text) +
+      `\n[${redacted.count} segredo(s) (${redacted.kinds.join(", ")}) substituído(s) por marcador antes de chegar a você. ` +
+      "Não tente recuperá-los. Em edit_file, não inclua linhas com o marcador em old_text nem em new_text.]";
   }
 }
 

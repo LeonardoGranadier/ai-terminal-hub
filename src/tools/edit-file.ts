@@ -17,6 +17,7 @@ import {
 } from "../workspace/file-permissions.js";
 import { isIgnoredName } from "../workspace/ignore-rules.js";
 import type { ProjectContext } from "../workspace/project-context.js";
+import { SECRET_MARKER } from "../core/secret-scan.js";
 
 // Alteração calculada, ainda não gravada. Só é aplicada após aprovação do usuário.
 export interface PendingChange {
@@ -110,6 +111,14 @@ export function prepareEdit(
 
   const before = readFileSync(fullPath, "utf8");
 
+  // O modelo só vê o marcador no lugar de segredos; gravá-lo apagaria o valor real.
+  if (!before.includes(SECRET_MARKER) && (oldText.includes(SECRET_MARKER) || newText.includes(SECRET_MARKER))) {
+    throw new Error(
+      "O trecho contém um segredo omitido, que você não vê. Escolha um old_text e um new_text " +
+      "que não incluam essas linhas, ou peça ao usuário para editá-las."
+    );
+  }
+
   if (!before.includes(oldText)) {
     const strippedOld = stripLineNumbers(oldText);
 
@@ -164,6 +173,10 @@ export function prepareCreate(
 
   assertEditablePath(path);
   assertContentSize(content);
+
+  if (content.includes(SECRET_MARKER)) {
+    throw new Error("O conteúdo contém o marcador de segredo omitido; escreva o arquivo sem ele.");
+  }
 
   return {
     kind: "create",

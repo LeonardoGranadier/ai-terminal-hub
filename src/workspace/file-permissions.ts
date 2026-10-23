@@ -6,10 +6,35 @@ const blockedNames = new Set([
   ".env.local",
   ".env.production",
   ".env.development",
+  ".envrc",
   ".npmrc",
+  ".git-credentials",
+  ".netrc",
+  ".pgpass",
+  ".htpasswd",
   "id_rsa",
-  "id_ed25519"
+  "id_ed25519",
+  "id_ecdsa",
+  "id_dsa",
+  "credentials",
+  "credentials.json"
 ]);
+
+// Arquivos de credenciais pelo formato do nome (secrets.yml, service-account-x.json, chave.pem).
+const blockedPatterns = [
+  /^secrets?\.(json|ya?ml|toml|ini|env|txt)$/,
+  /^(service[-_]?account|client[-_]?secret).*\.json$/,
+  /\.(pem|key|p12|pfx|jks|keystore)$/
+];
+
+// Mesmos arquivos como pathspecs de exclusão do git, para que diffs e logs não mostrem
+// o conteúdo de um segredo que já foi commitado.
+export const SENSITIVE_PATHSPECS = [
+  ".env", ".env.*", ".envrc", ".npmrc", ".git-credentials", ".netrc", ".pgpass", ".htpasswd",
+  "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "credentials", "credentials.json",
+  "secret.*", "secrets.*", "service*account*.json", "client*secret*.json",
+  "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore"
+].map(glob => `:(exclude,glob,icase)**/${glob}`);
 
 const allowedExtensions = new Set([
   ".ts",
@@ -37,7 +62,7 @@ export function maxFileBytes(): number {
 
 export function isSensitiveFile(filePath: string): boolean {
   const name = basename(filePath).toLowerCase();
-  return blockedNames.has(name) || name.startsWith(".env.");
+  return blockedNames.has(name) || name.startsWith(".env.") || blockedPatterns.some(pattern => pattern.test(name));
 }
 
 export function isAllowedExtension(filePath: string): boolean {

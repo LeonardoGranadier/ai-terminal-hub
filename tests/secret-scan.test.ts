@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { redactSecrets, SECRET_MARKER } from "../src/core/secret-scan.js";
+import { createDefaultTools } from "../src/agents/tool-registry.js";
+import { evaluateCommand } from "../src/tools/command-policy.js";
+import { isSensitiveFile } from "../src/workspace/file-permissions.js";
+import { ProjectContext } from "../src/workspace/project-context.js";
+
+// Montados em tempo de execução para que scanners de segredo não acusem o próprio teste.
+const fake = {
+  openai: "sk-" + "proj-" + "a1B2c3D4e5F6g7H8i9J0k1L2",
+  anthropic: "sk-" + "ant-" + "api03-" + "x".repeat(30),
+  github: "gh" + "p_" + "A1b2C3d4".repeat(5),
+  aws: "AK" + "IA" + "ABCDEFGHIJ123456",
+  google: "AI" + "za" + "Sy" + "B".repeat(33),
+  jwt: "ey" + "J" + "hbGciOiJIUzI1NiJ9.ey" + "J" + "zdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlLXZhbHVl",
+  pem: "-----BEGIN " + "RSA PRIVATE KEY-----\nMIIEow\nabc\n-----END " + "RSA PRIVATE KEY-----"
+};
+
+describe("redactSecrets", () => {
+  it("omite chaves conhecidas", () => {
+    for (const [name, secret] of Object.entries(fake)) {
+      const result = redactSecrets(`antes ${secret} depois`);
+      assert.equal(result.count, 1, name);
+      assert.ok(!result.text.includes(secret), name);
+      assert.ok(result.text.includes(SECRET_MARKER), name);
+      assert.match(result.text, /^antes .* depois$/s, name);
+    }
+  });
+
+  it("omite chave privada sem o fim (leitura parcial)", () => {
+    const result = redactSecrets("x\n-----BEGIN " + "PRIVATE KEY-----\nMIIE\nabc");
+    assert.equal(result.text, "x\n[segredo omitido: chave privada]");
+  });
+
+  it("mantém o nome da variável e omite só o valor", () => {
+    const env = redactSecrets("DB_PASSWORD=hunter2!\nexport GITHUB_TOKEN=\"abc123xyz\"\nPORT=3000");
+    assert.equal(env.text, "DB_PASSWORD=[segredo omitido: variável sensível]\nexport GITHUB_TOKEN=\"[segredo omitido: variável sensível]\"\nPORT=3000");
+
+    const json = redactSecrets(`{ "password": "s3nh4-forte", "user": "ana" }`);
+    assert.equal(json.text, `{ "password": "[segredo omitido: valor sensível]", "user": "ana" }`);
+
+    const url = redactSecrets("DATABASE=postgres://app:minhasenha@db:5432/app");
+    assert.equal(url.text, "DATABASE=postgres://app:[segredo omitido: senha em URL]@db:5432/app");
+  });
+
+  it("detecta nos formatos do read_file, do search_code e de diffs", () => {
+    for (const line of ["   12  API_KEY=valorreal", "config.yml:3: API_KEY=valorreal", "+API_KEY=valorreal"]) {
+      const result = redactSecrets(line);
+      assert.equal(result.count, 1, line);
+      assert.ok(!result.text.includes("valorreal"), line);
+    }
+  });
+
+  it("não acusa código comum, números e booleanos", () => {
+    const code = [
+      "const apiKey = process.env.OPENAI_API_KEY;",
+      "MAX_TOKENS=4000",
+      "COMMAND_TIMEOUT=1.5",
+      "REQUIRE_TOKEN=true",
+      "API_KEY=${API_KEY}",
+      "if (!password) throw new Error(\"Informe a senha\");",
+      "type: \"password\"",
+      "const task-manager = 1;"
+    ].join("\n");
+
+    assert.deepEqual(redactSecrets(code), { text: code, count: 0, kinds: [] });
+  });
+});
+
+describe("segredos nas ferramentas", () => {
+  let root: string;
+  let workspace: ProjectContext;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "ai-hub-secret-"));
+    workspace = new ProjectContext(root);
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("read_file e search_code não entregam o segredo ao modelo e avisam a interface", async () => {
+    writeFileSync(join(root, "config.ts"), `export const client = new OpenAI({ apiKey: "${fake.openai}" });\n`);
+    const events: [string, number][] = [];
+    const context = { onSecretsRedacted: (tool: string, count: number) => { events.push([tool, count]); } };
+    const tools = createDefaultTools(workspace);
+
+    const read = await tools.execute("read_file", { path: "config.ts" }, context);
+    const search = await tools.execute("search_code", { query: "OpenAI" }, context);
+
+    for (const output of [read, search]) {
+      assert.ok(!output.includes(fake.openai));
+      assert.match(output, /segredo\(s\).*substituído/);
+    }
+
+    assert.deepEqual(events, [["read_file", 1], ["search_code", 1]]);
+  });
+
+  it("edit_file recusa gravar o marcador no lugar do segredo", async () => {
+    const original = `const token = "${fake.github}";\nconst x = 1;\n`;
+    writeFileSync(join(root, "a.ts"), original);
+
+    await assert.rejects(
+      createDefaultTools(workspace).execute(
+        "edit_file",
+        { path: "a.ts", old_text: "const x = 1;", new_text: "const token = \"[segredo omitido: token GitHub]\";\nconst x = 2;" },
+        { approve: async () => "approve" }
+      ),
+      /segredo omitido/
+    );
+    assert.equal(readFileSync(join(root, "a.ts"), "utf8"), original);
+  });
+
+  it("git_diff não mostra arquivos sensíveis versionados", async () => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+    git("init", "-q");
+    git("config", "user.email", "teste@exemplo.com");
+    git("config", "user.name", "Teste");
+    git("config", "commit.gpgsign", "false");
+    writeFileSync(join(root, ".env"), "SENHA=antiga\n");
+    writeFileSync(join(root, "secrets.yml"), "senha: antiga\n");
+    writeFileSync(join(root, "a.ts"), "export const a = 1;\n");
+    git("add", "-A", "-f");
+    git("commit", "-qm", "inicial");
+    writeFileSync(join(root, ".env"), "SENHA=nova-vazada\n");
+    writeFileSync(join(root, "secrets.yml"), "senha: nova-vazada\n");
+    writeFileSync(join(root, "a.ts"), "export const a = 2;\n");
+
+    const diff = await createDefaultTools(workspace).execute("git_diff", {});
+
+    assert.match(diff, /export const a = 2/);
+    assert.ok(!diff.includes("nova-vazada"));
+  });
+});
+
+describe("arquivos sensíveis", () => {
+  it("reconhece credenciais pelo nome", () => {
+    for (const name of [
+      "credentials.json", ".git-credentials", ".netrc", "id_ecdsa", "secrets.yml", "secret.json",
+      "service-account-prod.json", "client_secret_123.json", "server.pem", "chave.key", "config/.envrc"
+    ]) {
+      assert.equal(isSensitiveFile(name), true, name);
+    }
+
+    for (const name of ["secrets.ts", "keys.ts", "credentials.ts", "package.json"]) {
+      assert.equal(isSensitiveFile(name), false, name);
+    }
+  });
+
+  it("run_command recusa argumentos que apontam para credenciais", () => {
+    for (const command of [
+      "git show HEAD:config/credentials.json", "git blame secrets.yml", "git log -p -- server.pem",
+      "node read.js --file=service-account.json", "git show HEAD:.ENV"
+    ]) {
+      assert.equal(evaluateCommand(command).allowed, false, command);
+    }
+
+    assert.equal(evaluateCommand("git show HEAD:src/a.ts").allowed, true);
+  });
+});

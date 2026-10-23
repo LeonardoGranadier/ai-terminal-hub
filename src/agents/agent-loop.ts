@@ -33,6 +33,7 @@ export type AgentEvent =
       denied?: "file" | "command" | "commit";
     }
   | { type: "command_end"; result: CommandResult }
+  | { type: "secrets_redacted"; tool: string; count: number; kinds: string[] }
   | { type: "compacted"; results: number; args: number; savedChars: number }
   | { type: "retry"; attempt: number; maxAttempts: number; delayMs: number; error: unknown };
 
@@ -89,6 +90,9 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     },
     onCommandResult: (result: CommandResult) => {
       onEvent?.({ type: "command_end", result });
+    },
+    onSecretsRedacted: (tool: string, count: number, kinds: string[]) => {
+      onEvent?.({ type: "secrets_redacted", tool, count, kinds });
     },
     signal,
     changedFiles: () => [...changedFiles]

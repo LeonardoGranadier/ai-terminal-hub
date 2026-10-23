@@ -532,6 +532,12 @@ export async function startTerminal(): Promise<void> {
             printCommandResult(event.result);
           }
 
+          if (event.type === "secrets_redacted") {
+            stdout.write(chalk.yellow(
+              `    🔒 ${event.count} segredo(s) omitido(s) da saída de ${event.tool} antes de enviar ao modelo (${event.kinds.join(", ")})\n`
+            ));
+          }
+
           if (event.type === "compacted") {
             stdout.write(chalk.gray(
               `  ⏺ Contexto compactado: ${compactionSummary(event.results, event.args)} ` +

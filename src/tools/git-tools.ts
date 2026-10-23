@@ -3,7 +3,7 @@ import {
   spawnWorkspaceCommand,
   type CommandResult
 } from "./run-command.js";
-import { isSensitiveFile } from "../workspace/file-permissions.js";
+import { isSensitiveFile, SENSITIVE_PATHSPECS } from "../workspace/file-permissions.js";
 import { isIgnoredName } from "../workspace/ignore-rules.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 
@@ -17,8 +17,10 @@ export async function gitStatus(workspace: ProjectContext): Promise<string> {
   return formatGitResult(result);
 }
 
+// Arquivos sensíveis ficam fora do diff, mesmo que estejam versionados. Os pathspecs
+// contêm ".env", então a chamada não passa pelo filtro genérico de argumentos.
 export async function gitDiff(workspace: ProjectContext): Promise<string> {
-  const result = await runWorkspaceCommand(workspace, "git", ["diff"]);
+  const result = await spawnWorkspaceCommand(workspace, "git", ["diff", "--", ".", ...SENSITIVE_PATHSPECS]);
   return formatGitResult(result);
 }
 

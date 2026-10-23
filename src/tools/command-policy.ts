@@ -3,6 +3,7 @@
 
 import { posix, win32 } from "node:path";
 import { hasInvisibleChars } from "../core/safe-text.js";
+import { isSensitiveFile } from "../workspace/file-permissions.js";
 
 export type CommandVerdict =
   | { allowed: true; argv: string[] }
@@ -115,6 +116,17 @@ function isOutsidePath(arg: string): boolean {
   return value.startsWith("~") || posix.isAbsolute(value) || win32.isAbsolute(value);
 }
 
+// .env em qualquer posição, ou um arquivo de credenciais como caminho, valor de opção
+// (--file=secrets.yml) ou objeto do git (HEAD:config/credentials.json).
+function isSensitiveArg(arg: string): boolean {
+  if (arg.toLowerCase().includes(".env")) {
+    return true;
+  }
+
+  const value = arg.startsWith("-") && arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : arg;
+  return isSensitiveFile(value.slice(value.lastIndexOf(":") + 1));
+}
+
 // Forma exibida ao usuário: cada argumento sem ambiguidade, de modo que tokenizeCommand
 // do texto exibido devolva o mesmo argv que será executado.
 export function formatArgv(argv: string[]): string {
@@ -153,8 +165,10 @@ export function evaluateCommand(command: string): CommandVerdict {
     return { allowed: false, reason: "Comando vazio." };
   }
 
-  if (args.some(arg => arg.toLowerCase().includes(".env"))) {
-    return { allowed: false, reason: "Argumentos que referenciam .env são bloqueados." };
+  const sensitive = args.find(isSensitiveArg);
+
+  if (sensitive !== undefined) {
+    return { allowed: false, reason: `Argumento que referencia arquivo sensível (.env, credenciais, chaves): ${sensitive}` };
   }
 
   const outside = binary === "npx" ? undefined : args.find(isOutsidePath);
