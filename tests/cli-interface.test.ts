@@ -300,4 +300,50 @@ describe("interface da CLI (ponta a ponta)", () => {
     assert.match(cli.output, /chave desconhecida "runComand"/);
     assert.match(cli.output, /não abre com a política da empresa inválida/);
   });
+
+  it("auditoria exigida pela política: registra a tarefa sem conteúdo", async () => {
+    turns = [
+      { tool: { name: "read_file", args: { path: "src/button.css" } } },
+      { tool: { name: "edit_file", args: { path: "src/button.css", old_text: "background: red;", new_text: "background: purple;" } } },
+      { text: "Pronto: o botão agora é roxo." }
+    ];
+    const policy = join(root, "politica-auditoria.json");
+    writeFileSync(policy, JSON.stringify({ auditLog: join(root, "auditoria", "{user}.jsonl") }));
+
+    const cli = startCli({ AI_HUB_POLICY: policy });
+    assert.match(await cli.waitFor(/❯ $/m), /auditoria em .*auditoria/);
+
+    cli.send("pinte o botão de roxo, pedido-confidencial");
+    await cli.waitFor(/Aplicar\? .*❯ $/m);
+    cli.send("s");
+    await cli.waitFor(/agora é roxo[\s\S]*❯ $/m);
+    cli.send("/exit");
+    assert.equal(await cli.exited, 0);
+
+    const { readdirSync } = await import("node:fs");
+    const [file] = readdirSync(join(root, "auditoria"));
+    const raw = readFileSync(join(root, "auditoria", file), "utf8");
+    const events = raw.trim().split("\n").map(line => JSON.parse(line) as Record<string, unknown>);
+
+    assert.deepEqual(events.map(event => event.event), ["session_start", "task_start", "tool", "approval", "tool", "task_end"]);
+    assert.equal(events[1].provider, "deepseek");
+    assert.deepEqual(events[2].args, { path: "src/button.css" });
+    assert.equal(events[3].kind, "edit_file");
+    assert.equal(events[3].decision, "approve");
+    assert.match(String(events[3].afterSha256), /^[0-9a-f]{64}$/);
+    assert.deepEqual(events[5].changedFiles, ["src/button.css"]);
+
+    // Nem o pedido, nem o conteúdo do arquivo.
+    assert.ok(!raw.includes("pedido-confidencial"));
+    assert.ok(!raw.includes("purple") && !raw.includes("background"));
+  });
+
+  it("auditoria exigida e impossível de gravar: a CLI não abre", async () => {
+    const policy = join(root, "politica-auditoria-ruim.json");
+    writeFileSync(policy, JSON.stringify({ auditLog: join(root, "src", "button.css", "audit.jsonl") }));
+
+    const cli = startCli({ AI_HUB_POLICY: policy });
+    assert.equal(await cli.exited, 1);
+    assert.match(cli.output, /exige o registro de auditoria/);
+  });
 });

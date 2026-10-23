@@ -57,10 +57,12 @@ import { CHANGE_LABELS } from "../workspace/workspace-snapshot.js";
 import { reflowSubmittedLine } from "./input-reflow.js";
 import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
+import { hashContent } from "../tools/edit-file.js";
 import { helpText } from "./commands.js";
 import { loadSettings } from "../config/settings.js";
 import { getPolicy, isModelAllowed, isProviderAllowed, loadPolicy, modelsFor, setPolicy } from "../config/policy.js";
-import { userEnvPath } from "../config/paths.js";
+import { appVersion, userEnvPath } from "../config/paths.js";
+import { AuditLog, auditText, auditToolArgs, expandAuditPath } from "../core/audit.js";
 import { dbPath, migratedFrom } from "../database/connection.js";
 import {
   EFFORT_LEVELS,
@@ -161,7 +163,8 @@ function printRetry(provider: string, info: RetryInfo): void {
 async function undoLastTask(
   interrupts: InterruptController,
   workspace: ProjectContext,
-  journal: ChangeJournal
+  journal: ChangeJournal,
+  audit: AuditLog
 ): Promise<void> {
   const plan = journal.planUndo(workspace);
 
@@ -207,6 +210,10 @@ async function undoLastTask(
   }
 
   const report = journal.applyUndo(workspace, plan);
+  audit.record("undo", {
+    reverted: report.reverted,
+    skipped: report.skipped.map(skipped => skipped.path)
+  });
 
   for (const path of report.reverted) {
     console.log(chalk.green(`  ✓ ${path} revertido`));
@@ -245,6 +252,24 @@ function agentSummary(result: AgentRunResult): string {
 // Pede aprovação explícita; qualquer resposta diferente de "s" ou "c" nega.
 // Todo texto vindo do modelo, de arquivos ou do git passa por escapeInvisible:
 // o usuário precisa ver exatamente o que aprova.
+// O que foi aprovado ou negado, para a auditoria: caminhos, comandos e hashes, sem conteúdo.
+function approvalSummary(request: ApprovalRequest): Record<string, unknown> {
+  if (request.kind === "file") {
+    return {
+      kind: request.change.kind === "create" ? "create_file" : "edit_file",
+      path: request.change.path,
+      beforeSha256: request.change.beforeHash,
+      afterSha256: hashContent(request.change.after)
+    };
+  }
+
+  if (request.kind === "commit") {
+    return { kind: "commit", files: request.plan.files, hooks: request.plan.hooks, messageChars: request.plan.message.length };
+  }
+
+  return { kind: "command", command: auditText(request.command) };
+}
+
 async function askApproval(
   interrupts: InterruptController,
   request: ApprovalRequest,
@@ -375,6 +400,25 @@ export async function startTerminal(): Promise<void> {
   }
 
   const workspace = new ProjectContext();
+  const policy = getPolicy();
+  const auditPath = policy.auditLog ? expandAuditPath(policy.auditLog) : null;
+  const audit = new AuditLog(auditPath, { workspace: workspace.root, version: appVersion() }, error => {
+    console.log(chalk.red(
+      `\nAuditoria: não foi possível gravar em ${auditPath} (${error instanceof Error ? error.message : String(error)}). ` +
+      "A política da empresa exige o registro: nenhum pedido vai ao provedor até a CLI ser reaberta.\n"
+    ));
+  });
+
+  // Exigida pela política e indisponível: a CLI não abre.
+  try {
+    audit.start({ policy: policy.sources });
+  } catch (error) {
+    console.error(chalk.red(`Auditoria: não foi possível gravar em ${auditPath} (${error instanceof Error ? error.message : String(error)}).`));
+    console.error(chalk.gray("A política da empresa exige o registro de auditoria. Verifique a pasta ou fale com a equipe de TI."));
+    process.exitCode = 1;
+    return;
+  }
+
   const journal = new ChangeJournal({
     store: sqliteJournalStore,
     workspaceRoot: workspace.root,
@@ -406,7 +450,6 @@ export async function startTerminal(): Promise<void> {
   rl.on("SIGINT", onInterrupt);
   process.on("SIGINT", onInterrupt);
 
-  const policy = getPolicy();
   const available = providerNames.filter(
     name => Boolean(process.env[keys[name]]?.trim()) && isProviderAllowed(name)
   );
@@ -451,7 +494,10 @@ export async function startTerminal(): Promise<void> {
   ]);
 
   if (policy.sources.length > 0) {
-    console.log(chalk.gray(`Política da empresa: ${policy.sources.map(escapeInvisible).join(", ")}\n`));
+    console.log(chalk.gray(
+      `Política da empresa: ${policy.sources.map(escapeInvisible).join(", ")}` +
+      (auditPath ? ` · auditoria em ${escapeInvisible(auditPath)}` : "") + "\n"
+    ));
   }
 
   if (migratedFrom) {
@@ -483,11 +529,24 @@ export async function startTerminal(): Promise<void> {
       return;
     }
 
+    if (!audit.healthy) {
+      console.log(chalk.red("Auditoria indisponível: a política da empresa exige o registro. Reabra a CLI."));
+      return;
+    }
+
     const agent = new CodingAgent(provider, workspace, chat.getHistory());
     const task = journal.begin(goal);
     const signal = interrupts.startTask();
     const runId = randomUUID();
     let atLineStart = true;
+
+    // Só o tamanho do pedido: o texto pode conter código.
+    audit.record("task_start", {
+      task: runId,
+      provider: chat.getProviderName(),
+      model: provider.model,
+      promptChars: goal.length
+    });
 
     // O registro de ferramentas é auxiliar: uma falha nele não interrompe a tarefa.
     const logToolCall = (record: Parameters<typeof saveToolCall>[0]): void => {
@@ -534,6 +593,16 @@ export async function startTerminal(): Promise<void> {
           }
 
           if (event.type === "tool_end") {
+            audit.record("tool", {
+              task: runId,
+              tool: event.name,
+              args: auditToolArgs(event.args),
+              ok: event.ok,
+              ...(event.denied ? { denied: event.denied } : {}),
+              ...(event.error && !event.denied ? { error: auditText(event.error) } : {}),
+              durationMs: event.durationMs
+            });
+
             logToolCall({
               workspaceRoot: workspace.root,
               runId,
@@ -566,9 +635,23 @@ export async function startTerminal(): Promise<void> {
 
           if (event.type === "command_end") {
             printCommandResult(event.result);
+            audit.record("command", {
+              task: runId,
+              command: auditText(event.result.command),
+              exitCode: event.result.exitCode,
+              timedOut: event.result.timedOut,
+              cancelled: event.result.cancelled,
+              durationMs: event.result.durationMs
+            });
           }
 
           if (event.type === "command_changes") {
+            audit.record("command_changes", {
+              task: runId,
+              command: auditText(event.command),
+              files: event.changes.map(change => ({ path: change.path, kind: change.kind, undoable: change.undoable }))
+            });
+
             // Com cópia do conteúdo, entra no registro da tarefa e o /undo reverte.
             for (const change of event.changes) {
               if (change.undoable) {
@@ -586,6 +669,8 @@ export async function startTerminal(): Promise<void> {
           }
 
           if (event.type === "secrets_redacted") {
+            audit.record("secrets_redacted", { task: runId, tool: event.tool, count: event.count, kinds: event.kinds });
+
             stdout.write(chalk.yellow(
               `    🔒 ${event.count} segredo(s) omitido(s) da saída de ${event.tool} antes de enviar ao modelo (${event.kinds.join(", ")})\n`
             ));
@@ -605,6 +690,7 @@ export async function startTerminal(): Promise<void> {
         async request => {
           const decision = await askApproval(interrupts, request, signal);
           atLineStart = true;
+          audit.record("approval", { task: runId, ...approvalSummary(request), decision });
           return decision;
         },
         change => journal.record(task, change),
@@ -684,6 +770,20 @@ export async function startTerminal(): Promise<void> {
         (cost ? ` • custo estimado ${formatUSD(cost.totalCost)}${formatSaving(cost)}` : "")
       ));
 
+      audit.record("task_end", {
+        task: runId,
+        provider: chat.getProviderName(),
+        model: provider.model,
+        stopReason: result.stopReason,
+        steps: result.steps,
+        toolCalls: result.toolCalls,
+        inputTokens,
+        outputTokens,
+        estimatedCostUsd: cost?.totalCost ?? null,
+        changedFiles: result.changedFiles,
+        commandChangedFiles: result.commandChanges.map(change => change.path)
+      });
+
       // Registra pedido, resposta e consumo na conversa (cria a sessão se preciso).
       chat.recordAgentRun(
         goal,
@@ -693,6 +793,7 @@ export async function startTerminal(): Promise<void> {
 
       console.log();
     } catch (error) {
+      audit.record("task_error", { task: runId, error: auditText(describeProviderError(error, provider.name)) });
       console.error(chalk.red(
         `\nErro no agente: ${describeProviderError(error, provider.name)}\n`
       ));
@@ -712,6 +813,13 @@ export async function startTerminal(): Promise<void> {
   // Envia uma mensagem de chat simples, sem ferramentas, com streaming
   const runChat = async (input: string): Promise<void> => {
     const provider = chat.getProvider();
+
+    if (!audit.healthy) {
+      console.log(chalk.red("Auditoria indisponível: a política da empresa exige o registro. Reabra a CLI."));
+      return;
+    }
+
+    audit.record("chat", { provider: chat.getProviderName(), model: provider.model, promptChars: input.length });
 
     stdout.write(chalk.cyan(
       `\n${provider.name} ❯ `
@@ -1546,7 +1654,7 @@ export async function startTerminal(): Promise<void> {
 
       // Desfazer as alterações da última tarefa do agente
       if (command === "/undo") {
-        await undoLastTask(interrupts, workspace, journal);
+        await undoLastTask(interrupts, workspace, journal, audit);
         continue;
       }
 

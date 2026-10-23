@@ -173,6 +173,7 @@ Tudo fica na pasta do usuário (veja [Instalação](#instalação)), criada com 
 | `ai-hub.db` → consumo | Tokens por modelo, para `/usage`, `/costs` e `/stats`. | Até você apagar |
 | `ai-hub.db` → `/undo` | **Conteúdo original completo** dos arquivos que o agente alterou, inclusive pelos comandos que você aprovou, e o caminho do projeto. | Últimas 20 tarefas por projeto |
 | `ai-hub.db` → `/log` | Argumentos de cada chamada de ferramenta (chaves conhecidas mascaradas, cortados em 2.000 caracteres), erros e o tamanho da saída, mas não a saída em si. | Últimas 500 chamadas por projeto |
+| Arquivo de auditoria (só com a política `auditLog`) | Quem fez o quê, onde e com qual provedor: caminhos, comandos, hashes e tokens, sem conteúdo (veja [Uso em empresas](#uso-em-empresas)). | Definido pela empresa |
 
 Para apagar: `/delete N` remove uma conversa e o consumo dela, e `/clear` limpa as mensagens da conversa atual. Para apagar tudo, inclusive o registro do `/undo` e o `/log`, feche a CLI e apague `ai-hub.db`.
 
@@ -253,7 +254,8 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
   "providers": ["openai", "anthropic"],
   "models": { "openai": ["gpt-5.5"], "anthropic": ["claude-opus-5-5"] },
   "baseUrls": { "openai": "https://llm-gateway.empresa.com/v1" },
-  "runCommand": false
+  "runCommand": false,
+  "auditLog": "/var/log/ai-hub/{user}.jsonl"
 }
 ```
 
@@ -261,6 +263,15 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 - **`models`**: lista fechada por provedor. Ela substitui a do `.env`, e um modelo fora dela é recusado no `/use`, no `/resume` e antes de cada chamada à API.
 - **`baseUrls`**: endereço da API por provedor, com HTTPS obrigatório (HTTP só para `localhost`). Vale mais que `OPENAI_BASE_URL`, `DEEPSEEK_BASE_URL` e similares do usuário. Serve para a API oficial, que costuma ter contrato empresarial e retenção zero de dados, ou para um gateway compatível com a API do provedor, como LiteLLM, Portkey ou um proxy interno com auditoria. AWS Bedrock e Google Vertex usam autenticação própria e ainda não são suportados.
 - **`runCommand: false`**: o agente não recebe a ferramenta `run_command`. Ele continua lendo e editando, sempre com aprovação, e informa ao usuário quais comandos rodar.
+- **`auditLog`**: arquivo JSONL de auditoria, um evento por linha, para o coletor da empresa (Splunk, Elastic, Datadog…) ler. `{user}` vira o nome do usuário do sistema e `~` a pasta pessoal. Cada linha traz data, usuário, máquina, workspace, versão e um identificador da sessão. Os eventos são:
+  - `session_start`, com as políticas aplicadas;
+  - `task_start` e `task_end`, com provedor, modelo, etapas, tokens, custo estimado e arquivos alterados;
+  - `tool`, cada ferramenta com os caminhos;
+  - `approval`, o que foi aprovado ou negado: arquivo com SHA-256 de antes e depois, comando, ou arquivos e hooks do commit;
+  - `command`, com o exit code;
+  - `command_changes`, `secrets_redacted`, `undo`, `chat` e `task_error`.
+
+  **Nunca entra conteúdo:** nem o pedido, nem o código, nem a resposta. Textos livres (old_text, buscas) viram só o tamanho, e erros e comandos passam pelo filtro de segredos. Se o arquivo não puder ser gravado, a CLI não abre; se a gravação falhar no meio da sessão, nenhum pedido novo vai ao provedor até a CLI ser reaberta.
 - **Chaves ausentes deixam tudo liberado.** Uma política com erro (JSON inválido, chave desconhecida, provedor inexistente) impede a CLI de abrir, para que um erro de digitação não desligue as regras.
 - **Política adicional:** a variável `AI_HUB_POLICY` aponta para uma política extra, por exemplo de um projeto. Ela é combinada com a do sistema pelo lado mais restrito: só consegue apertar as regras, nunca afrouxar.
 - **Na abertura**, a CLI mostra qual política está valendo.
@@ -269,7 +280,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 
 ## Planos
 
-O objetivo é o uso em produção por times de empresas. As mudanças seguem a orientação da skill de engenharia (`.claude/skills/ai-hub-engineering/SKILL.md`, seção "Lançamento público"): segurança em primeiro lugar, nada pessoal no código, instalação clara para quem nunca viu o projeto, configuração por ambiente e portabilidade. Próximos passos: auditoria exportável, prazo de retenção do histórico local e um documento de segurança para avaliação pelas empresas.
+O objetivo é o uso em produção por times de empresas. As mudanças seguem a orientação da skill de engenharia (`.claude/skills/ai-hub-engineering/SKILL.md`, seção "Lançamento público"): segurança em primeiro lugar, nada pessoal no código, instalação clara para quem nunca viu o projeto, configuração por ambiente e portabilidade. Próximos passos: prazo de retenção do histórico local e um documento de segurança para avaliação pelas empresas.
 
 ## Licença
 

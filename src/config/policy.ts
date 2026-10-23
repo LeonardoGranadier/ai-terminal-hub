@@ -18,9 +18,13 @@ export interface Policy {
   models: Partial<Record<ProviderName, string[]>>;
   baseUrls: Partial<Record<ProviderName, string>>;
   runCommand: boolean;
+  // Arquivo JSONL de auditoria ("~" e "{user}" são expandidos); null: desligada.
+  auditLog: string | null;
 }
 
-export const NO_POLICY: Policy = { sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true };
+export const NO_POLICY: Policy = {
+  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, auditLog: null
+};
 
 export function systemPolicyPath(
   platform: NodeJS.Platform = process.platform,
@@ -37,7 +41,7 @@ export function systemPolicyPath(
   return "/etc/ai-hub/policy.json";
 }
 
-const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand"]);
+const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "auditLog"]);
 
 // Valida com rigor: uma política com erro de digitação não pode virar "sem restrições".
 export function parsePolicy(text: string, source: string): Policy {
@@ -100,6 +104,14 @@ export function parsePolicy(text: string, source: string): Policy {
     }
 
     policy.runCommand = data.runCommand as boolean;
+  }
+
+  if (data.auditLog !== undefined) {
+    if (typeof data.auditLog !== "string" || !data.auditLog.trim()) {
+      fail("\"auditLog\" deve ser o caminho do arquivo de auditoria.");
+    }
+
+    policy.auditLog = (data.auditLog as string).trim();
   }
 
   return policy;
@@ -169,12 +181,17 @@ export function mergePolicies(policies: Policy[]): Policy {
       baseUrls[name] = url;
     }
 
+    if (merged.auditLog && next.auditLog && merged.auditLog !== next.auditLog) {
+      throw new Error(`Políticas em conflito: arquivos de auditoria diferentes (${merged.sources.join(", ")} e ${next.sources.join(", ")}).`);
+    }
+
     return {
       sources: [...merged.sources, ...next.sources],
       providers,
       models,
       baseUrls,
-      runCommand: merged.runCommand && next.runCommand
+      runCommand: merged.runCommand && next.runCommand,
+      auditLog: merged.auditLog ?? next.auditLog
     };
   }, NO_POLICY);
 }

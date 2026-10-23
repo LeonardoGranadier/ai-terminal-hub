@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, posix, resolve, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,15 @@ export const PRIVATE_DIR = 0o700;
 
 // Pasta de instalação (a raiz com dist/ ou src/).
 export const installRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+
+// Versão instalada (do package.json), para o registro de auditoria.
+export function appVersion(): string {
+  try {
+    return String(JSON.parse(readFileSync(join(installRoot, "package.json"), "utf8")).version ?? "desconhecida");
+  } catch {
+    return "desconhecida";
+  }
+}
 
 // Versões antigas guardavam .env e banco aqui; continuam sendo lidos como alternativa.
 export const legacyEnvPath = join(installRoot, ".env");
