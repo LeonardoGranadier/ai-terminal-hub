@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -66,6 +66,12 @@ describe("prazo de retenção do histórico local", () => {
         assert.ok(!bytes.includes("CODIGO-ORIGINAL-ANTIGO"), file);
         assert.ok(!bytes.includes("segredo-comercial-antigo"), file);
       }
+    }
+  });
+
+  it("o banco fica só para o dono (600)", { skip: process.platform === "win32" }, () => {
+    for (const file of [dbFile, `${dbFile}-wal`, `${dbFile}-shm`].filter(existsSync)) {
+      assert.equal(statSync(file).mode & 0o777, 0o600, file);
     }
   });
 

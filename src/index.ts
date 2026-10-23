@@ -6,7 +6,19 @@ import { ensureUserEnv, legacyEnvPath, userEnvPath } from "./config/paths.js";
 
 // Variáveis do ambiente valem mais; depois o .env do usuário; por último o da instalação
 // (versões antigas e `npm run dev` no repositório).
-const createdEnv = ensureUserEnv();
+let createdEnv: string | null = null;
+
+// Sem permissão na pasta (ex.: container com outro uid): mensagem em vez do stack trace.
+try {
+  createdEnv = ensureUserEnv();
+} catch (error) {
+  console.error(
+    `Não foi possível criar a configuração em ${userEnvPath()}: ${error instanceof Error ? error.message : String(error)}\n` +
+    "Verifique as permissões da pasta ou defina AI_HUB_HOME para uma pasta em que o seu usuário possa gravar."
+  );
+  process.exit(1);
+}
+
 config({ path: [userEnvPath(), legacyEnvPath], quiet: true });
 
 // node:sqlite ainda é experimental e avisaria no meio da abertura da CLI.

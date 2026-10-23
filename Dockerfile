@@ -17,10 +17,16 @@ RUN npm run build && npm prune --omit=dev && npm link
 # O projeto montado pertence ao usuário da máquina, não ao do container.
 RUN git config --system --add safe.directory /work
 
-# Usuário sem privilégios (uid 1000); conversas, consumo e /undo ficam no volume de dados.
+# Conversas, consumo e /undo ficam no volume de dados. A pasta aceita qualquer uid
+# (--user "$(id -u):$(id -g)"), com sticky bit como o /tmp: cada um só mexe nos próprios
+# arquivos, e o .env continua com permissão 600.
+RUN mkdir -p /home/node/.ai-hub \
+  && chown node:node /home/node/.ai-hub \
+  && chmod 1777 /home/node/.ai-hub
+
+# Usuário sem privilégios (uid 1000), a menos que --user indique outro.
 USER node
 ENV AI_HUB_HOME=/home/node/.ai-hub
-RUN mkdir -p /home/node/.ai-hub
 WORKDIR /work
 
 ENTRYPOINT ["ai-hub"]

@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { appHome, legacyDbPath, PRIVATE_DIR } from "../config/paths.js";
 import { migrateLegacyDatabase } from "./legacy-migration.js";
@@ -109,6 +109,20 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_tool_calls_workspace
     ON tool_calls(workspace_root, id);
 `);
+
+// Conversas e cópias do /undo: só o dono lê, mesmo numa pasta compartilhada (ex.: o volume do
+// container, aberto a qualquer uid). O WAL e o índice de memória compartilhada também.
+if (dbPath !== ":memory:") {
+  for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+    try {
+      if (existsSync(file)) {
+        chmodSync(file, 0o600);
+      }
+    } catch {
+      // Sem efeito no Windows; arquivo de outro dono não impede a abertura.
+    }
+  }
+}
 
 // Migração: bancos criados antes das colunas de cache.
 const usageColumns = new Set(

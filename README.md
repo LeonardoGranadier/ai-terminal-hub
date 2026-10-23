@@ -199,7 +199,8 @@ docker run --rm -it \
 
 - `-e DEEPSEEK_API_KEY` repassa só essa chave do seu ambiente, sem escrever o valor no comando. Use a variável do provedor que preferir. Outra opção é preencher o `.env` que o container cria no volume `ai-hub-dados` na primeira execução.
 - O volume `ai-hub-dados` guarda conversas, consumo e o registro do `/undo` entre execuções.
-- O container roda com o usuário `node` (uid 1000). Se o seu usuário tiver outro uid, os arquivos criados pelo agente ficam com dono diferente. Nesse caso, acrescente `--user "$(id -u):$(id -g)"` e use um volume com permissão de escrita para esse usuário.
+- O container roda com o usuário `node` (uid 1000). Se o seu usuário tiver outro uid, acrescente `--user "$(id -u):$(id -g)"`: assim os arquivos criados pelo agente ficam com o seu usuário como dono. A pasta de dados aceita qualquer uid, e o `.env` e o banco ficam com permissão `600`. Um volume criado por versões anteriores da imagem pertence ao uid 1000; nesse caso, use um volume novo.
+- **Empresas:** monte a política como somente leitura, com `-v /etc/ai-hub/policy.json:/etc/ai-hub/policy.json:ro`. O usuário do container não consegue alterá-la.
 - **Limite:** o container continua com acesso à rede, porque o agente precisa dela para falar com o provedor. Um script aprovado também pode acessar a internet e alterar o projeto montado. Para restringir a rede, use as opções de rede do Docker ou um proxy.
 
 ## Desenvolvimento
