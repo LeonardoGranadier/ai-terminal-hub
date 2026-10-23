@@ -11,8 +11,13 @@ import type { AgentMessage, ToolCall } from "../providers/types.js";
 // precisar reler o que foi resumido. Por isso ela só acontece quando economiza uma parte
 // relevante do orçamento (MIN_SAVINGS_RATIO); abaixo disso o histórico segue como está.
 //
-// Os argumentos longos das chamadas antigas (conteúdo de write_file, old_text/new_text de
+// Os argumentos longos das chamadas antigas (conteúdo de create_file, old_text/new_text de
 // edit_file) também viram um aviso: a edição já foi feita e o arquivo pode ser lido de novo.
+//
+// Ordem: primeiro o que já ficou desatualizado (um arquivo lido e depois editado ou lido de
+// novo, um comando repetido), depois o restante, do mais antigo para o mais novo. A compactação
+// para quando o histórico fica MIN_SAVINGS_RATIO abaixo do orçamento: o que o modelo leu por
+// último e ainda pode usar tende a ficar, e ele relê menos.
 
 export interface CompactionResult {
   compacted: number;
@@ -54,49 +59,48 @@ export function compactHistory(
   minSavingsRatio = MIN_SAVINGS_RATIO
 ): CompactionResult {
   const none = { compacted: 0, compactedArgs: 0, savedChars: 0 };
+  const size = historySize(history);
 
-  if (historySize(history) <= budgetChars) {
+  if (size <= budgetChars) {
     return none;
   }
 
   const calls = new Map<string, ToolCall>();
+  const timeline: { index: number; call: ToolCall }[] = [];
 
-  for (const message of history) {
+  history.forEach((message, index) => {
     if (message.role === "assistant") {
       for (const call of message.toolCalls) {
         calls.set(call.id, call);
+        timeline.push({ index, call });
       }
     }
-  }
+  });
+
+  const supersededAfter = (call: ToolCall, index: number) =>
+    timeline.some(later => later.index > index && supersedes(later.call, call));
 
   const toolIndexes = history
     .map((message, index) => (message.role === "tool" ? index : -1))
     .filter(index => index >= 0);
   const eligible = toolIndexes.slice(0, Math.max(0, toolIndexes.length - keepRecentToolMessages));
-
-  let compacted = 0;
-  let compactedArgs = 0;
-  let savedChars = 0;
-  // Trocas calculadas antes de aplicar: só valem se a economia total compensar.
-  const replacements = new Map<number, AgentMessage>();
-
   // As respostas do modelo anteriores ao último resultado elegível já tiveram as chamadas executadas.
   const lastEligible = eligible.at(-1) ?? -1;
 
-  for (let index = 0; index < lastEligible; index += 1) {
-    const message = history[index];
+  const candidates: Candidate[] = [];
 
-    if (message.role !== "assistant") {
-      continue;
-    }
+  for (const { index, call } of timeline) {
+    if (index < lastEligible) {
+      const args = compactArgs(call.args);
 
-    const before = assistantSize(message);
-    const compactedMessage = compactAssistant(message);
-
-    if (compactedMessage) {
-      replacements.set(index, compactedMessage.message);
-      compactedArgs += compactedMessage.calls;
-      savedChars += before - assistantSize(compactedMessage.message);
+      if (args) {
+        candidates.push({
+          index,
+          callId: call.id,
+          saving: JSON.stringify(call.args).length - JSON.stringify(args).length,
+          stale: supersededAfter(call, index)
+        });
+      }
     }
   }
 
@@ -107,33 +111,112 @@ export function compactHistory(
       continue;
     }
 
-    let changed = false;
-    const results = message.results.map(result => {
+    for (const result of message.results) {
       if (result.content.length < MIN_RESULT_CHARS) {
-        return result;
+        continue;
       }
 
-      const content = placeholder(result.name, calls.get(result.callId), result.content.length);
-      changed = true;
-      compacted += 1;
-      savedChars += result.content.length - content.length;
-      return { ...result, content };
-    });
-
-    if (changed) {
-      replacements.set(index, { ...message, results });
+      const call = calls.get(result.callId);
+      candidates.push({
+        index,
+        callId: result.callId,
+        saving: result.content.length - placeholder(result.name, call, result.content.length).length,
+        stale: call ? supersededAfter(call, index) : false
+      });
     }
   }
 
-  if (replacements.size === 0 || savedChars < budgetChars * minSavingsRatio) {
+  const available = candidates.reduce((total, candidate) => total + candidate.saving, 0);
+
+  if (available < budgetChars * minSavingsRatio) {
     return none;
   }
 
-  for (const [index, message] of replacements) {
-    history[index] = message;
+  // Meta: ficar minSavingsRatio abaixo do orçamento (o que já garante a economia mínima).
+  const needed = size - budgetChars * (1 - minSavingsRatio);
+  const ordered = [...candidates].sort((a, b) => Number(b.stale) - Number(a.stale) || a.index - b.index);
+  const selected: Candidate[] = [];
+  let planned = 0;
+
+  for (const candidate of ordered) {
+    if (planned >= needed) {
+      break;
+    }
+
+    selected.push(candidate);
+    planned += candidate.saving;
   }
 
-  return { compacted, compactedArgs, savedChars };
+  let compacted = 0;
+  let compactedArgs = 0;
+
+  for (const index of new Set(selected.map(candidate => candidate.index))) {
+    const message = history[index];
+    const ids = new Set(selected.filter(candidate => candidate.index === index).map(candidate => candidate.callId));
+
+    if (message.role === "assistant") {
+      const result = compactAssistant(message, ids);
+
+      if (result) {
+        history[index] = result.message;
+        compactedArgs += result.calls;
+      }
+    } else if (message.role === "tool") {
+      const results = message.results.map(result => {
+        if (!ids.has(result.callId) || result.content.length < MIN_RESULT_CHARS) {
+          return result;
+        }
+
+        compacted += 1;
+        return { ...result, content: placeholder(result.name, calls.get(result.callId), result.content.length) };
+      });
+
+      history[index] = { ...message, results };
+    }
+  }
+
+  return { compacted, compactedArgs, savedChars: size - historySize(history) };
+}
+
+interface Candidate {
+  // Posição no histórico: a resposta do modelo (args) ou a mensagem de resultados.
+  index: number;
+  callId: string;
+  saving: number;
+  // Já desatualizado por uma chamada posterior.
+  stale: boolean;
+}
+
+const FILE_WRITERS = new Set(["edit_file", "create_file"]);
+
+// `later` torna `earlier` desatualizada: a mesma chamada repetida, ou o mesmo arquivo
+// alterado depois (leitura antiga) ou lido/alterado de novo (conteúdo de uma edição antiga).
+function supersedes(later: ToolCall, earlier: ToolCall): boolean {
+  if (later.name === earlier.name && sameArgs(later.args, earlier.args)) {
+    return true;
+  }
+
+  const path = filePath(earlier);
+
+  if (path === null || path !== filePath(later)) {
+    return false;
+  }
+
+  if (earlier.name === "read_file") {
+    return FILE_WRITERS.has(later.name);
+  }
+
+  return FILE_WRITERS.has(earlier.name) && (later.name === "read_file" || FILE_WRITERS.has(later.name));
+}
+
+function filePath(call: ToolCall): string | null {
+  const path = call.args.path;
+  return typeof path === "string" ? path.replace(/^\.\//, "") : null;
+}
+
+function sameArgs(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const keys = Object.keys(a).sort();
+  return keys.length === Object.keys(b).length && keys.every(key => a[key] === b[key]);
 }
 
 type AssistantMessage = Extract<AgentMessage, { role: "assistant" }>;
@@ -147,12 +230,13 @@ function assistantSize(message: AssistantMessage): number {
 // Troca os textos longos dos argumentos, mantendo id, nome e os argumentos curtos (path etc.).
 // A resposta original do provedor recebe a mesma troca, já que é ela que vai para a API.
 function compactAssistant(
-  message: AssistantMessage
+  message: AssistantMessage,
+  ids: Set<string>
 ): { message: AssistantMessage; calls: number } | null {
   const compactedById = new Map<string, Record<string, unknown>>();
 
   const toolCalls = message.toolCalls.map(call => {
-    const args = compactArgs(call.args);
+    const args = ids.has(call.id) ? compactArgs(call.args) : null;
 
     if (!args) {
       return call;

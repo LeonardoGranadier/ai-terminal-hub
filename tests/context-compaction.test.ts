@@ -151,4 +151,74 @@ describe("compactHistory", () => {
 
     assert.equal(compactHistory(messages, 3_000, 2).compacted, 1, "25% de 3.000 é menos que a economia");
   });
+
+  describe("ordem da compactação", () => {
+    const step = (id: string, name: string, args: Record<string, unknown>, chars: number): AgentMessage[] => [
+      { role: "assistant", content: "", toolCalls: [{ id, name, args }] },
+      { role: "tool", results: [{ callId: id, name, content: "x".repeat(chars), isError: false }] }
+    ];
+    const recent = [...step("r1", "read_file", { path: "src/c.ts" }, 100), ...step("r2", "read_file", { path: "src/d.ts" }, 100)];
+    const compactedIds = (messages: AgentMessage[]) => messages.flatMap(message =>
+      message.role === "tool" ? message.results.filter(result => result.content.startsWith("[Resultado antigo")).map(result => result.callId) : []
+    );
+
+    it("resume primeiro a leitura de um arquivo editado depois, mesmo que outra seja mais antiga", () => {
+      const messages: AgentMessage[] = [
+        { role: "user", content: "ajuste" },
+        ...step("b", "read_file", { path: "src/b.ts" }, 5_000),
+        ...step("a", "read_file", { path: "src/a.ts" }, 5_000),
+        ...step("e", "edit_file", { path: "./src/a.ts", old_text: "x", new_text: "y" }, 10),
+        ...recent
+      ];
+
+      compactHistory(messages, historySize(messages) - 100, 2);
+      assert.deepEqual(compactedIds(messages), ["a"], "a leitura de b.ts, ainda atual, fica");
+    });
+
+    it("resume primeiro a saída de um comando que foi repetido", () => {
+      const messages: AgentMessage[] = [
+        { role: "user", content: "teste" },
+        ...step("b", "read_file", { path: "src/b.ts" }, 5_000),
+        ...step("t1", "run_command", { command: "npm test" }, 5_000),
+        ...step("t2", "run_command", { command: "npm test" }, 5_000),
+        ...recent
+      ];
+
+      compactHistory(messages, historySize(messages) - 100, 2);
+      assert.deepEqual(compactedIds(messages), ["t1"]);
+    });
+
+    it("para ao ficar 25% abaixo do orçamento, começando pelo mais antigo", () => {
+      const messages: AgentMessage[] = [
+        { role: "user", content: "leia" },
+        ...step("a", "read_file", { path: "src/a.ts" }, 5_000),
+        ...step("b", "read_file", { path: "src/b.ts" }, 5_000),
+        ...step("c", "read_file", { path: "src/e.ts" }, 5_000),
+        ...recent
+      ];
+      const budget = historySize(messages) - 100;
+
+      compactHistory(messages, budget, 2);
+      assert.deepEqual(compactedIds(messages), ["a"]);
+      assert.ok(historySize(messages) <= budget * 0.75);
+    });
+
+    it("conteúdo de uma edição fica desatualizado quando o arquivo é lido de novo", () => {
+      const content = "z".repeat(3_000);
+      const messages: AgentMessage[] = [
+        { role: "user", content: "crie" },
+        ...step("b", "read_file", { path: "src/b.ts" }, 3_000),
+        ...step("w", "create_file", { path: "src/a.ts", content }, 10),
+        ...step("ra", "read_file", { path: "src/a.ts", start_line: 1, end_line: 5 }, 10),
+        ...recent
+      ];
+
+      const result = compactHistory(messages, historySize(messages) - 100, 2);
+      const create = messages[3];
+      assert.ok(create.role === "assistant");
+      assert.equal(result.compactedArgs, 1);
+      assert.equal(result.compacted, 0, "a leitura de b.ts fica");
+      assert.match(String(create.toolCalls[0].args.content), /argumento antigo omitido/);
+    });
+  });
 });
