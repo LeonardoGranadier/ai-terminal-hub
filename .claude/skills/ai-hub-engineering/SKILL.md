@@ -52,5 +52,15 @@ Evoluir o AI Terminal Hub para um Coding Agent de terminal, com experiência flu
 ## Prioridades de implementação
 1. Descoberta de workspace e leitura segura; 2. Busca e explicação natural por tool calling; 3. Interface interativa com ações visíveis; 4. Edição com diff e confirmação; 5. Execução restrita de testes; 6. Checkpoints Git; 7. Multi-provider tool calling; 8. otimizações de custo e robustez.
 
+## Lançamento público (planejado)
+O projeto hoje é privado, mas **será lançado ao público no futuro**. Toda mudança deve facilitar esse lançamento, não dificultá-lo:
+- **Nada pessoal no código ou na documentação:** sem caminhos da máquina do autor, e-mails, chaves, nomes de pastas locais ou dados de sessões reais em testes e exemplos.
+- **Funcionar para quem nunca viu o projeto:** instalação e configuração descritas no README, padrões sensatos, mensagens de erro que dizem o que fazer (chave ausente, cota esgotada, modelo sem preço).
+- **Configurável, não fixo:** modelos, limites e preços por variável de ambiente ou arquivo de configuração; preços com data de referência, já que mudam.
+- **Portável:** evitar suposições só de Linux (caminhos, shell, comandos); quando inevitável, registrar a limitação.
+- **Dependências e licenças:** só dependências com licença compatível com publicação; nenhuma cópia de código proprietário (ver Missão).
+- **Privacidade do usuário final:** deixar claro o que fica no SQLite local e o que é enviado a cada provedor.
+- Ao notar algo que bloquearia o lançamento, registrar como pendência no relatório da tarefa, sem corrigir fora do escopo pedido.
+
 ## Regra de encerramento
 Se houver risco não mitigado, teste falho, API incompatível, contexto insuficiente ou operação não autorizada, **pare, explique precisamente o bloqueio e proponha o menor próximo passo seguro**.

@@ -89,7 +89,7 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 | `/undo` | Desfazer a última tarefa do agente |
 | `/new` · `/sessions` · `/resume 2` · `/session` | Conversas salvas |
 | `/history` · `/clear` · `/delete 2` | Histórico da conversa |
-| `/usage` · `/costs` · `/stats` | Tokens, custo estimado e estatísticas |
+| `/usage` · `/costs` · `/stats` | Tokens (com a parte vinda do cache), custo estimado por modelo e estatísticas |
 | `/workspace` · `/files` · `/read PATH` | Inspeção manual do workspace |
 | `/exit` | Sair |
 
@@ -166,4 +166,8 @@ Estrutura de `src/`:
 - O agente recebe as últimas 12 mensagens da conversa; dos pedidos mais antigos, só um resumo de uma linha cada (até 20).
 - O agente responde em português do Brasil. Depois de cada rodada de ferramentas vai um lembrete curto de idioma (cerca de 30 tokens por etapa), no fim da mensagem, para não quebrar o cache.
 - Em tarefas longas, os resultados antigos de ferramentas e os argumentos longos de chamadas antigas (`content`, `old_text`/`new_text`) viram um aviso curto, e o agente precisa ler de novo se precisar. A compactação só acontece quando economiza ao menos 25% do orçamento, para não perder o cache por pouco.
-- Erros temporários das APIs (429, 5xx) são tentados de novo até 3 vezes, mas só antes de a resposta começar a aparecer.
+- Erros temporários das APIs (429, 5xx) são tentados de novo até 3 vezes, mas só antes de a resposta começar a aparecer. Quando a API pede uma espera, ela é respeitada; cota esgotada (por exemplo, o limite diário do Gemini gratuito ou a OpenAI sem créditos) não é repetida, e a mensagem diz quando tentar de novo.
+
+## Planos
+
+O projeto é privado por enquanto, mas **será lançado ao público no futuro**. Até lá, as mudanças seguem a orientação da skill de engenharia (`.claude/skills/ai-hub-engineering/SKILL.md`, seção "Lançamento público"): nada pessoal no código, instalação clara para quem nunca viu o projeto, configuração por ambiente e portabilidade.
