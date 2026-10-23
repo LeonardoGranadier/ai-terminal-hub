@@ -234,6 +234,15 @@ export function writeFileAtomic(fullPath: string, content: string): void {
   }
 }
 
+// Recria um arquivo que não existe mais (usado pelo /undo), com as mesmas validações de create.
+export function restoreRemovedFile(workspace: ProjectContext, path: string, content: string): void {
+  const fullPath = resolveNewFile(workspace, path);
+
+  mkdirSync(dirname(fullPath), { recursive: true });
+  workspace.assertInside(realpathSync(dirname(fullPath)));
+  writeFileSync(fullPath, content, { encoding: "utf8", flag: "wx" });
+}
+
 function resolveNewFile(workspace: ProjectContext, filePath: string): string {
   const target = resolve(workspace.root, filePath);
 

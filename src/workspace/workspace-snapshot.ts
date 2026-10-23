@@ -1,6 +1,7 @@
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { listProjectFiles } from "../tools/list-files.js";
+import { isAllowedExtension, isSensitiveFile, maxFileBytes } from "./file-permissions.js";
 import type { ProjectContext } from "./project-context.js";
 
 // Retrato leve do workspace (tamanho e mtime de cada arquivo) para descobrir o que um
@@ -81,3 +82,87 @@ export const CHANGE_LABELS: Record<FileChangeKind, string> = {
   modified: "modificado",
   removed: "removido"
 };
+
+// Mudança de um comando com o conteúdo para o /undo. before/after null: o arquivo não
+// existia antes / deixou de existir. undoable false: sem cópia (binário, sensível, grande
+// demais ou além do orçamento), então o /undo não reverte.
+export interface CommandChange extends FileChange {
+  undoable: boolean;
+  before: string | null;
+  after: string | null;
+}
+
+// Total guardado em memória antes de cada comando.
+export const UNDO_CAPTURE_BYTES = 20_000_000;
+
+// Mesmas regras do edit_file: só texto conhecido, nada sensível, até MAX_FILE_BYTES.
+export function readUndoableContent(workspace: ProjectContext, path: string): string | undefined {
+  if (isSensitiveFile(path) || !isAllowedExtension(path)) {
+    return undefined;
+  }
+
+  try {
+    const fullPath = join(workspace.root, path);
+    return statSync(fullPath).size <= maxFileBytes() ? readFileSync(fullPath, "utf8") : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Conteúdo dos arquivos do retrato, para reverter o que o comando alterar.
+export function captureContents(
+  workspace: ProjectContext,
+  snapshot: WorkspaceSnapshot,
+  budget = UNDO_CAPTURE_BYTES
+): Map<string, string> {
+  const contents = new Map<string, string>();
+  let used = 0;
+
+  for (const path of snapshot.files.keys()) {
+    const content = readUndoableContent(workspace, path);
+
+    if (content === undefined) {
+      continue;
+    }
+
+    used += Buffer.byteLength(content, "utf8");
+
+    if (used > budget) {
+      break;
+    }
+
+    contents.set(path, content);
+  }
+
+  return contents;
+}
+
+// Junta o conteúdo de antes e de depois a cada mudança. Arquivos tocados sem mudança de
+// conteúdo (só o mtime) são descartados.
+export function resolveCommandChanges(
+  workspace: ProjectContext,
+  changes: FileChange[],
+  contents: Map<string, string>
+): CommandChange[] {
+  const resolved: CommandChange[] = [];
+
+  for (const change of changes) {
+    const before = change.kind === "added" ? null : contents.get(change.path);
+    const after = change.kind === "removed" ? null : readUndoableContent(workspace, change.path);
+
+    if (change.kind === "modified" && before !== undefined && before === after) {
+      continue;
+    }
+
+    const undoable = before !== undefined && after !== undefined;
+
+    resolved.push({
+      ...change,
+      undoable,
+      before: undoable ? before : null,
+      after: undoable ? after : null
+    });
+  }
+
+  return resolved;
+}

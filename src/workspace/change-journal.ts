@@ -2,6 +2,7 @@ import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { createUnifiedDiff } from "../tools/diff.js";
 import {
   hashContent,
+  restoreRemovedFile,
   writeFileAtomic,
   type PendingChange
 } from "../tools/edit-file.js";
@@ -9,11 +10,15 @@ import type { ProjectContext } from "./project-context.js";
 import type { JournalStore } from "../database/journal.js";
 
 // Estado de um arquivo antes da primeira alteração da tarefa e depois da última.
+// before null: o arquivo não existia. afterHash REMOVED_HASH: um comando o removeu.
 interface FileRecord {
   path: string;
   before: string | null;
   afterHash: string;
 }
+
+// Não é um sha256 válido, então não colide com o hash de um conteúdo (e cabe na coluna NOT NULL).
+export const REMOVED_HASH = "removido";
 
 export interface TaskRecord {
   // null até a primeira alteração ser persistida.
@@ -71,13 +76,22 @@ export class ChangeJournal {
   }
 
   record(task: TaskRecord, change: PendingChange): void {
-    const afterHash = hashContent(change.after);
-    let file = task.files.find(entry => entry.path === change.path);
+    this.track(task, change.path, change.before, hashContent(change.after));
+  }
+
+  // Alteração feita por um comando aprovado; after null quando o comando removeu o arquivo.
+  recordCommandChange(task: TaskRecord, path: string, before: string | null, after: string | null): void {
+    this.track(task, path, before, after === null ? REMOVED_HASH : hashContent(after));
+  }
+
+  // Mantém o "before" da primeira alteração na tarefa e atualiza só o estado final.
+  private track(task: TaskRecord, path: string, before: string | null, afterHash: string): void {
+    let file = task.files.find(entry => entry.path === path);
 
     if (file) {
       file.afterHash = afterHash;
     } else {
-      file = { path: change.path, before: change.before, afterHash };
+      file = { path, before, afterHash };
       task.files.push(file);
     }
 
@@ -125,7 +139,7 @@ export class ChangeJournal {
       return null;
     }
 
-    const steps = [...task.files].reverse().map(file => planStep(workspace, file));
+    const steps = [...task.files].reverse().filter(hasEffect).map(file => planStep(workspace, file));
 
     return { task, steps };
   }
@@ -134,7 +148,7 @@ export class ChangeJournal {
   applyUndo(workspace: ProjectContext, plan: UndoPlan): UndoReport {
     const report: UndoReport = { reverted: [], skipped: [] };
 
-    for (const file of [...plan.task.files].reverse()) {
+    for (const file of [...plan.task.files].reverse().filter(hasEffect)) {
       const step = planStep(workspace, file);
 
       if (step.conflict) {
@@ -145,6 +159,8 @@ export class ChangeJournal {
       try {
         if (file.before === null) {
           unlinkSync(workspace.resolveFile(file.path));
+        } else if (file.afterHash === REMOVED_HASH) {
+          restoreRemovedFile(workspace, file.path, file.before);
         } else {
           writeFileAtomic(workspace.resolveFile(file.path), file.before);
         }
@@ -190,6 +206,11 @@ export class ChangeJournal {
   }
 }
 
+// Criado e removido na mesma tarefa: não há nada a desfazer.
+function hasEffect(file: FileRecord): boolean {
+  return !(file.before === null && file.afterHash === REMOVED_HASH);
+}
+
 function planStep(workspace: ProjectContext, file: FileRecord): UndoStep {
   const action = file.before === null ? "delete" : "restore";
   let current: string | null;
@@ -199,6 +220,12 @@ function planStep(workspace: ProjectContext, file: FileRecord): UndoStep {
     current = existsSync(fullPath) ? readFileSync(fullPath, "utf8") : null;
   } catch {
     current = null;
+  }
+
+  if (file.afterHash === REMOVED_HASH) {
+    return current === null
+      ? { path: file.path, action, diff: createUnifiedDiff(file.path, null, file.before ?? "") }
+      : { path: file.path, action, diff: "", conflict: "arquivo foi recriado depois de ser removido pelo comando" };
   }
 
   if (current === null) {

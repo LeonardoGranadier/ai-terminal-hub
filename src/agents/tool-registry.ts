@@ -24,10 +24,12 @@ import { homedir } from "node:os";
 import { loadSettings } from "../config/settings.js";
 import { redactSecrets } from "../core/secret-scan.js";
 import {
+  captureContents,
   CHANGE_LABELS,
   diffSnapshots,
+  resolveCommandChanges,
   takeSnapshot,
-  type FileChange,
+  type CommandChange,
   type WorkspaceSnapshot
 } from "../workspace/workspace-snapshot.js";
 import type { ProjectContext } from "../workspace/project-context.js";
@@ -56,7 +58,7 @@ export interface ToolExecutionContext {
   // Arquivos alterados pelo agente na tarefa atual (padrão do git_commit).
   changedFiles?: () => string[];
   // Arquivos que um comando aprovado criou, alterou ou removeu (fora do /undo).
-  onCommandChanges?: (command: string, changes: FileChange[]) => void;
+  onCommandChanges?: (command: string, changes: CommandChange[]) => void;
   // Segredos trocados por marcador antes de a saída ir para o modelo.
   onSecretsRedacted?: (tool: string, count: number, kinds: string[]) => void;
 }
@@ -452,12 +454,16 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
 
       const [binary, ...rest] = verdict.argv;
       const before = safeSnapshot(workspace);
+      // Cópia do conteúdo para o /undo poder reverter o que o comando alterar.
+      const contents = before ? captureContents(workspace, before) : new Map<string, string>();
       const result = await runWorkspaceCommand(workspace, binary, rest, timeoutMs, context.signal);
       context.onCommandResult?.(result);
 
       // Mesmo cancelado, o comando pode ter alterado arquivos antes de ser encerrado.
       const after = before && safeSnapshot(workspace);
-      const changes = before && after ? diffSnapshots(before, after) : [];
+      const changes = before && after
+        ? resolveCommandChanges(workspace, diffSnapshots(before, after), contents)
+        : [];
 
       if (changes.length > 0) {
         context.onCommandChanges?.(command, changes);
@@ -545,7 +551,7 @@ function safeSnapshot(workspace: ProjectContext): WorkspaceSnapshot | null {
 
 // Informa o modelo do que o comando alterou, para que ele não precise deduzir.
 function describeCommandChanges(
-  changes: FileChange[],
+  changes: CommandChange[],
   before: WorkspaceSnapshot | null,
   after: WorkspaceSnapshot | null
 ): string {
@@ -561,8 +567,13 @@ function describeCommandChanges(
     return partial ? `\n[Nenhum arquivo alterado pelo comando${partial}.]` : "";
   }
 
-  const list = changes.map(change => `${change.path} (${CHANGE_LABELS[change.kind]})`).join(", ");
-  return `\n[Arquivos alterados pelo comando${partial}: ${list}. Essas mudanças não são revertidas pelo /undo.]`;
+  const list = changes
+    .map(change => `${change.path} (${CHANGE_LABELS[change.kind]}${change.undoable ? "" : ", sem cópia para o /undo"})`)
+    .join(", ");
+  const undo = changes.some(change => change.undoable)
+    ? " O AI Terminal Hub guardou o conteúdo anterior: o usuário pode reverter com /undo depois da tarefa."
+    : "";
+  return `\n[Arquivos alterados pelo comando${partial}: ${list}.${undo}]`;
 }
 
 async function requestChange(

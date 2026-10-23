@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -8,11 +8,12 @@ import { runAgentLoop } from "../src/agents/agent-loop.js";
 import { createDefaultTools } from "../src/agents/tool-registry.js";
 import type { AgentTurn, AIProvider, ToolCallingProvider } from "../src/providers/types.js";
 import { ProjectContext } from "../src/workspace/project-context.js";
+import { ChangeJournal } from "../src/workspace/change-journal.js";
 import {
   diffSnapshots,
   mergeChangeKind,
   takeSnapshot,
-  type FileChange
+  type CommandChange
 } from "../src/workspace/workspace-snapshot.js";
 
 let root: string;
@@ -63,15 +64,21 @@ describe("snapshot do workspace", () => {
 describe("run_command informa o que o comando alterou", () => {
   it("avisa a interface e o modelo", async () => {
     writeFileSync(join(root, "muda.js"), "require('fs').writeFileSync('config/app.json', '{\"apiKey\": \"nova-e-maior\"}\\n');\n");
-    const reported: [string, FileChange[]][] = [];
+    const reported: [string, CommandChange[]][] = [];
 
     const output = await createDefaultTools(workspace).execute("run_command", { command: "node muda.js" }, {
       approve: async () => "approve",
       onCommandChanges: (command, changes) => { reported.push([command, changes]); }
     });
 
-    assert.deepEqual(reported, [["node muda.js", [{ path: "config/app.json", kind: "modified" }]]]);
-    assert.match(output, /Arquivos alterados pelo comando: config\/app\.json \(modificado\)\. .*não são revertidas pelo \/undo/);
+    assert.deepEqual(reported, [["node muda.js", [{
+      path: "config/app.json",
+      kind: "modified",
+      undoable: true,
+      before: "{\"apiKey\": \"antiga\"}\n",
+      after: "{\"apiKey\": \"nova-e-maior\"}\n"
+    }]]]);
+    assert.match(output, /Arquivos alterados pelo comando: config\/app\.json \(modificado\)\. .*reverter com \/undo/);
   });
 
   it("não acrescenta nada quando o comando não altera arquivos", async () => {
@@ -125,8 +132,105 @@ describe("resumo da tarefa", () => {
 
     assert.deepEqual(result.changedFiles, ["troca.js"]);
     assert.deepEqual(result.commandChanges, [
-      { path: "config/app.json", kind: "modified", command: "node troca.js" },
-      { path: "troca.js", kind: "removed", command: "node troca.js" }
+      { path: "config/app.json", kind: "modified", command: "node troca.js", undoable: true },
+      { path: "troca.js", kind: "removed", command: "node troca.js", undoable: true }
     ]);
+  });
+});
+
+describe("/undo de alterações feitas por comandos", () => {
+  // Liga o journal como a interface faz: edições pelo onChangeApplied, comandos pelo evento.
+  async function runTask(turns: AgentTurn[]) {
+    const journal = new ChangeJournal();
+    const task = journal.begin("tarefa");
+    const context = new AgentContext(workspace, 8);
+    context.add({ role: "user", content: "faça" });
+
+    const result = await runAgentLoop({
+      provider: new FakeProvider(turns),
+      system: "sys",
+      context,
+      registry: createDefaultTools(workspace),
+      approve: async () => "approve",
+      onChangeApplied: change => journal.record(task, change),
+      onEvent: event => {
+        if (event.type === "command_changes") {
+          for (const change of event.changes) {
+            if (change.undoable) {
+              journal.recordCommandChange(task, change.path, change.before, change.after);
+            }
+          }
+        }
+      }
+    });
+
+    return { journal, result };
+  }
+
+  const done: AgentTurn = { text: "Pronto.", toolCalls: [], usage: null };
+  const command = (id: string, cmd: string): AgentTurn =>
+    ({ text: "", toolCalls: [{ id, name: "run_command", args: { command: cmd } }], usage: null });
+
+  it("reverte arquivo modificado, recria removido, apaga criado e ignora script criado e removido", async () => {
+    writeFileSync(join(root, "notas.md"), "# notas\n");
+    const script = [
+      "const fs = require('fs');",
+      "fs.writeFileSync('config/app.json', '{\"apiKey\": \"nova-e-maior\"}\\n');",
+      "fs.unlinkSync('notas.md');",
+      // .txt não é extensão de texto aceita pelo edit_file: fica sem cópia.
+      "fs.unlinkSync('remover.txt');",
+      "fs.writeFileSync('gerado.json', '{}\\n');",
+      "fs.unlinkSync(__filename);"
+    ].join("\n");
+
+    const { journal, result } = await runTask([
+      { text: "", toolCalls: [{ id: "c1", name: "create_file", args: { path: "troca.js", content: script } }], usage: null },
+      command("c2", "node troca.js"),
+      done
+    ]);
+
+    const plan = journal.planUndo(workspace)!;
+    assert.deepEqual(plan.steps.map(step => [step.path, step.conflict ?? "ok"]).sort(), [
+      ["config/app.json", "ok"],
+      ["gerado.json", "ok"],
+      ["notas.md", "ok"]
+    ]);
+    assert.equal(result.commandChanges.find(change => change.path === "remover.txt")?.undoable, false);
+
+    const report = journal.applyUndo(workspace, plan);
+
+    assert.deepEqual(report.skipped, []);
+    assert.equal(readFileSync(join(root, "config", "app.json"), "utf8"), "{\"apiKey\": \"antiga\"}\n");
+    assert.equal(readFileSync(join(root, "notas.md"), "utf8"), "# notas\n");
+    assert.equal(existsSync(join(root, "remover.txt")), false);
+    assert.equal(existsSync(join(root, "gerado.json")), false);
+    assert.equal(existsSync(join(root, "troca.js")), false);
+  });
+
+  it("não sobrescreve trabalho do usuário feito depois do comando", async () => {
+    writeFileSync(join(root, "muda.js"), "require('fs').writeFileSync('config/app.json', '{\"apiKey\": \"nova-e-maior\"}\\n');\n");
+    const { journal } = await runTask([command("c1", "node muda.js"), done]);
+
+    writeFileSync(join(root, "config", "app.json"), "{\"apiKey\": \"editado pelo usuário\"}\n");
+    const report = journal.applyUndo(workspace, journal.planUndo(workspace)!);
+
+    assert.deepEqual(report.reverted, []);
+    assert.match(report.skipped[0].reason, /modificado depois/);
+    assert.equal(readFileSync(join(root, "config", "app.json"), "utf8"), "{\"apiKey\": \"editado pelo usuário\"}\n");
+  });
+
+  it("arquivo sem cópia (binário ou sensível) é marcado e fica fora do /undo", async () => {
+    writeFileSync(join(root, "gera.js"), "require('fs').writeFileSync('imagem.png', Buffer.from([1, 2, 3]));\n");
+    const { journal, result } = await runTask([command("c1", "node gera.js"), done]);
+
+    assert.deepEqual(result.commandChanges, [{ path: "imagem.png", kind: "added", command: "node gera.js", undoable: false }]);
+    assert.equal(journal.planUndo(workspace)?.steps.length ?? 0, 0);
+  });
+
+  it("toque sem mudança de conteúdo não é reportado", async () => {
+    writeFileSync(join(root, "toca.js"), "const fs = require('fs'); const t = new Date(Date.now() + 5000); fs.utimesSync('package.json', t, t);\n");
+    const { result } = await runTask([command("c1", "node toca.js"), done]);
+
+    assert.deepEqual(result.commandChanges, []);
   });
 });

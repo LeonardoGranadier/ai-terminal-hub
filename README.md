@@ -84,7 +84,7 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 ### Desfazer e interromper
 
 - **`/undo`** reverte os arquivos alterados pela última tarefa do agente. Antes, mostra o diff e pede confirmação. Arquivos que você editou depois do agente são preservados. Pode ser repetido para tarefas anteriores e continua valendo depois de fechar a CLI: ficam guardadas as últimas 20 tarefas por projeto.
-- **Alterações feitas por comandos** (um script aprovado que grava arquivos, por exemplo) **não são revertidas pelo `/undo`**. Elas são detectadas e listadas logo depois do comando e no resumo da tarefa, em "Alterados por comandos". Pastas ignoradas (`node_modules`, `dist`…) e arquivos `.env` não entram nessa verificação.
+- **Alterações feitas por comandos** (um script aprovado que grava, cria ou apaga arquivos, por exemplo) também entram no `/undo`. Antes de cada comando aprovado, o conteúdo dos arquivos de texto do projeto é copiado em memória, até 20 MB no total. Depois do comando, o que mudou é listado e registrado na tarefa. Arquivos sem cópia (binários, extensões não reconhecidas como `.txt`, arquivos sensíveis ou maiores que `MAX_FILE_BYTES`) aparecem marcados como "sem cópia" e não são revertidos. Pastas ignoradas (`node_modules`, `dist`…) e arquivos `.env` ficam fora dessa verificação.
 - **Ctrl+C** interrompe a tarefa atual: a chamada à API, o comando em execução ou a aprovação pendente. No prompt, dois toques seguidos saem da CLI.
 
 ## Comandos
@@ -170,7 +170,7 @@ Tudo fica na pasta do usuário (veja [Instalação](#instalação)), criada com 
 | `.env` | Suas chaves e configurações (permissão `600`). | — |
 | `ai-hub.db` → conversas | Seus pedidos e as respostas finais, com a lista de arquivos alterados. As saídas das ferramentas não são guardadas. | Até você apagar |
 | `ai-hub.db` → consumo | Tokens por modelo, para `/usage`, `/costs` e `/stats`. | Até você apagar |
-| `ai-hub.db` → `/undo` | **Conteúdo original completo** dos arquivos que o agente alterou, e o caminho do projeto. | Últimas 20 tarefas por projeto |
+| `ai-hub.db` → `/undo` | **Conteúdo original completo** dos arquivos que o agente alterou, inclusive pelos comandos que você aprovou, e o caminho do projeto. | Últimas 20 tarefas por projeto |
 | `ai-hub.db` → `/log` | Argumentos de cada chamada de ferramenta (chaves conhecidas mascaradas, cortados em 2.000 caracteres), erros e o tamanho da saída, mas não a saída em si. | Últimas 500 chamadas por projeto |
 
 Para apagar: `/delete N` remove uma conversa e o consumo dela, e `/clear` limpa as mensagens da conversa atual. Para apagar tudo, inclusive o registro do `/undo` e o `/log`, feche a CLI e apague `ai-hub.db`.

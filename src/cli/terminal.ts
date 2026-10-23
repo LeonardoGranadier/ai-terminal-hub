@@ -540,8 +540,18 @@ export async function startTerminal(): Promise<void> {
           }
 
           if (event.type === "command_changes") {
+            // Com cópia do conteúdo, entra no registro da tarefa e o /undo reverte.
+            for (const change of event.changes) {
+              if (change.undoable) {
+                journal.recordCommandChange(task, change.path, change.before, change.after);
+              }
+            }
+
             const list = event.changes
-              .map(change => `${escapeInvisible(change.path)} (${CHANGE_LABELS[change.kind]})`)
+              .map(change =>
+                `${escapeInvisible(change.path)} (${CHANGE_LABELS[change.kind]}` +
+                `${change.undoable ? "" : ", sem cópia: o /undo não reverte"})`
+              )
               .join(", ");
             stdout.write(chalk.yellow(`    ↳ O comando alterou: ${list}\n`));
           }
@@ -596,22 +606,26 @@ export async function startTerminal(): Promise<void> {
       }
 
       if (result.commandChanges.length > 0) {
-        console.log(chalk.yellow("Alterados por comandos (o /undo não reverte):"));
+        console.log(chalk.yellow("Alterados por comandos:"));
 
         for (const change of result.commandChanges) {
           console.log(chalk.yellow(
             `  • ${escapeInvisible(change.path)} (${CHANGE_LABELS[change.kind]})`
-          ) + chalk.gray(` — ${escapeInvisible(change.command)}`));
+          ) + chalk.gray(` — ${escapeInvisible(change.command)}`) +
+            (change.undoable ? "" : chalk.red(" — sem cópia, o /undo não reverte")));
         }
       }
 
       if (result.changedFiles.length > 0 || result.commandChanges.length > 0) {
+        const hasUndo = task.files.length > 0;
+        const allUndoable = result.commandChanges.every(change => change.undoable);
+
         console.log(chalk.gray(
-          result.changedFiles.length === 0
+          !hasUndo
             ? "Revise com git diff."
-            : result.commandChanges.length === 0
+            : allUndoable
               ? "Revise com git diff. Para desfazer esta tarefa: /undo"
-              : "Revise com git diff. O /undo desfaz só as edições do agente, não o que os comandos alteraram."
+              : "Revise com git diff. O /undo desfaz esta tarefa, exceto os arquivos marcados sem cópia."
         ));
       } else if (result.stopReason === "cancelled") {
         console.log(chalk.gray("Nenhum arquivo foi alterado."));

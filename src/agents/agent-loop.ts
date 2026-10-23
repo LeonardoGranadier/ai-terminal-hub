@@ -11,7 +11,7 @@ import type { PendingChange } from "../tools/edit-file.js";
 import { compactHistory } from "./context-compaction.js";
 import {
   mergeChangeKind,
-  type FileChange,
+  type CommandChange,
   type FileChangeKind
 } from "../workspace/workspace-snapshot.js";
 import { withStreamingRetry, type RetryOptions } from "../core/retry.js";
@@ -39,7 +39,7 @@ export type AgentEvent =
     }
   | { type: "command_end"; result: CommandResult }
   | { type: "secrets_redacted"; tool: string; count: number; kinds: string[] }
-  | { type: "command_changes"; command: string; changes: FileChange[] }
+  | { type: "command_changes"; command: string; changes: CommandChange[] }
   | { type: "compacted"; results: number; args: number; savedChars: number }
   | { type: "retry"; attempt: number; maxAttempts: number; delayMs: number; error: unknown };
 
@@ -53,7 +53,7 @@ export interface AgentRunResult {
   usage: TokenUsage;
   // Alterados por edit_file/create_file (registrados para /undo).
   changedFiles: string[];
-  // Alterados por comandos aprovados: efeito líquido na tarefa, não revertido pelo /undo.
+  // Alterados por comandos aprovados: efeito líquido na tarefa.
   commandChanges: CommandFileChange[];
 }
 
@@ -62,6 +62,8 @@ export interface CommandFileChange {
   kind: FileChangeKind;
   // Último comando que alterou o arquivo.
   command: string;
+  // false se alguma das mudanças na tarefa ficou sem cópia: o /undo não reverte o arquivo.
+  undoable: boolean;
 }
 
 interface LoopOptions {
@@ -108,17 +110,23 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
     onCommandResult: (result: CommandResult) => {
       onEvent?.({ type: "command_end", result });
     },
-    onCommandChanges: (command: string, changes: FileChange[]) => {
+    onCommandChanges: (command: string, changes: CommandChange[]) => {
       for (const change of changes) {
         const index = commandChanges.findIndex(entry => entry.path === change.path);
-        const kind = index === -1 ? change.kind : mergeChangeKind(commandChanges[index].kind, change.kind);
+        const previous = index === -1 ? undefined : commandChanges[index];
+        const kind = previous ? mergeChangeKind(previous.kind, change.kind) : change.kind;
 
         if (index !== -1) {
           commandChanges.splice(index, 1);
         }
 
         if (kind) {
-          commandChanges.push({ path: change.path, kind, command });
+          commandChanges.push({
+            path: change.path,
+            kind,
+            command,
+            undoable: change.undoable && (previous?.undoable ?? true)
+          });
         }
       }
 
