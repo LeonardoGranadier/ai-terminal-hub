@@ -130,6 +130,8 @@ Os preços usados no custo estimado ficam em `src/config/pricing.ts`. São os pr
 
 ## Segurança
 
+Para a avaliação por uma equipe de segurança (modelo de ameaças, fluxo de dados, o que não é garantido e recomendações de implantação), veja [SECURITY.md](SECURITY.md).
+
 O agente foi feito para **não agir sem você**, mas **não é um sandbox**:
 
 - **Workspace:** leitura e escrita só dentro da pasta atual. Caminhos com `..`, absolutos e symlinks que apontam para fora são bloqueados.
@@ -284,7 +286,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 
 ## Planos
 
-O objetivo é o uso em produção por times de empresas. As mudanças seguem a orientação da skill de engenharia (`.claude/skills/ai-hub-engineering/SKILL.md`, seção "Lançamento público"): segurança em primeiro lugar, nada pessoal no código, instalação clara para quem nunca viu o projeto, configuração por ambiente e portabilidade. Próximo passo: um documento de segurança para avaliação pelas empresas.
+O objetivo é o uso em produção por times de empresas. As mudanças seguem a orientação da skill de engenharia (`.claude/skills/ai-hub-engineering/SKILL.md`, seção "Lançamento público"): segurança em primeiro lugar, nada pessoal no código, instalação clara para quem nunca viu o projeto, configuração por ambiente e portabilidade. O documento para a avaliação de segurança pelas empresas é o [SECURITY.md](SECURITY.md).
 
 ## Licença
 
