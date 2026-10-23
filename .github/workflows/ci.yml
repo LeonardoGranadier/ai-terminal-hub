@@ -1,0 +1,59 @@
+# Checagem de tipos, testes e build a cada mudança.
+#
+# Enquanto o repositório é privado, os minutos do Actions saem da cota mensal (no macOS cada
+# minuto conta 10x). Por isso o Linux roda a cada push, e macOS/Windows só em pull requests ou
+# sob demanda (aba Actions → CI → Run workflow). Depois do lançamento, com o repositório
+# público, os minutos são gratuitos e os três sistemas podem rodar em todo push.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux · Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+
+  cross-platform:
+    name: ${{ matrix.os }} · Node 22
+    if: github.event_name != 'push'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
