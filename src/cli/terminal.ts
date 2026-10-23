@@ -481,8 +481,9 @@ export async function startTerminal(): Promise<void> {
     try {
       const result = await agent.run(
         goal,
+        // Texto do modelo pode trazer escapes vindos de arquivos lidos (prompt injection).
         token => {
-          stdout.write(token);
+          stdout.write(escapeInvisible(token));
           atLineStart = token.endsWith("\n");
         },
         event => {
@@ -521,7 +522,7 @@ export async function startTerminal(): Promise<void> {
                 ? "Comando negado"
                 : event.denied === "commit"
                   ? "Commit negado"
-                  : event.error;
+                  : escapeInvisible(event.error ?? "");
 
             stdout.write(chalk.yellow(
               `    ✗ ${text}\n`
@@ -650,14 +651,14 @@ export async function startTerminal(): Promise<void> {
         input,
         token => {
           received = true;
-          stdout.write(token);
+          stdout.write(escapeInvisible(token));
         },
         info => printRetry(provider.name, info),
         signal
       );
 
       if (!received) {
-        stdout.write(answer || "(Resposta vazia)");
+        stdout.write(escapeInvisible(answer) || "(Resposta vazia)");
       }
 
       stdout.write("\n\n");
@@ -1274,7 +1275,7 @@ export async function startTerminal(): Promise<void> {
 
           console.log(
             chalk.cyan(`\n${label}: `) +
-            message.content
+            escapeInvisible(message.content)
           );
         }
 

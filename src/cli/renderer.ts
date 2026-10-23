@@ -2,7 +2,7 @@ import chalk from "chalk";
 import { homedir } from "node:os";
 import { stdout } from "node:process";
 import type { CommandResult } from "../tools/run-command.js";
-import { escapeInvisible } from "../core/safe-text.js";
+import { escapeInvisible, sanitizeOutputLine } from "../core/safe-text.js";
 import type { StoredToolCall } from "../database/tool-log.js";
 
 const LOGO = [
@@ -79,7 +79,15 @@ export function printFileList(files: string[]): void {
   console.log();
 }
 
+// Os argumentos vêm do modelo: escapes neles poderiam reescrever a linha exibida.
 export function formatToolAction(
+  name: string,
+  args: Record<string, unknown>
+): string {
+  return escapeInvisible(describeToolAction(name, args));
+}
+
+function describeToolAction(
   name: string,
   args: Record<string, unknown>
 ): string {
@@ -156,7 +164,8 @@ export function printCommandResult(result: CommandResult, tailLines = 12): void 
     .filter(line => line.trim() !== "");
 
   for (const line of lines.slice(-tailLines)) {
-    console.log(chalk.gray(`    │ ${line}`));
+    // A cor cinza envolve a linha; sanitizeOutputLine encerra as cores do próprio comando.
+    console.log(chalk.gray("    │ ") + sanitizeOutputLine(line));
   }
 }
 
@@ -189,7 +198,7 @@ export function printToolCallList(calls: StoredToolCall[]): void {
 
     const status = call.ok ? chalk.green("✓") : chalk.red("✗");
     const action = formatToolAction(call.tool, call.args);
-    const error = call.ok ? "" : chalk.red(` — ${call.error ?? "erro"}`);
+    const error = call.ok ? "" : chalk.red(` — ${escapeInvisible(call.error ?? "erro")}`);
 
     console.log(`  ${status} ${chalk.gray(`#${call.id}`)} ${action}${error}`);
   }
@@ -201,7 +210,7 @@ export function printToolCallDetail(call: StoredToolCall): void {
   console.log(chalk.bold(`\nCHAMADA #${call.id} · ${call.tool}\n`));
   console.log(chalk.gray(`  ${formatTime(call.createdAt)} · ${call.provider} · ${call.model} · etapa ${call.step}`));
   console.log(chalk.gray(`  ${call.durationMs} ms · saída: ${call.outputChars} caracteres`));
-  console.log(call.ok ? chalk.green("  Status: ok") : chalk.red(`  Status: erro — ${call.error ?? ""}`));
+  console.log(call.ok ? chalk.green("  Status: ok") : chalk.red(`  Status: erro — ${escapeInvisible(call.error ?? "")}`));
   console.log(chalk.bold("\n  Argumentos:"));
 
   for (const [key, value] of Object.entries(call.args)) {
@@ -211,7 +220,7 @@ export function printToolCallDetail(call: StoredToolCall): void {
     if (typeof value === "string" && value.includes("\n")) {
       console.log(chalk.cyan(`  ${key}:`));
       for (const line of text.split("\n")) {
-        console.log(chalk.gray("  │ ") + line);
+        console.log(chalk.gray("  │ ") + escapeInvisible(line));
       }
     } else {
       console.log(`${chalk.cyan(`  ${key}:`)} ${JSON.stringify(value)}`);
