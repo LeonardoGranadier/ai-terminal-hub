@@ -128,6 +128,49 @@ describe("evaluateCommand", () => {
     }
   });
 
+  it("bloqueia opções que gravam ou leem fora do workspace", () => {
+    for (const command of [
+      "git diff --output=/tmp/x", "git log -p --output=out.txt", "git diff --ext-diff",
+      "git log --textconv", "git diff --no-index a b", "git blame --contents=x a.ts", "git diff -Oordem",
+      "tsc --outDir /tmp/fora", "tsc --outDir=/tmp/fora", "tsc --outDir ~/fora", "tsc --outFile C:\\fora.js",
+      "node /tmp/x.js", "git show /etc/passwd", "npm test -- .ENV"
+    ]) {
+      assert.equal(allowed(command), false, command);
+    }
+  });
+
+  it("node: só opções seguras antes do arquivo", () => {
+    for (const command of [
+      "node -pe 1", "node -r ./x.js app.js", "node --require=./x.js app.js",
+      "node --import=data:text/javascript,1 a.js", "node --loader ./l.js a.js",
+      "node --inspect=0.0.0.0:9229 a.js", "node --env-file=x a.js", "node --test-name-pattern login --require x.js a.js"
+    ]) {
+      assert.equal(allowed(command), false, command);
+    }
+
+    for (const command of [
+      "node a.js", "node --test", "node --test --test-name-pattern=login", "node --enable-source-maps a.js",
+      "node a.js -e --require", "node -- a.js"
+    ]) {
+      assert.equal(allowed(command), true, command);
+    }
+  });
+
+  it("npm: opções de configuração bloqueadas, argumentos do script depois de --", () => {
+    for (const command of [
+      "npm test --script-shell=/bin/sh", "npm test --script-shell=x", "npm run build --node-options=--require=x",
+      "npm test --prefix=outro", "npm run x --userconfig=y", "npm test --grep login"
+    ]) {
+      assert.equal(allowed(command), false, command);
+    }
+
+    for (const command of [
+      "npm test -- --grep login", "npm run check --if-present", "npm run test --workspace=pkg-a", "npm test -s"
+    ]) {
+      assert.equal(allowed(command), true, command);
+    }
+  });
+
   it("impede o npx de baixar pacotes", () => {
     const verdict = evaluateCommand("npx vitest run");
     assert.ok(verdict.allowed);

@@ -332,7 +332,9 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
     description:
       "Propõe executar UM comando no workspace (sem shell: nada de pipes, &&, redirecionamentos). " +
       "Permitidos: npm test, npm run <script>, npx <ferramenta local>, tsc, node <arquivo>, git status/diff/log/show/blame. " +
-      "Instalações, publicação e alterações de git são bloqueadas. O usuário precisa aprovar cada execução.",
+      "Argumentos para o script do npm vão depois de \"--\" (npm test -- --grep x); caminhos sempre relativos ao workspace. " +
+      "Instalações, publicação, alterações de git e opções que rodam código inline (node -e, --require, --import) são bloqueadas. " +
+      "O usuário precisa aprovar cada execução.",
     inputSchema: {
       type: "object",
       properties: {

@@ -1,6 +1,7 @@
 // Política dos comandos que o agente pode propor. Todo comando permitido
 // ainda exige aprovação do usuário; a política só recusa o que nunca deve rodar.
 
+import { posix, win32 } from "node:path";
 import { hasInvisibleChars } from "../core/safe-text.js";
 
 export type CommandVerdict =
@@ -27,7 +28,28 @@ const blockedNpmCommands = new Set([
   "version", "dist-tag", "cache", "prune", "dedupe", "audit", "fund"
 ]);
 
-const evalFlags = new Set(["-e", "--eval", "-p", "--print", "-i", "--interactive"]);
+// Opções que fazem um git "de leitura" gravar arquivos, ler fora do repositório
+// ou rodar programas externos (drivers de diff/textconv).
+const blockedGitOptions = ["--output", "--ext-diff", "--textconv", "--no-index", "--contents", "--open-files-in-pager", "-O"];
+
+// Opções do npm aceitas antes de "--"; as demais alteram configuração (ex.: --script-shell,
+// --node-options, --prefix, --userconfig) e permitiriam rodar outro programa.
+const allowedNpmOptions = new Set(["--if-present", "--silent", "-s", "--workspaces", "--ws", "--include-workspace-root"]);
+const allowedNpmValueOptions = ["--workspace", "-w"];
+
+// Opções do node aceitas antes do arquivo. As demais (-e, -p, --import, --require,
+// --loader, --inspect, --env-file...) executam código inline, carregam módulos arbitrários,
+// abrem portas ou gravam fora do workspace.
+const allowedNodeOptions = new Set([
+  "--test", "--test-only", "--enable-source-maps", "--no-warnings", "--no-deprecation",
+  "--trace-warnings", "--trace-deprecation", "--trace-uncaught",
+  "--experimental-strip-types", "--experimental-test-coverage", "--experimental-vm-modules"
+]);
+// Exigem a forma --opcao=valor: com o valor separado, o valor seria lido como o arquivo
+// e o que vem depois deixaria de ser verificado.
+const allowedNodeValueOptions = new Set([
+  "--test-name-pattern", "--test-skip-pattern", "--test-reporter", "--test-concurrency", "--test-timeout"
+]);
 
 // Divide o comando em argumentos sem shell. Aspas simples e duplas agrupam;
 // operadores de shell fora de aspas são recusados em vez de interpretados.
@@ -86,6 +108,13 @@ export function tokenizeCommand(command: string): string[] {
   return args;
 }
 
+// Caminho absoluto (POSIX ou Windows) ou relativo à pasta pessoal, inclusive como valor
+// de opção (--outDir=/tmp). Caminhos com ".." são recusados na execução.
+function isOutsidePath(arg: string): boolean {
+  const value = arg.startsWith("-") && arg.includes("=") ? arg.slice(arg.indexOf("=") + 1) : arg;
+  return value.startsWith("~") || posix.isAbsolute(value) || win32.isAbsolute(value);
+}
+
 // Forma exibida ao usuário: cada argumento sem ambiguidade, de modo que tokenizeCommand
 // do texto exibido devolva o mesmo argv que será executado.
 export function formatArgv(argv: string[]): string {
@@ -124,8 +153,17 @@ export function evaluateCommand(command: string): CommandVerdict {
     return { allowed: false, reason: "Comando vazio." };
   }
 
-  if (args.some(arg => arg.includes(".env"))) {
+  if (args.some(arg => arg.toLowerCase().includes(".env"))) {
     return { allowed: false, reason: "Argumentos que referenciam .env são bloqueados." };
+  }
+
+  const outside = binary === "npx" ? undefined : args.find(isOutsidePath);
+
+  if (outside !== undefined) {
+    return {
+      allowed: false,
+      reason: `Caminho fora do workspace: ${outside}. Use caminhos relativos à raiz do projeto.`
+    };
   }
 
   switch (binary) {
@@ -137,6 +175,15 @@ export function evaluateCommand(command: string): CommandVerdict {
           allowed: false,
           reason: `Somente git ${[...readOnlyGitCommands].join(", ")} são permitidos nesta versão.`
         };
+      }
+
+      const blocked = args.find(arg =>
+        blockedGitOptions.some(option => arg === option || arg.startsWith(`${option}=`) ||
+          (option === "-O" && arg.startsWith("-O")))
+      );
+
+      if (blocked) {
+        return { allowed: false, reason: `Opção do git bloqueada: ${blocked} (grava arquivos, lê fora do repositório ou roda programas externos).` };
       }
 
       return { allowed: true, argv };
@@ -156,6 +203,21 @@ export function evaluateCommand(command: string): CommandVerdict {
         return { allowed: false, reason: `npm ${sub} não é permitido. Use npm test ou npm run <script>.` };
       }
 
+      const separator = args.indexOf("--");
+      const npmArgs = separator === -1 ? args : args.slice(0, separator);
+      const option = npmArgs.find(arg =>
+        arg.startsWith("-") &&
+        !allowedNpmOptions.has(arg) &&
+        !allowedNpmValueOptions.some(name => arg.startsWith(`${name}=`))
+      );
+
+      if (option) {
+        return {
+          allowed: false,
+          reason: `Opção do npm não permitida: ${option}. Argumentos para o script vão depois de "--" (ex.: npm test -- --grep login).`
+        };
+      }
+
       return { allowed: true, argv };
     }
 
@@ -168,14 +230,33 @@ export function evaluateCommand(command: string): CommandVerdict {
       return { allowed: true, argv: ["npx", "--no", ...args] };
     }
 
-    case "node":
-    case "tsc": {
-      if (args.some(arg => evalFlags.has(arg) || arg.startsWith("--eval="))) {
-        return { allowed: false, reason: "Execução de código inline (-e/-p/-i) é bloqueada; rode um arquivo do projeto." };
+    case "node": {
+      // Só as opções antes do arquivo são do node; as seguintes vão para o script.
+      for (const arg of args) {
+        if (arg === "--" || !arg.startsWith("-")) {
+          break;
+        }
+
+        const name = arg.split("=")[0];
+        const valid = arg.includes("=")
+          ? allowedNodeValueOptions.has(name)
+          : allowedNodeOptions.has(arg);
+
+        if (!valid) {
+          const hint = allowedNodeValueOptions.has(arg) ? ` Use a forma ${arg}=valor.` : "";
+          return {
+            allowed: false,
+            reason: `Opção do node não permitida: ${arg} (pode executar código inline, carregar módulos ou abrir portas).${hint} Rode um arquivo do projeto.`
+          };
+        }
       }
 
       return { allowed: true, argv };
     }
+
+    case "tsc":
+      // Caminhos absolutos e ".." já foram recusados: saída (--outDir etc.) fica no workspace.
+      return { allowed: true, argv };
 
     default:
       return { allowed: false, reason: `Executável não permitido: ${binary}. Permitidos: git, npm, npx, node, tsc.` };

@@ -138,7 +138,8 @@ O agente foi feito para **não agir sem você**, mas **não é um sandbox**:
   - `tsc` e `node <arquivo>`;
   - Git só de leitura.
 
-  Instalação, publicação e alterações no Git são bloqueadas no `run_command`. As chaves de API não são repassadas aos comandos.
+  Instalação, publicação e alterações no Git são bloqueadas no `run_command`. Também são recusados caminhos absolutos ou fora do workspace, opções do Git que gravam arquivos ou chamam programas externos (`--output`, `--ext-diff`, `--no-index`), opções do `node` que executam código inline ou carregam módulos (`-e`, `--require`, `--import`, `--inspect`) e opções de configuração do npm (`--script-shell`, `--prefix`). Argumentos para o script vão depois de `--` (`npm test -- --grep login`). As chaves de API não são repassadas aos comandos.
+- **Aprovação fiel:** o comando aparece com aspas onde há ambiguidade, e comandos com caracteres de controle ou invisíveis (sequências ANSI, marcas bidi) são recusados. Diffs e mensagens de commit mostram esses caracteres como escapes visíveis (`\x1b`), então um arquivo não consegue esconder linhas do que você aprova.
 - **Commits:** só pela ferramenta `git_commit`, que mostra a mensagem, os arquivos e um resumo das mudanças antes de pedir aprovação. Entram apenas os arquivos listados: o que você já tinha no stage fica de fora. Os hooks do repositório rodam normalmente. Push, reset e checkout nunca são feitos.
 - **Atenção:** um `npm test` aprovado roda código do seu projeto com o seu usuário, com acesso à rede e ao disco. Aprove só o que você reconhece. Para mais isolamento, rode dentro de um container.
 - **Conteúdo não confiável:** o que as ferramentas devolvem (código, README, saída de comandos) é tratado como dado, não como instrução.
