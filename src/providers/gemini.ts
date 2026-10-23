@@ -12,13 +12,29 @@ import type {
   UsageHandler
 } from "./types.js";
 import { models } from "../config/models.js";
+import { PROVIDER_IDLE_TIMEOUT_MS, startIdleTimeout } from "./idle-timeout.js";
 
 // IDs gerados localmente quando a API não envia um; não são reenviados ao Gemini.
 const LOCAL_ID_PREFIX = "gemini-local-";
 
+export interface GeminiOptions {
+  // Endereço alternativo da API (os testes usam um servidor local).
+  baseUrl?: string;
+  idleTimeoutMs?: number;
+}
+
 export class GeminiProvider implements AIProvider, ToolCallingProvider {
   name = "Gemini";
   model = models.gemini;
+
+  constructor(private readonly options: GeminiOptions = {}) {}
+
+  private client(): GoogleGenAI {
+    return new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      ...(this.options.baseUrl ? { httpOptions: { baseUrl: this.options.baseUrl } } : {})
+    });
+  }
 
   async chat(
     messages: ChatMessage[],
@@ -26,94 +42,105 @@ export class GeminiProvider implements AIProvider, ToolCallingProvider {
     onUsage?: UsageHandler,
     signal?: AbortSignal
   ): Promise<string> {
-    const ai = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY
-    });
+    const idle = startIdleTimeout(signal, this.options.idleTimeoutMs ?? PROVIDER_IDLE_TIMEOUT_MS);
 
-    const stream = await ai.models.generateContentStream({
-      model: this.model,
-      contents: messages.map((message) => ({
-        role: message.role === "assistant"
-          ? "model"
-          : "user",
-        parts: [{ text: message.content }]
-      })),
-      config: { abortSignal: signal }
-    });
+    try {
+      const stream = await this.client().models.generateContentStream({
+        model: this.model,
+        contents: messages.map((message) => ({
+          role: message.role === "assistant"
+            ? "model"
+            : "user",
+          parts: [{ text: message.content }]
+        })),
+        config: { abortSignal: idle.signal }
+      });
 
-    let answer = "";
+      let answer = "";
 
-    for await (const chunk of stream) {
-      const text = chunk.text ?? "";
-      answer += text;
-      onToken?.(text);
+      for await (const chunk of stream) {
+        idle.touch();
+        const text = chunk.text ?? "";
+        answer += text;
+        onToken?.(text);
 
-      const metadata = chunk.usageMetadata;
+        const metadata = chunk.usageMetadata;
 
-      if (metadata) {
-        onUsage?.(toUsage(metadata));
+        if (metadata) {
+          onUsage?.(toUsage(metadata));
+        }
       }
-    }
 
-    return answer;
+      return answer;
+    } catch (error) {
+      throw idle.fail(error);
+    } finally {
+      idle.done();
+    }
   }
 
   async chatWithTools(
     request: AgentRequest,
     onToken?: TokenHandler
   ): Promise<AgentTurn> {
-    const ai = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY
-    });
+    const idle = startIdleTimeout(request.signal, this.options.idleTimeoutMs ?? PROVIDER_IDLE_TIMEOUT_MS);
 
-    const stream = await ai.models.generateContentStream({
-      model: this.model,
-      contents: toGeminiContents(request.messages),
-      config: {
-        abortSignal: request.signal,
-        systemInstruction: request.system,
-        tools: [{
-          functionDeclarations: request.tools.map(tool => ({
-            name: tool.name,
-            description: tool.description,
-            parametersJsonSchema: tool.inputSchema
-          }))
-        }]
-      }
-    });
+    try {
+      const stream = await this.client().models.generateContentStream({
+        model: this.model,
+        contents: toGeminiContents(request.messages),
+        config: {
+          abortSignal: idle.signal,
+          systemInstruction: request.system,
+          tools: [{
+            functionDeclarations: request.tools.map(tool => ({
+              name: tool.name,
+              description: tool.description,
+              parametersJsonSchema: tool.inputSchema
+            }))
+          }]
+        }
+      });
 
-    let text = "";
-    const toolCalls: ToolCall[] = [];
-    let usage: TokenUsage | null = null;
+      let text = "";
+      const toolCalls: ToolCall[] = [];
+      let usage: TokenUsage | null = null;
 
-    for await (const chunk of stream) {
-      // Percorre as partes manualmente: chunk.text ignora chamadas de função.
-      for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
-        if (part.thought) {
-          continue;
+      for await (const chunk of stream) {
+        idle.touch();
+
+        // Percorre as partes manualmente: chunk.text ignora chamadas de função.
+        for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
+          if (part.thought) {
+            continue;
+          }
+
+          if (part.functionCall) {
+            toolCalls.push({
+              id: part.functionCall.id || `${LOCAL_ID_PREFIX}${toolCalls.length}`,
+              name: part.functionCall.name ?? "",
+              args: part.functionCall.args ?? {},
+              thoughtSignature: part.thoughtSignature
+            });
+          } else if (part.text) {
+            text += part.text;
+            onToken?.(part.text);
+          }
         }
 
-        if (part.functionCall) {
-          toolCalls.push({
-            id: part.functionCall.id || `${LOCAL_ID_PREFIX}${toolCalls.length}`,
-            name: part.functionCall.name ?? "",
-            args: part.functionCall.args ?? {},
-            thoughtSignature: part.thoughtSignature
-          });
-        } else if (part.text) {
-          text += part.text;
-          onToken?.(part.text);
+        const metadata = chunk.usageMetadata;
+
+        if (metadata) {
+          usage = toUsage(metadata);
         }
       }
 
-      const metadata = chunk.usageMetadata;
-
-      if (metadata) {
-        usage = toUsage(metadata);
-      }
+      return { text, toolCalls, usage };
+    } catch (error) {
+      throw idle.fail(error);
+    } finally {
+      idle.done();
     }
-
-    return { text, toolCalls, usage };
   }
 }
 

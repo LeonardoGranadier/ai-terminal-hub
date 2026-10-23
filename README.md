@@ -181,6 +181,7 @@ Estrutura de `src/`:
 - O agente responde em português do Brasil. Depois de cada rodada de ferramentas vai um lembrete curto de idioma (cerca de 30 tokens por etapa), no fim da mensagem, para não quebrar o cache.
 - Em tarefas longas, os resultados antigos de ferramentas e os argumentos longos de chamadas antigas (`content`, `old_text`/`new_text`) viram um aviso curto, e o agente precisa ler de novo se precisar. A compactação só acontece quando economiza ao menos 25% do orçamento, para não perder o cache por pouco.
 - Erros temporários das APIs (429, 5xx) são tentados de novo até 3 vezes, mas só antes de a resposta começar a aparecer. Quando a API pede uma espera, ela é respeitada; cota esgotada (por exemplo, o limite diário do Gemini gratuito ou a OpenAI sem créditos) não é repetida, e a mensagem diz quando tentar de novo.
+- Se o Gemini aceitar a conexão e parar de enviar dados por 2 minutos, a requisição é encerrada e conta como erro temporário. O relógio recomeça a cada trecho recebido, então respostas longas não são cortadas. Os SDKs da OpenAI e da Anthropic, usados também pelo DeepSeek e pelo Grok, já têm tempo limite próprio (10 minutos por requisição).
 
 ## Planos
 
