@@ -18,12 +18,16 @@ import {
 } from "./tool-registry.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 import { createHash } from "node:crypto";
+import { basename } from "node:path";
+import { WORKSPACE_TOKEN } from "./tool-registry.js";
 import type { PendingChange } from "../tools/edit-file.js";
 
 export function buildSystemPrompt(workspace: ProjectContext): string {
   return [
     "Você é o Coding Agent do AI Terminal Hub, trabalhando em um projeto local.",
-    `Raiz do workspace: ${workspace.root}`,
+    // Só o nome da pasta: o caminho completo expõe o nome do usuário e não é necessário,
+    // já que as ferramentas usam caminhos relativos.
+    `Workspace: pasta "${basename(workspace.root)}". Use caminhos relativos a ela nas ferramentas; nas saídas, ela aparece como ${WORKSPACE_TOKEN} e a pasta pessoal como ~.`,
     "",
     "Idioma: escreva todo texto visível ao usuário em português do Brasil, inclusive as frases curtas antes ou entre chamadas de ferramentas (ex.: \"Vou procurar o componente...\"). Mantenha no original apenas código, nomes de arquivos, identificadores e mensagens de erro citadas literalmente.",
     "",

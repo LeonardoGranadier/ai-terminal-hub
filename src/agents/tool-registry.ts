@@ -20,6 +20,7 @@ import {
   runWorkspaceCommand,
   type CommandResult
 } from "../tools/run-command.js";
+import { homedir } from "node:os";
 import { loadSettings } from "../config/settings.js";
 import { redactSecrets } from "../core/secret-scan.js";
 import {
@@ -87,8 +88,44 @@ export interface Tool extends ToolDefinition {
 // Limite de caracteres devolvidos ao modelo por chamada.
 export const MAX_TOOL_OUTPUT = 20_000;
 
+// Caminhos locais nas saídas (stack traces, mensagens de erro) trocados por marcadores:
+// o modelo não precisa deles e eles expõem o nome do usuário.
+export const WORKSPACE_TOKEN = "<workspace>";
+
+export function maskLocalPaths(text: string, root: string, home = homedir()): string {
+  const replacements: [string, string][] = [];
+
+  for (const [path, token] of [[root, WORKSPACE_TOKEN], [home, "~"]] as const) {
+    // A pasta raiz do sistema ("/") ou vazia não é mascarada.
+    if (path.length > 3) {
+      replacements.push([path, token]);
+
+      // No Windows, as saídas trazem o mesmo caminho com "\\" ou com "/".
+      if (path.includes("\\")) {
+        replacements.push([path.replaceAll("\\", "/"), token]);
+      }
+    }
+  }
+
+  // O caminho mais longo primeiro: o workspace costuma estar dentro da pasta pessoal.
+  replacements.sort((a, b) => b[0].length - a[0].length);
+
+  // Só o caminho inteiro: /home/ana não pode virar marcador dentro de /home/anabela.
+  return replacements.reduce((result, [path, token]) => {
+    const escaped = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return result.replace(new RegExp(`${escaped}(?![\\w.-])`, "g"), token);
+  }, text);
+}
+
 export class ToolRegistry {
   private readonly tools = new Map<string, Tool>();
+
+  // Com root, caminhos locais são mascarados nas saídas e nos erros.
+  constructor(private readonly root?: string) {}
+
+  private mask(text: string): string {
+    return this.root ? maskLocalPaths(text, this.root) : text;
+  }
 
   register(tool: Tool): void {
     this.tools.set(tool.name, tool);
@@ -131,10 +168,14 @@ export class ToolRegistry {
       // Mensagens de erro também vão ao modelo (ex.: stderr do git commit).
       if (error instanceof Error && !(error instanceof AgentCancelledError) && !(error instanceof ToolDeniedError)) {
         const redacted = redactSecrets(error.message);
+        const masked = this.mask(redacted.text);
 
         if (redacted.count > 0) {
           context.onSecretsRedacted?.(name, redacted.count, redacted.kinds);
-          throw new Error(redacted.text);
+        }
+
+        if (masked !== error.message) {
+          throw new Error(masked);
         }
       }
 
@@ -143,10 +184,10 @@ export class ToolRegistry {
 
     // Antes de truncar: um bloco de chave cortado ao meio ainda seria detectado,
     // mas assim a contagem informada ao usuário é a do conteúdo inteiro.
-    const redacted = redactSecrets(output);
+    const redacted = redactSecrets(this.mask(output));
 
     if (redacted.count === 0) {
-      return truncate(output);
+      return truncate(redacted.text);
     }
 
     context.onSecretsRedacted?.(name, redacted.count, redacted.kinds);
@@ -239,7 +280,7 @@ export function numberLines(
 }
 
 export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
-  const registry = new ToolRegistry();
+  const registry = new ToolRegistry(workspace.root);
   const maxListed = 500;
 
   registry.register({

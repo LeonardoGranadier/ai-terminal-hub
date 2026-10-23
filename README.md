@@ -153,7 +153,7 @@ O AI Terminal Hub não tem servidor próprio nem telemetria. A única comunicaç
 ### O que vai para o provedor
 
 - Suas mensagens. No modo agente, também as últimas 12 mensagens da conversa e um resumo de uma linha dos pedidos mais antigos.
-- As instruções do agente, que incluem o caminho completo da pasta do projeto (por exemplo, `/home/<usuário>/projetos/site`).
+- As instruções do agente, que incluem só o nome da pasta do projeto. Nas saídas das ferramentas (stack traces, mensagens de erro), o caminho completo do projeto vira `<workspace>` e a pasta pessoal vira `~`, para não expor o nome do seu usuário.
 - O que as ferramentas devolvem: trechos de arquivos lidos, resultados de busca, lista de arquivos, `git status`/`diff`/`log` e a saída dos comandos que você aprovar. Segredos reconhecidos são omitidos antes do envio (veja [Segurança](#segurança)).
 - O que o próprio modelo escreveu nas chamadas de ferramentas, como o conteúdo de uma edição proposta.
 
