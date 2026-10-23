@@ -53,6 +53,7 @@ import {
 } from "../database/tool-log.js";
 import { randomUUID } from "node:crypto";
 import { InterruptController } from "./interrupts.js";
+import { escapeInvisible } from "../core/safe-text.js";
 import { reflowSubmittedLine } from "./input-reflow.js";
 import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
@@ -236,6 +237,8 @@ function agentSummary(result: AgentRunResult): string {
 }
 
 // Pede aprovação explícita; qualquer resposta diferente de "s" ou "c" nega.
+// Todo texto vindo do modelo, de arquivos ou do git passa por escapeInvisible:
+// o usuário precisa ver exatamente o que aprova.
 async function askApproval(
   interrupts: InterruptController,
   request: ApprovalRequest,
@@ -244,29 +247,30 @@ async function askApproval(
   if (request.kind === "file") {
     const { change } = request;
     const title = change.kind === "create"
-      ? `Criar arquivo ${change.path}`
-      : `Alterar ${change.path}`;
+      ? `Criar arquivo ${escapeInvisible(change.path)}`
+      : `Alterar ${escapeInvisible(change.path)}`;
 
     console.log(chalk.yellow(`\n⚠ ${title}\n`));
     printDiff(change.diff);
   } else if (request.kind === "commit") {
     const { plan } = request;
+    const message = escapeInvisible(plan.message);
 
     console.log(chalk.yellow("\n⚠ Criar commit\n"));
-    console.log(chalk.bold(`  ${plan.message.split("\n")[0]}`));
+    console.log(chalk.bold(`  ${message.split("\n")[0]}`));
 
-    for (const line of plan.message.split("\n").slice(1)) {
+    for (const line of message.split("\n").slice(1)) {
       console.log(chalk.gray(`  ${line}`));
     }
 
     console.log();
 
     for (const line of plan.status) {
-      console.log(chalk.cyan(`  ${line}`));
+      console.log(chalk.cyan(`  ${escapeInvisible(line)}`));
     }
 
     if (plan.stat) {
-      console.log(chalk.gray(plan.stat.split("\n").map(line => `  ${line}`).join("\n")));
+      console.log(chalk.gray(escapeInvisible(plan.stat).split("\n").map(line => `  ${line}`).join("\n")));
     }
 
     console.log(chalk.gray(
@@ -274,8 +278,8 @@ async function askApproval(
     ));
   } else {
     console.log(chalk.yellow("\n⚠ Executar comando\n"));
-    console.log(chalk.bold(`  $ ${request.command}`));
-    console.log(chalk.gray(`  Diretório: ${request.cwd}`));
+    console.log(chalk.bold(`  $ ${escapeInvisible(request.command)}`));
+    console.log(chalk.gray(`  Diretório: ${escapeInvisible(request.cwd)}`));
     console.log(chalk.gray(`  Tempo limite: ${Math.round(request.timeoutMs / 1000)} s`));
     console.log(chalk.gray(
       "  Scripts do projeto rodam com o seu usuário, sem sandbox (chaves de API não são repassadas)."

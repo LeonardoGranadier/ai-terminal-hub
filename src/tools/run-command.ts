@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ProjectContext } from "../workspace/project-context.js";
+import { formatArgv } from "./command-policy.js";
 
 const allowedBinaries = new Set(["git", "npm", "npx", "node", "tsc"]);
 
@@ -170,7 +171,7 @@ export function spawnWorkspaceCommand(
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
       resolvePromise({
-        command: [binary, ...args].join(" "),
+        command: formatArgv([binary, ...args]),
         // Só o fim é aparado: espaços iniciais têm significado (ex.: " M" no git status).
         stdout: stdout.trimEnd(),
         stderr: stderr.trimEnd(),

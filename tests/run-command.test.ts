@@ -10,6 +10,7 @@ import {
 } from "../src/agents/tool-registry.js";
 import {
   evaluateCommand,
+  formatArgv,
   tokenizeCommand
 } from "../src/tools/command-policy.js";
 import { buildCommandEnv, resolveExecutable } from "../src/tools/run-command.js";
@@ -67,6 +68,41 @@ describe("tokenizeCommand", () => {
     }
     assert.throws(() => tokenizeCommand(`node "a.js`), /Aspas/);
   });
+
+  it("recusa caracteres de controle e invisíveis, mesmo entre aspas", () => {
+    for (const command of [
+      "node evil.js \"\x1b[2K\x1b[1G  $ npm test\"",
+      "node evil.js \x1b[8m--inspect",
+      "node \u202esj.live",
+      "npm\u200b test",
+      "node a.js\x00"
+    ]) {
+      assert.throws(() => tokenizeCommand(command), /caracteres de controle/, JSON.stringify(command));
+      assert.equal(evaluateCommand(command).allowed, false, JSON.stringify(command));
+    }
+  });
+});
+
+describe("formatArgv", () => {
+  it("mantém argumentos simples e põe aspas no que seria ambíguo", () => {
+    assert.equal(formatArgv(["npm", "run", "check"]), "npm run check");
+    assert.equal(formatArgv(["node", "a b.js"]), "node 'a b.js'");
+    assert.equal(formatArgv(["node", "a.js", ""]), "node a.js ''");
+    assert.equal(formatArgv(["node", "it's"]), `node "it's"`);
+  });
+
+  it("o texto exibido volta exatamente ao mesmo argv", () => {
+    for (const argv of [
+      ["node", "a b.js"],
+      ["npm", "test", "--", "--grep", "login button"],
+      ["node", "a.js", ""],
+      ["node", "it's", `say "x"`],
+      ["node", `it's "x"`],
+      ["node", "C:\\dir\\a.js", "$HOME"]
+    ]) {
+      assert.deepEqual(tokenizeCommand(formatArgv(argv)), argv, JSON.stringify(argv));
+    }
+  });
 });
 
 describe("evaluateCommand", () => {
@@ -108,6 +144,15 @@ describe("run_command", () => {
     assert.ok(requests[0].kind === "command" && requests[0].command === "node ok.js");
     assert.match(output, /exit code 0/);
     assert.match(output, /tudo certo/);
+  });
+
+  it("mostra na aprovação o argumento com espaço entre aspas", async () => {
+    writeFileSync(join(root, "com espaço.js"), "console.log('ok');\n");
+    const { promise, requests } = run(`node "com espaço.js"`);
+    const output = await promise;
+
+    assert.ok(requests[0].kind === "command" && requests[0].command === "node 'com espaço.js'");
+    assert.match(output, /\$ node 'com espaço\.js'/);
   });
 
   it("reporta falha com exit code diferente de zero", async () => {

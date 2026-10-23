@@ -2,6 +2,7 @@ import chalk from "chalk";
 import { homedir } from "node:os";
 import { stdout } from "node:process";
 import type { CommandResult } from "../tools/run-command.js";
+import { escapeInvisible } from "../core/safe-text.js";
 import type { StoredToolCall } from "../database/tool-log.js";
 
 const LOGO = [
@@ -118,8 +119,9 @@ export function formatToolAction(
   }
 }
 
+// O diff vem de conteúdo proposto pelo modelo: escapes ANSI nele poderiam esconder linhas.
 export function printDiff(diff: string): void {
-  for (const line of diff.split("\n")) {
+  for (const line of escapeInvisible(diff).split("\n")) {
     if (line.startsWith("+++") || line.startsWith("---")) {
       console.log(chalk.bold(line));
     } else if (line.startsWith("@@")) {

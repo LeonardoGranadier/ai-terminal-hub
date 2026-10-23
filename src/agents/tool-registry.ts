@@ -15,7 +15,7 @@ import {
   prepareEdit,
   type PendingChange
 } from "../tools/edit-file.js";
-import { evaluateCommand } from "../tools/command-policy.js";
+import { evaluateCommand, formatArgv } from "../tools/command-policy.js";
 import {
   runWorkspaceCommand,
   type CommandResult
@@ -347,7 +347,7 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
         throw new Error(`Comando bloqueado pela política: ${verdict.reason}`);
       }
 
-      const command = verdict.argv.join(" ");
+      const command = formatArgv(verdict.argv);
       const timeoutMs = loadSettings().commandTimeoutMs;
       const decision = context.approve
         ? await context.approve({ kind: "command", command, cwd: workspace.root, timeoutMs })

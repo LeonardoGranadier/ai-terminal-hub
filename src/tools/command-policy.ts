@@ -1,6 +1,8 @@
 // Política dos comandos que o agente pode propor. Todo comando permitido
 // ainda exige aprovação do usuário; a política só recusa o que nunca deve rodar.
 
+import { hasInvisibleChars } from "../core/safe-text.js";
+
 export type CommandVerdict =
   | { allowed: true; argv: string[] }
   | { allowed: false; reason: string };
@@ -30,6 +32,11 @@ const evalFlags = new Set(["-e", "--eval", "-p", "--print", "-i", "--interactive
 // Divide o comando em argumentos sem shell. Aspas simples e duplas agrupam;
 // operadores de shell fora de aspas são recusados em vez de interpretados.
 export function tokenizeCommand(command: string): string[] {
+  // Mesmo entre aspas: o comando aprovado precisa ser exatamente o que aparece na tela.
+  if (hasInvisibleChars(command)) {
+    throw new Error("O comando contém caracteres de controle ou invisíveis (ex.: sequências ANSI, marcas bidi).");
+  }
+
   const args: string[] = [];
   let current = "";
   let quote: "'" | "\"" | null = null;
@@ -77,6 +84,29 @@ export function tokenizeCommand(command: string): string[] {
   }
 
   return args;
+}
+
+// Forma exibida ao usuário: cada argumento sem ambiguidade, de modo que tokenizeCommand
+// do texto exibido devolva o mesmo argv que será executado.
+export function formatArgv(argv: string[]): string {
+  return argv.map(quoteArg).join(" ");
+}
+
+function quoteArg(arg: string): string {
+  if (/^[A-Za-z0-9_@%+=:,./\\-]+$/.test(arg)) {
+    return arg;
+  }
+
+  if (!arg.includes("'")) {
+    return `'${arg}'`;
+  }
+
+  if (!arg.includes("\"")) {
+    return `"${arg}"`;
+  }
+
+  // Tem os dois tipos de aspas: concatena trechos, como no shell ('a'"'"'b').
+  return arg.split("'").map(part => `'${part}'`).join(`"'"`);
 }
 
 export function evaluateCommand(command: string): CommandVerdict {
