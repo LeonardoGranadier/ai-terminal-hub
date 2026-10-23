@@ -58,6 +58,8 @@ import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
 import { helpText } from "./commands.js";
 import { loadSettings } from "../config/settings.js";
+import { userEnvPath } from "../config/paths.js";
+import { dbPath, migratedFrom } from "../database/connection.js";
 import {
   EFFORT_LEVELS,
   getClaudeEffort,
@@ -377,7 +379,7 @@ export async function startTerminal(): Promise<void> {
   if (available.length === 0) {
     printBanner(workspace.root, []);
     console.log(chalk.red(
-      "Nenhuma API configurada. Preencha as chaves no .env do AI Terminal Hub."
+      `Nenhuma API configurada. Preencha a chave de pelo menos um provedor em ${userEnvPath()}`
     ));
     rl.close();
     return;
@@ -412,6 +414,12 @@ export async function startTerminal(): Promise<void> {
     conversation,
     "/help"
   ]);
+
+  if (migratedFrom) {
+    console.log(chalk.gray(
+      `Conversas e histórico do /undo copiados de ${migratedFrom} para ${dbPath}. O arquivo antigo foi mantido.\n`
+    ));
+  }
 
   if (journal.size() > 0) {
     console.log(chalk.gray(

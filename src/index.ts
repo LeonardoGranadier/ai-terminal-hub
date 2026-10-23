@@ -2,13 +2,12 @@
 
 
 import { config } from "dotenv";
-import { fileURLToPath } from "node:url";
-import { dirname, resolve } from "node:path";
+import { ensureUserEnv, legacyEnvPath, userEnvPath } from "./config/paths.js";
 
-const currentFile = fileURLToPath(import.meta.url);
-const projectRoot = resolve(dirname(currentFile), "..");
-
-config({ path: resolve(projectRoot, ".env"), quiet: true });
+// Variáveis do ambiente valem mais; depois o .env do usuário; por último o da instalação
+// (versões antigas e `npm run dev` no repositório).
+const createdEnv = ensureUserEnv();
+config({ path: [userEnvPath(), legacyEnvPath], quiet: true });
 
 // node:sqlite ainda é experimental e avisaria no meio da abertura da CLI.
 // Só esse aviso é omitido; os demais seguem para o stderr como de costume.
@@ -27,6 +26,10 @@ const [major, minor] = process.versions.node.split(".").map(Number);
 if (major < 22 || (major === 22 && minor < 5)) {
   console.error(`O AI Terminal Hub precisa do Node.js 22.5 ou superior (encontrado: ${process.versions.node}).`);
   process.exit(1);
+}
+
+if (createdEnv) {
+  console.log(`Configuração criada em ${createdEnv}. Preencha a chave de pelo menos um provedor.`);
 }
 
 const { startTerminal } = await import("./cli/terminal.js");

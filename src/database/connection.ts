@@ -1,17 +1,19 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const currentDir = dirname(fileURLToPath(import.meta.url));
-const projectRoot = resolve(currentDir, "../..");
-const dataDir = resolve(projectRoot, "data");
+import { dirname, join } from "node:path";
+import { appHome, legacyDbPath, PRIVATE_DIR } from "../config/paths.js";
+import { migrateLegacyDatabase } from "./legacy-migration.js";
 
 // AI_HUB_DB_PATH permite outro arquivo (ou ":memory:" nos testes).
-const dbPath = process.env.AI_HUB_DB_PATH || resolve(dataDir, "ai-hub.db");
+export const dbPath = process.env.AI_HUB_DB_PATH || join(appHome(), "ai-hub.db");
+
+// Banco trazido da pasta de instalação nesta execução (versões antigas guardavam lá).
+export const migratedFrom = !process.env.AI_HUB_DB_PATH && migrateLegacyDatabase(dbPath)
+  ? legacyDbPath
+  : null;
 
 if (dbPath !== ":memory:") {
-  mkdirSync(dirname(dbPath), { recursive: true });
+  mkdirSync(dirname(dbPath), { recursive: true, mode: PRIVATE_DIR });
 }
 
 export const db = new DatabaseSync(dbPath);

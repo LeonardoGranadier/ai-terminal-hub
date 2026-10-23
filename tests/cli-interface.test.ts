@@ -153,6 +153,8 @@ function startCli(): Session {
       DEEPSEEK_MODEL: "deepseek-flash",
       DEEPSEEK_BASE_URL: `http://127.0.0.1:${port}`,
       AI_HUB_DB_PATH: join(root, "teste.db"),
+      // Pasta do usuário isolada: nada é criado no home de quem roda os testes.
+      AI_HUB_HOME: join(root, "home"),
       FORCE_COLOR: "0"
     }
   });

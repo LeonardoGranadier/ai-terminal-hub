@@ -32,10 +32,19 @@ Revise com git diff. Para desfazer esta tarefa: /undo
 
 ```bash
 npm install
-cp .env.example .env   # preencha as chaves
 npm run build
 npm link               # disponibiliza o comando global ai-hub
 ```
+
+Na primeira execução, o `ai-hub` cria o arquivo de configuração na pasta do usuário e mostra o caminho. Preencha nele a chave de pelo menos um provedor:
+
+| Sistema | Pasta |
+|---|---|
+| Linux | `~/.config/ai-hub/` (ou `$XDG_CONFIG_HOME/ai-hub/`) |
+| macOS | `~/Library/Application Support/ai-hub/` |
+| Windows | `%APPDATA%\ai-hub\` |
+
+A mesma pasta guarda o banco SQLite (`ai-hub.db`) com conversas, consumo e o registro do `/undo`. Ela é criada com acesso só para o seu usuário. Para usar outra pasta, defina `AI_HUB_HOME`.
 
 Depois, em qualquer projeto:
 
@@ -44,9 +53,11 @@ cd ~/projetos/meu-site
 ai-hub
 ```
 
-A pasta onde você roda `ai-hub` vira o **workspace**: o agente só lê e escreve dentro dela. O `.env` e o banco SQLite ficam na pasta de instalação do AI Terminal Hub, não no seu projeto.
+A pasta onde você roda `ai-hub` vira o **workspace**: o agente só lê e escreve dentro dela. O `.env` e o banco SQLite ficam na pasta do usuário (acima), nunca no seu projeto.
 
 Para desenvolver sem build: `npm run dev`, que usa a pasta atual como workspace.
+
+Versões anteriores guardavam o `.env` e o banco na pasta de instalação. O `.env` de lá continua sendo lido quando não há um na pasta do usuário (útil com `npm run dev`), e o banco antigo (`data/ai-hub.db`) é copiado automaticamente para a pasta do usuário na primeira execução, sem apagar o original.
 
 ## Modos
 
@@ -95,6 +106,8 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 
 ## Configuração (`.env`)
 
+O arquivo fica na pasta do usuário (veja Instalação). Variáveis definidas no ambiente têm prioridade sobre ele.
+
 | Variável | Descrição |
 |---|---|
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY` | Chaves. Só os provedores com chave ficam disponíveis. |
@@ -107,7 +120,8 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 | `MAX_LIST_FILES` | Máximo de arquivos exibidos por `/files` (padrão: 100). |
 | `COMMAND_TIMEOUT_MS` | Tempo limite de cada comando (padrão: 120000). |
 | `DEEPSEEK_BASE_URL` | Endereço alternativo da API do DeepSeek, para um proxy compatível (padrão: `https://api.deepseek.com`). Os testes da interface usam essa variável para apontar para um servidor falso local. |
-| `AI_HUB_DB_PATH` | Caminho alternativo do banco SQLite (padrão: `data/ai-hub.db`). |
+| `AI_HUB_HOME` | Pasta do `.env` e do banco (padrão: a pasta do usuário, veja Instalação). Precisa estar no ambiente, não no `.env`. |
+| `AI_HUB_DB_PATH` | Caminho alternativo só do banco SQLite (padrão: `ai-hub.db` na pasta do usuário). |
 
 Os preços usados no custo estimado ficam em `src/config/pricing.ts`. São os preços públicos consultados em 21/10/2026, e o arquivo indica a fonte de cada um. A estimativa considera o cache de entrada informado pelo provedor, mas não outros descontos. No DeepSeek, usa o preço de pico, que é o mais alto. Modelos sem preço cadastrado mostram só os tokens.
 
@@ -162,7 +176,7 @@ Estrutura de `src/`:
 
 ## Limitações conhecidas
 
-- Para o `/undo` funcionar, o conteúdo original dos arquivos alterados pelo agente fica guardado no banco SQLite da instalação (`data/ai-hub.db`).
+- Para o `/undo` funcionar, o conteúdo original dos arquivos alterados pelo agente fica guardado no banco SQLite da pasta do usuário (`ai-hub.db`).
 - O agente recebe as últimas 12 mensagens da conversa; dos pedidos mais antigos, só um resumo de uma linha cada (até 20).
 - O agente responde em português do Brasil. Depois de cada rodada de ferramentas vai um lembrete curto de idioma (cerca de 30 tokens por etapa), no fim da mensagem, para não quebrar o cache.
 - Em tarefas longas, os resultados antigos de ferramentas e os argumentos longos de chamadas antigas (`content`, `old_text`/`new_text`) viram um aviso curto, e o agente precisa ler de novo se precisar. A compactação só acontece quando economiza ao menos 25% do orçamento, para não perder o cache por pouco.
