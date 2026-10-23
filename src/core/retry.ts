@@ -1,5 +1,5 @@
 import type { TokenHandler } from "../providers/types.js";
-import { isRetryableError } from "../providers/errors.js";
+import { isRetryableError, retryAfterMs } from "../providers/errors.js";
 
 export interface RetryInfo {
   attempt: number;
@@ -61,7 +61,9 @@ export async function withStreamingRetry<T>(
         throw error;
       }
 
-      const delayMs = Math.round(baseDelayMs * 2 ** (attempt - 1) * (0.8 + Math.random() * 0.4));
+      // Respeita a espera pedida pela API quando ela é maior que o recuo padrão.
+      const backoff = Math.round(baseDelayMs * 2 ** (attempt - 1) * (0.8 + Math.random() * 0.4));
+      const delayMs = Math.max(backoff, retryAfterMs(error) ?? 0);
       options.onRetry?.({ attempt: attempt + 1, maxAttempts, delayMs, error });
       await sleep(delayMs, options.signal);
     }
