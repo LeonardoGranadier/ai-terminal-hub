@@ -60,7 +60,8 @@ import { readProjectFile } from "../tools/read-file.js";
 import { hashContent } from "../tools/edit-file.js";
 import { helpText } from "./commands.js";
 import { loadSettings } from "../config/settings.js";
-import { getPolicy, isModelAllowed, isProviderAllowed, loadPolicy, modelsFor, setPolicy } from "../config/policy.js";
+import { getPolicy, isModelAllowed, isProviderAllowed, loadPolicy, minDefined, modelsFor, setPolicy } from "../config/policy.js";
+import { purgedCount, purgeOlderThan } from "../database/retention.js";
 import { appVersion, userEnvPath } from "../config/paths.js";
 import { AuditLog, auditText, auditToolArgs, expandAuditPath } from "../core/audit.js";
 import { dbPath, migratedFrom } from "../database/connection.js";
@@ -417,6 +418,29 @@ export async function startTerminal(): Promise<void> {
     console.error(chalk.gray("A política da empresa exige o registro de auditoria. Verifique a pasta ou fale com a equipe de TI."));
     process.exitCode = 1;
     return;
+  }
+
+  // Prazo do histórico local: o menor entre a política da empresa e o do usuário. Roda antes
+  // de carregar o /undo, para que cópias vencidas não voltem à memória.
+  const retentionDays = minDefined(policy.retentionDays, loadSettings().historyRetentionDays);
+
+  if (retentionDays !== null) {
+    try {
+      const report = purgeOlderThan(retentionDays);
+      audit.record("retention_purge", { days: retentionDays, ...report });
+
+      if (purgedCount(report) > 0) {
+        console.log(chalk.gray(
+          `Histórico local mantido por ${retentionDays} dia(s): apagados ${report.messages} mensagem(ns), ` +
+          `${report.undoTasks} tarefa(s) do /undo e ${report.toolCalls} registro(s) do /log mais antigos.`
+        ));
+      }
+    } catch (error) {
+      console.log(chalk.yellow(
+        `Aviso: não foi possível aplicar o prazo de ${retentionDays} dia(s) ao histórico local ` +
+        `(${error instanceof Error ? error.message : String(error)}). Tentaremos na próxima abertura.`
+      ));
+    }
   }
 
   const journal = new ChangeJournal({

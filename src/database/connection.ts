@@ -21,6 +21,8 @@ export const db = new DatabaseSync(dbPath);
 db.exec(`
   PRAGMA foreign_keys = ON;
   PRAGMA journal_mode = WAL;
+  -- Conteúdo apagado (/delete, prazo de retenção) é sobrescrito com zeros no arquivo.
+  PRAGMA secure_delete = ON;
 
   CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

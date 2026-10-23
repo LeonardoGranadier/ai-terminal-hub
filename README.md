@@ -120,6 +120,8 @@ O arquivo fica na pasta do usuário (veja Instalação). Variáveis definidas no
 | `MAX_FILE_BYTES` | Tamanho máximo de arquivo para leitura e edição (padrão: 100000). |
 | `MAX_LIST_FILES` | Máximo de arquivos exibidos por `/files` (padrão: 100). |
 | `COMMAND_TIMEOUT_MS` | Tempo limite de cada comando (padrão: 120000). |
+| `HISTORY_RETENTION_DAYS` | Dias que o histórico local (conversas, `/undo`, `/log`) é mantido; o mais antigo é apagado ao abrir a CLI (padrão: sem prazo). A política da empresa pode definir um prazo menor. |
+| `AI_HUB_POLICY` | Política adicional, que só aperta as regras da política do sistema (veja [Uso em empresas](#uso-em-empresas)). |
 | `DEEPSEEK_BASE_URL` | Endereço alternativo da API do DeepSeek, para um proxy compatível (padrão: `https://api.deepseek.com`). Os testes da interface usam essa variável para apontar para um servidor falso local. |
 | `AI_HUB_HOME` | Pasta do `.env` e do banco (padrão: a pasta do usuário, veja Instalação). Precisa estar no ambiente, não no `.env`. |
 | `AI_HUB_DB_PATH` | Caminho alternativo só do banco SQLite (padrão: `ai-hub.db` na pasta do usuário). |
@@ -169,13 +171,13 @@ Tudo fica na pasta do usuário (veja [Instalação](#instalação)), criada com 
 | Onde | O que guarda | Quanto |
 |---|---|---|
 | `.env` | Suas chaves e configurações (permissão `600`). | — |
-| `ai-hub.db` → conversas | Seus pedidos e as respostas finais, com a lista de arquivos alterados. As saídas das ferramentas não são guardadas. | Até você apagar |
+| `ai-hub.db` → conversas | Seus pedidos e as respostas finais, com a lista de arquivos alterados. As saídas das ferramentas não são guardadas. | Até você apagar, ou o prazo de retenção |
 | `ai-hub.db` → consumo | Tokens por modelo, para `/usage`, `/costs` e `/stats`. | Até você apagar |
-| `ai-hub.db` → `/undo` | **Conteúdo original completo** dos arquivos que o agente alterou, inclusive pelos comandos que você aprovou, e o caminho do projeto. | Últimas 20 tarefas por projeto |
-| `ai-hub.db` → `/log` | Argumentos de cada chamada de ferramenta (chaves conhecidas mascaradas, cortados em 2.000 caracteres), erros e o tamanho da saída, mas não a saída em si. | Últimas 500 chamadas por projeto |
+| `ai-hub.db` → `/undo` | **Conteúdo original completo** dos arquivos que o agente alterou, inclusive pelos comandos que você aprovou, e o caminho do projeto. | Últimas 20 tarefas por projeto, dentro do prazo de retenção |
+| `ai-hub.db` → `/log` | Argumentos de cada chamada de ferramenta (chaves conhecidas mascaradas, cortados em 2.000 caracteres), erros e o tamanho da saída, mas não a saída em si. | Últimas 500 chamadas por projeto, dentro do prazo de retenção |
 | Arquivo de auditoria (só com a política `auditLog`) | Quem fez o quê, onde e com qual provedor: caminhos, comandos, hashes e tokens, sem conteúdo (veja [Uso em empresas](#uso-em-empresas)). | Definido pela empresa |
 
-Para apagar: `/delete N` remove uma conversa e o consumo dela, e `/clear` limpa as mensagens da conversa atual. Para apagar tudo, inclusive o registro do `/undo` e o `/log`, feche a CLI e apague `ai-hub.db`.
+Para apagar: `/delete N` remove uma conversa e o consumo dela, e `/clear` limpa as mensagens da conversa atual. Com `HISTORY_RETENTION_DAYS` (ou `retentionDays` na política da empresa), o conteúdo mais antigo que o prazo é apagado sozinho ao abrir a CLI. O que é apagado é sobrescrito com zeros no arquivo do banco, em vez de só ser marcado como livre. Para apagar tudo, inclusive o registro do `/undo` e o `/log`, feche a CLI e apague `ai-hub.db`.
 
 ## Uso em container
 
@@ -255,7 +257,8 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
   "models": { "openai": ["gpt-5.5"], "anthropic": ["claude-opus-5-5"] },
   "baseUrls": { "openai": "https://llm-gateway.empresa.com/v1" },
   "runCommand": false,
-  "auditLog": "/var/log/ai-hub/{user}.jsonl"
+  "auditLog": "/var/log/ai-hub/{user}.jsonl",
+  "retentionDays": 30
 }
 ```
 
@@ -272,6 +275,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
   - `command_changes`, `secrets_redacted`, `undo`, `chat` e `task_error`.
 
   **Nunca entra conteúdo:** nem o pedido, nem o código, nem a resposta. Textos livres (old_text, buscas) viram só o tamanho, e erros e comandos passam pelo filtro de segredos. Se o arquivo não puder ser gravado, a CLI não abre; se a gravação falhar no meio da sessão, nenhum pedido novo vai ao provedor até a CLI ser reaberta.
+- **`retentionDays`**: prazo do histórico local. Ao abrir a CLI, apaga mensagens, cópias do `/undo` e registros do `/log` mais antigos que o prazo. A conversa expirada continua listada, sem título nem mensagens, para não perder o histórico de consumo de `/usage` e `/costs`, que só tem números. Se o usuário definir `HISTORY_RETENTION_DAYS`, vale o menor dos dois prazos.
 - **Chaves ausentes deixam tudo liberado.** Uma política com erro (JSON inválido, chave desconhecida, provedor inexistente) impede a CLI de abrir, para que um erro de digitação não desligue as regras.
 - **Política adicional:** a variável `AI_HUB_POLICY` aponta para uma política extra, por exemplo de um projeto. Ela é combinada com a do sistema pelo lado mais restrito: só consegue apertar as regras, nunca afrouxar.
 - **Na abertura**, a CLI mostra qual política está valendo.
@@ -280,7 +284,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 
 ## Planos
 
-O objetivo é o uso em produção por times de empresas. As mudanças seguem a orientação da skill de engenharia (`.claude/skills/ai-hub-engineering/SKILL.md`, seção "Lançamento público"): segurança em primeiro lugar, nada pessoal no código, instalação clara para quem nunca viu o projeto, configuração por ambiente e portabilidade. Próximos passos: prazo de retenção do histórico local e um documento de segurança para avaliação pelas empresas.
+O objetivo é o uso em produção por times de empresas. As mudanças seguem a orientação da skill de engenharia (`.claude/skills/ai-hub-engineering/SKILL.md`, seção "Lançamento público"): segurança em primeiro lugar, nada pessoal no código, instalação clara para quem nunca viu o projeto, configuração por ambiente e portabilidade. Próximo passo: um documento de segurança para avaliação pelas empresas.
 
 ## Licença
 

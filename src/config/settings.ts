@@ -5,6 +5,9 @@ export interface AppSettings {
   // Orçamento do histórico de uma tarefa, em caracteres; acima disso os resultados antigos são compactados.
   agentContextChars: number;
   commandTimeoutMs: number;
+  // HISTORY_RETENTION_DAYS: prazo do histórico local escolhido pelo usuário (null: sem prazo).
+  // A política da empresa pode encurtar, nunca alongar.
+  historyRetentionDays: number | null;
 }
 
 export function loadSettings(): AppSettings {
@@ -13,7 +16,10 @@ export function loadSettings(): AppSettings {
     maxFileBytes: readNumber("MAX_FILE_BYTES", 100_000),
     maxAgentSteps: readNumber("MAX_AGENT_STEPS", 15),
     agentContextChars: readNumber("AGENT_CONTEXT_CHARS", 120_000),
-    commandTimeoutMs: readNumber("COMMAND_TIMEOUT_MS", 120_000)
+    commandTimeoutMs: readNumber("COMMAND_TIMEOUT_MS", 120_000),
+    historyRetentionDays: Number.isInteger(Number(process.env.HISTORY_RETENTION_DAYS)) && Number(process.env.HISTORY_RETENTION_DAYS) > 0
+      ? Number(process.env.HISTORY_RETENTION_DAYS)
+      : null
   };
 }
 

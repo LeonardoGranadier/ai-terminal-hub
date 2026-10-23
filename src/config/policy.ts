@@ -20,10 +20,12 @@ export interface Policy {
   runCommand: boolean;
   // Arquivo JSONL de auditoria ("~" e "{user}" são expandidos); null: desligada.
   auditLog: string | null;
+  // Dias que o histórico local (conversas, /undo, /log) é mantido; null: sem prazo.
+  retentionDays: number | null;
 }
 
 export const NO_POLICY: Policy = {
-  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, auditLog: null
+  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, auditLog: null, retentionDays: null
 };
 
 export function systemPolicyPath(
@@ -41,7 +43,7 @@ export function systemPolicyPath(
   return "/etc/ai-hub/policy.json";
 }
 
-const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "auditLog"]);
+const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "auditLog", "retentionDays"]);
 
 // Valida com rigor: uma política com erro de digitação não pode virar "sem restrições".
 export function parsePolicy(text: string, source: string): Policy {
@@ -112,6 +114,14 @@ export function parsePolicy(text: string, source: string): Policy {
     }
 
     policy.auditLog = (data.auditLog as string).trim();
+  }
+
+  if (data.retentionDays !== undefined) {
+    if (!Number.isInteger(data.retentionDays) || (data.retentionDays as number) < 1) {
+      fail("\"retentionDays\" deve ser um número inteiro de dias (1 ou mais).");
+    }
+
+    policy.retentionDays = data.retentionDays as number;
   }
 
   return policy;
@@ -191,9 +201,14 @@ export function mergePolicies(policies: Policy[]): Policy {
       models,
       baseUrls,
       runCommand: merged.runCommand && next.runCommand,
-      auditLog: merged.auditLog ?? next.auditLog
+      auditLog: merged.auditLog ?? next.auditLog,
+      retentionDays: minDefined(merged.retentionDays, next.retentionDays)
     };
   }, NO_POLICY);
+}
+
+export function minDefined(a: number | null, b: number | null): number | null {
+  return a === null ? b : b === null ? a : Math.min(a, b);
 }
 
 // A política do sistema e, se houver, a de AI_HUB_POLICY. Arquivo indicado e ausente é erro:
