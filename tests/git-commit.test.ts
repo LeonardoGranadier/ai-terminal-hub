@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -133,6 +133,34 @@ describe("git_commit", () => {
   it("recusa fora de um repositório Git", async () => {
     writeFileSync(join(root, "a.ts"), "x\n");
     await assert.rejects(commit({ message: "x", paths: "a.ts" }).promise, /não é um repositório Git/);
+  });
+
+  it("mostra na aprovação os hooks ativos, inclusive os do core.hooksPath", async () => {
+    init();
+    writeFileSync(join(root, "a.ts"), "export const a = 2;\n");
+    const hooks = join(root, ".git", "hooks");
+    writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\nexit 0\n");
+    chmodSync(join(hooks, "pre-commit"), 0o755);
+    // Sem permissão de execução: o git não roda (exceto no Windows).
+    writeFileSync(join(hooks, "commit-msg"), "#!/bin/sh\nexit 0\n");
+    chmodSync(join(hooks, "commit-msg"), 0o644);
+
+    const first = commit({ message: "x", paths: "a.ts" }, "deny");
+    await assert.rejects(first.promise, ToolDeniedError);
+    const plan = first.requests[0].kind === "commit" ? first.requests[0].plan : null;
+    assert.deepEqual(plan?.hooks, process.platform === "win32" ? ["pre-commit", "commit-msg"] : ["pre-commit"]);
+    assert.equal(plan?.hooksDir, ".git/hooks");
+
+    mkdirSync(join(root, ".husky", "_"), { recursive: true });
+    writeFileSync(join(root, ".husky", "_", "commit-msg"), "#!/bin/sh\nexit 0\n");
+    chmodSync(join(root, ".husky", "_", "commit-msg"), 0o755);
+    git("config", "core.hooksPath", ".husky/_");
+
+    const second = commit({ message: "x", paths: "a.ts" }, "deny");
+    await assert.rejects(second.promise, ToolDeniedError);
+    const husky = second.requests[0].kind === "commit" ? second.requests[0].plan : null;
+    assert.deepEqual(husky?.hooks, ["commit-msg"]);
+    assert.equal(husky?.hooksDir, ".husky/_");
   });
 
   it("run_command continua sem permitir git commit", () => {

@@ -280,11 +280,25 @@ async function askApproval(
     }
 
     console.log(chalk.gray(
-      "\n  Só esses arquivos entram no commit; o que já estava no stage fica de fora. Hooks do repositório podem rodar."
+      "\n  Só esses arquivos entram no commit; o que já estava no stage fica de fora."
     ));
+
+    if (plan.hooks.length > 0) {
+      console.log(chalk.yellow(
+        `  Hooks do repositório que vão rodar com o seu usuário: ${escapeInvisible(plan.hooks.join(", "))} ` +
+        `(em ${escapeInvisible(plan.hooksDir)}).`
+      ));
+    } else {
+      console.log(chalk.gray("  Nenhum hook do repositório vai rodar."));
+    }
   } else {
     console.log(chalk.yellow("\n⚠ Executar comando\n"));
     console.log(chalk.bold(`  $ ${escapeInvisible(request.command)}`));
+
+    for (const detail of request.details) {
+      console.log(chalk.cyan(`    ${escapeInvisible(detail)}`));
+    }
+
     console.log(chalk.gray(`  Diretório: ${escapeInvisible(request.cwd)}`));
     console.log(chalk.gray(`  Tempo limite: ${Math.round(request.timeoutMs / 1000)} s`));
     console.log(chalk.gray(

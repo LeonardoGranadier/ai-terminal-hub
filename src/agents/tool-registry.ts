@@ -17,6 +17,7 @@ import {
   type PendingChange
 } from "../tools/edit-file.js";
 import { evaluateCommand, formatCommand } from "../tools/command-policy.js";
+import { describeExecution } from "../tools/command-preview.js";
 import {
   runWorkspaceCommand,
   type CommandResult
@@ -48,7 +49,8 @@ export type ApprovalDecision = "approve" | "deny" | "cancel";
 
 export type ApprovalRequest =
   | { kind: "file"; change: PendingChange }
-  | { kind: "command"; command: string; cwd: string; timeoutMs: number }
+  // details: o que o comando vai de fato executar (scripts do package.json, binário usado).
+  | { kind: "command"; command: string; cwd: string; timeoutMs: number; details: string[] }
   | { kind: "commit"; plan: CommitPlan };
 
 export type ApprovalHandler = (request: ApprovalRequest) => Promise<ApprovalDecision>;
@@ -442,7 +444,13 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
       const command = formatCommand(verdict.argv);
       const timeoutMs = loadSettings().commandTimeoutMs;
       const decision = context.approve
-        ? await context.approve({ kind: "command", command, cwd: workspace.root, timeoutMs })
+        ? await context.approve({
+          kind: "command",
+          command,
+          cwd: workspace.root,
+          timeoutMs,
+          details: describeExecution(workspace.root, verdict.argv)
+        })
         : "deny";
 
       if (decision === "cancel") {

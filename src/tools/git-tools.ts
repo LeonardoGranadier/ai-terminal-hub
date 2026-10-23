@@ -1,3 +1,5 @@
+import { statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import {
   runWorkspaceCommand,
   spawnWorkspaceCommand,
@@ -101,6 +103,36 @@ export interface CommitPlan {
   status: string[];
   // Resumo de linhas alteradas por arquivo, quando há commit anterior.
   stat: string;
+  // Hooks do repositório que o git add e o git commit vão executar, e a pasta deles
+  // (relativa ao workspace quando está dentro dele).
+  hooks: string[];
+  hooksDir: string;
+}
+
+// Hooks que rodam durante git add e git commit.
+const COMMIT_HOOKS = [
+  "pre-commit", "prepare-commit-msg", "commit-msg", "post-commit",
+  "post-index-change", "reference-transaction"
+];
+
+// Pasta efetiva dos hooks (respeita core.hooksPath) e os que estão ativos nela. No Windows o
+// git roda o arquivo mesmo sem permissão de execução.
+export async function listCommitHooks(
+  workspace: ProjectContext,
+  signal?: AbortSignal
+): Promise<{ dir: string; hooks: string[] }> {
+  const result = await git(workspace, ["rev-parse", "--git-path", "hooks"], signal);
+  const dir = resolve(workspace.root, result.stdout);
+  const hooks = COMMIT_HOOKS.filter(name => {
+    try {
+      const stat = statSync(join(dir, name));
+      return stat.isFile() && (process.platform === "win32" || (stat.mode & 0o111) !== 0);
+    } catch {
+      return false;
+    }
+  });
+
+  return { dir, hooks };
 }
 
 const MAX_COMMIT_MESSAGE = 2_000;
@@ -146,7 +178,12 @@ export async function prepareCommit(
     ? (await git(workspace, ["diff", "HEAD", "--stat", "--", ...files], signal)).stdout
     : "";
 
-  return { message: trimmed, files, status: lines, stat };
+  const { dir, hooks } = await listCommitHooks(workspace, signal);
+
+  const relativeDir = workspace.relativePath(dir);
+  const hooksDir = relativeDir.startsWith("..") ? dir : relativeDir;
+
+  return { message: trimmed, files, status: lines, stat, hooks, hooksDir };
 }
 
 // Adiciona só os arquivos do plano e faz o commit apenas deles (git commit -- paths),
