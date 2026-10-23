@@ -171,6 +171,30 @@ describe("evaluateCommand", () => {
     }
   });
 
+  it("git diff/log/show/ls-files recebem as exclusões de arquivos sensíveis depois de --", () => {
+    const tail = (command: string, isPath?: (arg: string) => boolean) => {
+      const verdict = evaluateCommand(command, isPath);
+      assert.ok(verdict.allowed, command);
+      const argv = verdict.allowed ? verdict.argv : [];
+      const separator = argv.indexOf("--");
+      return { head: argv.slice(0, separator), paths: argv.slice(separator + 1).filter(arg => !arg.startsWith(":(exclude")), argv };
+    };
+
+    assert.deepEqual(tail("git log -p HEAD~2").head, ["git", "log", "-p", "HEAD~2"]);
+    assert.deepEqual(tail("git diff src/a.ts HEAD", arg => arg === "src/a.ts"), {
+      head: ["git", "diff", "HEAD"], paths: ["src/a.ts"], argv: tail("git diff HEAD -- src/a.ts").argv
+    });
+    assert.deepEqual(tail("git log -- '*.ts'").paths, ["*.ts"]);
+    assert.deepEqual(tail("git ls-files '*.json'").paths, ["*.json"]);
+    assert.ok(tail("git show HEAD").argv.some(arg => arg.includes(".env")));
+
+    assert.equal(evaluateCommand("git log --follow src/a.ts").allowed, false);
+
+    // Sem conteúdo de arquivos: segue sem alteração.
+    const status = evaluateCommand("git status --short");
+    assert.ok(status.allowed && status.argv.join(" ") === "git status --short");
+  });
+
   it("impede o npx de baixar pacotes", () => {
     const verdict = evaluateCommand("npx vitest run");
     assert.ok(verdict.allowed);

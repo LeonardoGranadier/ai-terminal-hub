@@ -3,7 +3,7 @@
 
 import { posix, win32 } from "node:path";
 import { hasInvisibleChars } from "../core/safe-text.js";
-import { isSensitiveFile } from "../workspace/file-permissions.js";
+import { isSensitiveFile, SENSITIVE_PATHSPECS } from "../workspace/file-permissions.js";
 
 export type CommandVerdict =
   | { allowed: true; argv: string[] }
@@ -28,6 +28,13 @@ const blockedNpmCommands = new Set([
   "adduser", "token", "owner", "access", "config", "set", "pkg",
   "version", "dist-tag", "cache", "prune", "dedupe", "audit", "fund"
 ]);
+
+// Subcomandos que mostram conteúdo, nomes ou hashes de arquivos versionados: recebem as
+// exclusões de arquivos sensíveis, como o git_diff (um .env commitado não aparece em git log -p).
+const pathspecGitCommands = new Set(["diff", "log", "show", "ls-files"]);
+
+// Exibido no lugar das exclusões. Não pode vir do modelo: o tokenizador recusa "<" e ">".
+export const SENSITIVE_EXCLUSION_LABEL = "<exceto .env, chaves e credenciais>";
 
 // Opções que fazem um git "de leitura" gravar arquivos, ler fora do repositório
 // ou rodar programas externos (drivers de diff/textconv).
@@ -133,6 +140,39 @@ export function formatArgv(argv: string[]): string {
   return argv.map(quoteArg).join(" ");
 }
 
+// Forma exibida na aprovação e na saída: igual a formatArgv, com as exclusões de arquivos
+// sensíveis resumidas.
+export function formatCommand(argv: string[]): string {
+  const count = SENSITIVE_PATHSPECS.length;
+  const tail = argv.slice(-count);
+
+  if (argv.length > count && tail.every((arg, index) => arg === SENSITIVE_PATHSPECS[index])) {
+    return `${formatArgv(argv.slice(0, -count))} ${SENSITIVE_EXCLUSION_LABEL}`;
+  }
+
+  return formatArgv(argv);
+}
+
+// Acrescenta as exclusões depois de "--". Sem "--", os argumentos que são caminhos (existem
+// no workspace ou têm curinga) vão para depois dele, como o git faria; os demais seguem
+// como revisões.
+function withSensitiveExclusions(argv: string[], subIndex: number, isPath: (arg: string) => boolean): string[] {
+  if (argv.includes("--", subIndex + 1)) {
+    return [...argv, ...SENSITIVE_PATHSPECS];
+  }
+
+  const rest = argv.slice(subIndex + 1);
+  const isPathArg = (arg: string) => !arg.startsWith("-") && (/[*?[]/.test(arg) || isPath(arg));
+
+  return [
+    ...argv.slice(0, subIndex + 1),
+    ...rest.filter(arg => !isPathArg(arg)),
+    "--",
+    ...rest.filter(isPathArg),
+    ...SENSITIVE_PATHSPECS
+  ];
+}
+
 function quoteArg(arg: string): string {
   if (/^[A-Za-z0-9_@%+=:,./\\-]+$/.test(arg)) {
     return arg;
@@ -150,7 +190,8 @@ function quoteArg(arg: string): string {
   return arg.split("'").map(part => `'${part}'`).join(`"'"`);
 }
 
-export function evaluateCommand(command: string): CommandVerdict {
+// isPath diz se um argumento existe no workspace (para separar caminhos de revisões no git).
+export function evaluateCommand(command: string, isPath: (arg: string) => boolean = () => false): CommandVerdict {
   let argv: string[];
 
   try {
@@ -198,6 +239,15 @@ export function evaluateCommand(command: string): CommandVerdict {
 
       if (blocked) {
         return { allowed: false, reason: `Opção do git bloqueada: ${blocked} (grava arquivos, lê fora do repositório ou roda programas externos).` };
+      }
+
+      if (pathspecGitCommands.has(sub)) {
+        // O git exige exatamente um pathspec com --follow, e as exclusões somam vários.
+        if (args.includes("--follow")) {
+          return { allowed: false, reason: "git log --follow não é suportado (as exclusões de arquivos sensíveis usam vários pathspecs). Use git log -p -- <arquivo>." };
+        }
+
+        return { allowed: true, argv: withSensitiveExclusions(argv, argv.indexOf(sub), isPath) };
       }
 
       return { allowed: true, argv };

@@ -15,12 +15,14 @@ import {
   prepareEdit,
   type PendingChange
 } from "../tools/edit-file.js";
-import { evaluateCommand, formatArgv } from "../tools/command-policy.js";
+import { evaluateCommand, formatCommand } from "../tools/command-policy.js";
 import {
   runWorkspaceCommand,
   type CommandResult
 } from "../tools/run-command.js";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { loadSettings } from "../config/settings.js";
 import { redactSecrets } from "../core/secret-scan.js";
 import {
@@ -416,7 +418,8 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
     name: "run_command",
     description:
       "Propõe executar UM comando no workspace (sem shell: nada de pipes, &&, redirecionamentos). " +
-      "Permitidos: npm test, npm run <script>, npx <ferramenta local>, tsc, node <arquivo>, git status/diff/log/show/blame. " +
+      "Permitidos: npm test, npm run <script>, npx <ferramenta local>, tsc, node <arquivo>, git status/diff/log/show/blame/ls-files. " +
+      "Em git diff/log/show/ls-files, .env, chaves e credenciais ficam fora da saída; separe caminhos com \"--\" (git log -p -- src). " +
       "Argumentos para o script do npm vão depois de \"--\" (npm test -- --grep x); caminhos sempre relativos ao workspace. " +
       "Instalações, publicação, alterações de git e opções que rodam código inline (node -e, --require, --import) são bloqueadas. " +
       "O usuário precisa aprovar cada execução.",
@@ -428,13 +431,13 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
       required: ["command"]
     },
     execute: async (args, context) => {
-      const verdict = evaluateCommand(String(args.command));
+      const verdict = evaluateCommand(String(args.command), arg => existsSync(join(workspace.root, arg)));
 
       if (!verdict.allowed) {
         throw new Error(`Comando bloqueado pela política: ${verdict.reason}`);
       }
 
-      const command = formatArgv(verdict.argv);
+      const command = formatCommand(verdict.argv);
       const timeoutMs = loadSettings().commandTimeoutMs;
       const decision = context.approve
         ? await context.approve({ kind: "command", command, cwd: workspace.root, timeoutMs })

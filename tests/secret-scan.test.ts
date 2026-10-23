@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { redactSecrets, SECRET_MARKER } from "../src/core/secret-scan.js";
 import { createDefaultTools } from "../src/agents/tool-registry.js";
-import { evaluateCommand } from "../src/tools/command-policy.js";
+import { evaluateCommand, SENSITIVE_EXCLUSION_LABEL } from "../src/tools/command-policy.js";
 import { isSensitiveFile } from "../src/workspace/file-permissions.js";
 import { ProjectContext } from "../src/workspace/project-context.js";
 
@@ -136,6 +136,42 @@ describe("segredos nas ferramentas", () => {
 
     assert.match(diff, /export const a = 2/);
     assert.ok(!diff.includes("nova-vazada"));
+  });
+
+  it("git log -p, show e ls-files via run_command não mostram arquivos sensíveis commitados", async () => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" });
+    git("init", "-q");
+    git("config", "user.email", "teste@exemplo.com");
+    git("config", "user.name", "Teste");
+    git("config", "commit.gpgsign", "false");
+    writeFileSync(join(root, ".env"), "SENHA=vazada-no-historico\n");
+    writeFileSync(join(root, "secrets.yml"), "senha: vazada-no-historico\n");
+    writeFileSync(join(root, "a.ts"), "export const a = 1;\n");
+    git("add", "-A", "-f");
+    git("commit", "-qm", "inicial");
+
+    const commands: string[] = [];
+    const context = {
+      approve: async (request: { kind: string; command?: string }) => {
+        commands.push(request.command ?? "");
+        return "approve" as const;
+      }
+    };
+    const tools = createDefaultTools(workspace);
+
+    for (const command of ["git log -p", "git show HEAD", "git ls-files -s", "git log --stat a.ts", "git show HEAD -- ."]) {
+      const output = await tools.execute("run_command", { command }, context);
+
+      assert.match(output, /exit code 0/, command);
+      assert.match(output, /a\.ts/, command);
+      assert.ok(!output.includes("vazada"), command);
+      // A primeira linha é o comando, cujo resumo das exclusões cita ".env".
+      const gitOutput = output.split("\n").slice(1).join("\n");
+      assert.ok(!gitOutput.includes(".env") && !gitOutput.includes("secrets.yml"), command);
+    }
+
+    assert.equal(commands[0], `git log -p -- ${SENSITIVE_EXCLUSION_LABEL}`);
+    assert.equal(commands[3], `git log --stat -- a.ts ${SENSITIVE_EXCLUSION_LABEL}`);
   });
 });
 

@@ -2,7 +2,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ProjectContext } from "../workspace/project-context.js";
-import { formatArgv } from "./command-policy.js";
+import { SENSITIVE_PATHSPECS } from "../workspace/file-permissions.js";
+import { formatCommand } from "./command-policy.js";
 
 const allowedBinaries = new Set(["git", "npm", "npx", "node", "tsc"]);
 
@@ -100,7 +101,8 @@ export function runWorkspaceCommand(
     throw new Error(`Comando não permitido: ${binary}`);
   }
 
-  if (args.some(arg => arg.includes(".env") || arg.includes(".."))) {
+  // As exclusões de arquivos sensíveis citam .env, mas são acrescentadas pela política.
+  if (args.some(arg => !SENSITIVE_PATHSPECS.includes(arg) && (arg.includes(".env") || arg.includes("..")))) {
     throw new Error("Argumento bloqueado por segurança.");
   }
 
@@ -171,7 +173,7 @@ export function spawnWorkspaceCommand(
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
       resolvePromise({
-        command: formatArgv([binary, ...args]),
+        command: formatCommand([binary, ...args]),
         // Só o fim é aparado: espaços iniciais têm significado (ex.: " M" no git status).
         stdout: stdout.trimEnd(),
         stderr: stderr.trimEnd(),
