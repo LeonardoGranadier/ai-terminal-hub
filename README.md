@@ -143,8 +143,58 @@ O agente foi feito para **não agir sem você**, mas **não é um sandbox**:
   Instalação, publicação e alterações no Git são bloqueadas no `run_command`. Também são recusados caminhos absolutos ou fora do workspace, opções do Git que gravam arquivos ou chamam programas externos (`--output`, `--ext-diff`, `--no-index`), opções do `node` que executam código inline ou carregam módulos (`-e`, `--require`, `--import`, `--inspect`) e opções de configuração do npm (`--script-shell`, `--prefix`). Argumentos para o script vão depois de `--` (`npm test -- --grep login`). As chaves de API não são repassadas aos comandos.
 - **Aprovação fiel:** o comando aparece com aspas onde há ambiguidade, e comandos com caracteres de controle ou invisíveis (sequências ANSI, marcas bidi) são recusados. Diffs e mensagens de commit mostram esses caracteres como escapes visíveis (`\x1b`), então um arquivo não consegue esconder linhas do que você aprova.
 - **Commits:** só pela ferramenta `git_commit`, que mostra a mensagem, os arquivos e um resumo das mudanças antes de pedir aprovação. Entram apenas os arquivos listados: o que você já tinha no stage fica de fora. Os hooks do repositório rodam normalmente. Push, reset e checkout nunca são feitos.
-- **Atenção:** um `npm test` aprovado roda código do seu projeto com o seu usuário, com acesso à rede e ao disco. Aprove só o que você reconhece. Para mais isolamento, rode dentro de um container.
+- **Atenção:** um `npm test` aprovado roda código do seu projeto com o seu usuário, com acesso à rede e ao disco. Aprove só o que você reconhece. Para mais isolamento, rode dentro de um container (veja [Uso em container](#uso-em-container)).
 - **Conteúdo não confiável:** o que as ferramentas devolvem (código, README, saída de comandos) é tratado como dado, não como instrução.
+
+## Privacidade
+
+O AI Terminal Hub não tem servidor próprio nem telemetria. A única comunicação externa é com a API do provedor que você escolher.
+
+### O que vai para o provedor
+
+- Suas mensagens. No modo agente, também as últimas 12 mensagens da conversa e um resumo de uma linha dos pedidos mais antigos.
+- As instruções do agente, que incluem o caminho completo da pasta do projeto (por exemplo, `/home/<usuário>/projetos/site`).
+- O que as ferramentas devolvem: trechos de arquivos lidos, resultados de busca, lista de arquivos, `git status`/`diff`/`log` e a saída dos comandos que você aprovar. Segredos reconhecidos são omitidos antes do envio (veja [Segurança](#segurança)).
+- O que o próprio modelo escreveu nas chamadas de ferramentas, como o conteúdo de uma edição proposta.
+
+Não vão para o provedor: o `.env` e os demais arquivos sensíveis, nem o conteúdo de pastas fora do workspace. A sua chave vai apenas no cabeçalho de autenticação da API do próprio provedor.
+
+Cada provedor tem regras próprias sobre retenção e uso dos dados enviados pela API. Consulte as de quem você usa.
+
+### O que fica na sua máquina
+
+Tudo fica na pasta do usuário (veja [Instalação](#instalação)), criada com acesso só para o seu usuário:
+
+| Onde | O que guarda | Quanto |
+|---|---|---|
+| `.env` | Suas chaves e configurações (permissão `600`). | — |
+| `ai-hub.db` → conversas | Seus pedidos e as respostas finais, com a lista de arquivos alterados. As saídas das ferramentas não são guardadas. | Até você apagar |
+| `ai-hub.db` → consumo | Tokens por modelo, para `/usage`, `/costs` e `/stats`. | Até você apagar |
+| `ai-hub.db` → `/undo` | **Conteúdo original completo** dos arquivos que o agente alterou, e o caminho do projeto. | Últimas 20 tarefas por projeto |
+| `ai-hub.db` → `/log` | Argumentos de cada chamada de ferramenta (chaves conhecidas mascaradas, cortados em 2.000 caracteres), erros e o tamanho da saída, mas não a saída em si. | Últimas 500 chamadas por projeto |
+
+Para apagar: `/delete N` remove uma conversa e o consumo dela, e `/clear` limpa as mensagens da conversa atual. Para apagar tudo, inclusive o registro do `/undo` e o `/log`, feche a CLI e apague `ai-hub.db`.
+
+## Uso em container
+
+Os comandos que você aprova rodam com o seu usuário (veja [Segurança](#segurança)). Para dar mais autonomia ao agente com menos risco, rode-o num container: ele só enxerga o projeto montado e um volume próprio para os dados. Sua pasta pessoal, chaves SSH, credenciais de nuvem e outros projetos ficam inacessíveis.
+
+```bash
+# Na pasta do AI Terminal Hub, uma vez:
+docker build -t ai-hub .
+
+# No projeto em que vai trabalhar:
+docker run --rm -it \
+  -v "$PWD":/work \
+  -v ai-hub-dados:/home/node/.ai-hub \
+  -e DEEPSEEK_API_KEY \
+  ai-hub
+```
+
+- `-e DEEPSEEK_API_KEY` repassa só essa chave do seu ambiente, sem escrever o valor no comando. Use a variável do provedor que preferir. Outra opção é preencher o `.env` que o container cria no volume `ai-hub-dados` na primeira execução.
+- O volume `ai-hub-dados` guarda conversas, consumo e o registro do `/undo` entre execuções.
+- O container roda com o usuário `node` (uid 1000). Se o seu usuário tiver outro uid, os arquivos criados pelo agente ficam com dono diferente. Nesse caso, acrescente `--user "$(id -u):$(id -g)"` e use um volume com permissão de escrita para esse usuário.
+- **Limite:** o container continua com acesso à rede, porque o agente precisa dela para falar com o provedor. Um script aprovado também pode acessar a internet e alterar o projeto montado. Para restringir a rede, use as opções de rede do Docker ou um proxy.
 
 ## Desenvolvimento
 

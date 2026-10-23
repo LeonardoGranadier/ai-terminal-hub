@@ -1,0 +1,7 @@
+# Só o necessário para o build; chaves e dados locais nunca entram no contexto.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!.env.example
+!src/
