@@ -1,14 +1,26 @@
 {
   "name": "ai-terminal-hub",
   "version": "1.0.0",
+  "description": "Coding Agent de terminal com vários provedores de IA (OpenAI, Claude, Gemini, DeepSeek, Grok)",
+  "license": "MIT",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    ".env.example"
+  ],
   "scripts": {
     "dev": "tsx src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
     "check": "tsc --noEmit",
-    "test": "tsx --test tests/**/*.ts"
+    "test": "tsx --test tests/**/*.ts",
+    "prepublishOnly": "npm run check && npm test && npm run build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.0",

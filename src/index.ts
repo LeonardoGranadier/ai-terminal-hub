@@ -21,6 +21,14 @@ process.on("warning", warning => {
   console.warn(`${warning.name}: ${warning.message}`);
 });
 
+// node:sqlite chegou no 22.5; antes disso o erro seria confuso, então avisamos aqui.
+const [major, minor] = process.versions.node.split(".").map(Number);
+
+if (major < 22 || (major === 22 && minor < 5)) {
+  console.error(`O AI Terminal Hub precisa do Node.js 22.5 ou superior (encontrado: ${process.versions.node}).`);
+  process.exit(1);
+}
+
 const { startTerminal } = await import("./cli/terminal.js");
 
 startTerminal().catch((error: unknown) => {

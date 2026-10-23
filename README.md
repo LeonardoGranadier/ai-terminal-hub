@@ -25,7 +25,7 @@ Revise com git diff. Para desfazer esta tarefa: /undo
 
 ## Requisitos
 
-- Node.js **22.5 ou superior**, porque o projeto usa o `node:sqlite`, ainda experimental. O aviso `ExperimentalWarning` no início é esperado.
+- Node.js **22.5 ou superior**, porque o projeto usa o `node:sqlite`. Em versões anteriores, o `ai-hub` avisa e encerra.
 - Chave de API de pelo menos um provedor.
 
 ## Instalação
@@ -171,3 +171,7 @@ Estrutura de `src/`:
 ## Planos
 
 O projeto é privado por enquanto, mas **será lançado ao público no futuro**. Até lá, as mudanças seguem a orientação da skill de engenharia (`.claude/skills/ai-hub-engineering/SKILL.md`, seção "Lançamento público"): nada pessoal no código, instalação clara para quem nunca viu o projeto, configuração por ambiente e portabilidade.
+
+## Licença
+
+MIT. Veja [LICENSE](LICENSE).
