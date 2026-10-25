@@ -44,6 +44,8 @@ describe("tema da interface", () => {
     assert.equal(prefersAscii({}, "win32"), true);
     assert.equal(prefersAscii({ WT_SESSION: "x" }, "win32"), false);
     assert.equal(prefersAscii({ TERM: "xterm-256color" }, "linux"), false);
+    assert.equal(prefersAscii({ AI_HUB_ASCII: "0" }, "win32"), false, "força o Unicode");
+    assert.equal(prefersAscii({ AI_HUB_ASCII: "0", TERM: "dumb" }, "linux"), false);
   });
 
   it("corte por colunas: caracteres largos não estouram a largura", () => {

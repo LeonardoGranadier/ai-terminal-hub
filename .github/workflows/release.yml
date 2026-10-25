@@ -1,0 +1,85 @@
+# Release a cada tag de versão (v1.3.0, v1.4.0...): confere a tag, testa e publica no GitHub
+# Releases do repositório o pacote para `npm install -g`, o SHA256SUMS, o SBOM (CycloneDX) e o
+# digest da imagem do container, que vai para o GitHub Container Registry. Tudo fica privado
+# enquanto o repositório for privado. Só actions oficiais, fixadas pelo hash do commit.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # criar a release
+  packages: write # publicar a imagem no ghcr.io
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publicar ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Tag igual à versão do package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::A tag $GITHUB_REF_NAME não bate com a versão $version do package.json."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+
+      - name: Pacote, SBOM e SHA256SUMS
+        run: |
+          npm pack
+          npm sbom --sbom-format cyclonedx --omit=dev > "ai-terminal-hub-$VERSION.cdx.json"
+          sha256sum "ai-terminal-hub-$VERSION.tgz" "ai-terminal-hub-$VERSION.cdx.json" > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Notas da versão (seção do CHANGELOG)
+        run: |
+          awk -v version="$VERSION" '
+            index($0, "## [" version "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error::O CHANGELOG.md não tem a seção [$VERSION]."
+            exit 1
+          fi
+
+      - name: Imagem no GitHub Container Registry
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "${{ github.token }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -t "$image:$VERSION" .
+          docker push "$image:$VERSION"
+          # O digest identifica a imagem exata: é o que vai na política de implantação.
+          docker inspect --format '{{index .RepoDigests 0}}' "$image:$VERSION" > image-digest.txt
+          cat image-digest.txt
+
+      - name: Release no GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "AI Terminal Hub $VERSION" \
+            --notes-file notes.md \
+            "ai-terminal-hub-$VERSION.tgz" \
+            "ai-terminal-hub-$VERSION.cdx.json" \
+            SHA256SUMS \
+            image-digest.txt

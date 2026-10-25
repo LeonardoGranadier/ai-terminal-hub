@@ -135,7 +135,7 @@ O arquivo fica na pasta do usuário (veja Instalação). Variáveis definidas no
 | `AI_HUB_HOME` | Pasta do `.env` e do banco (padrão: a pasta do usuário, veja Instalação). Precisa estar no ambiente, não no `.env`. |
 | `AI_HUB_DB_PATH` | Caminho alternativo só do banco SQLite (padrão: `ai-hub.db` na pasta do usuário). |
 | `AI_HUB_TERMINAL_BG` | Com `0`, a CLI não troca o fundo da janela do terminal. Por padrão, num terminal interativo com cores, o fundo fica no tom da interface enquanto a CLI está aberta e volta à cor do seu perfil ao sair (o que já está no histórico de rolagem fica como foi desenhado). |
-| `AI_HUB_ASCII` | Com `1`, a interface usa só caracteres ASCII (`+`, `-`, `|`, `>`) em vez das bordas de caixa e símbolos. É o padrão automático no console antigo do Windows (fora do Windows Terminal e do VS Code) e com `TERM=dumb`. Cores seguem o padrão `NO_COLOR`. |
+| `AI_HUB_ASCII` | Com `0`, força as bordas e os símbolos Unicode, para um terminal moderno que a detecção automática não reconhece. Com `1`, a interface usa só caracteres ASCII (`+`, `-`, `|`, `>`) em vez das bordas de caixa e símbolos. É o padrão automático no console antigo do Windows (fora do Windows Terminal e do VS Code) e com `TERM=dumb`. Cores seguem o padrão `NO_COLOR`. |
 
 Os preços usados no custo estimado ficam em `src/config/pricing.ts`. São os preços públicos consultados em 21/10/2026, e o arquivo indica a fonte de cada um. A estimativa considera o cache de entrada informado pelo provedor, mas não outros descontos. No DeepSeek, usa o preço de pico, que é o mais alto. Modelos sem preço cadastrado mostram só os tokens.
 
@@ -312,6 +312,49 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 - **Chaves ausentes deixam tudo liberado.** Uma política com erro (JSON inválido, chave desconhecida, provedor inexistente) impede a CLI de abrir, para que um erro de digitação não desligue as regras.
 - **Política adicional:** a variável `AI_HUB_POLICY` aponta para uma política extra, por exemplo de um projeto. Ela é combinada com a do sistema pelo lado mais restrito: só consegue apertar as regras, nunca afrouxar.
 - **Na abertura**, a CLI mostra qual política está valendo.
+- **Antes de distribuir**, valide a política com `ai-hub policy-check politica.json`: ele mostra o que ela libera (provedores, modelos, endereços, comandos, auditoria, limites e servidores MCP) ou o erro que impediria a CLI de abrir, com código de saída 1. Sem arquivo, `ai-hub policy-check` mostra a política que vale na máquina.
+
+### Distribuição na empresa
+
+Cada versão (tag `vX.Y.Z`) é testada e publicada nas Releases do repositório pelo workflow `release.yml`, com:
+
+- `ai-terminal-hub-X.Y.Z.tgz`: o pacote para instalar com o npm;
+- `SHA256SUMS`: o hash do pacote e do SBOM, para conferir antes de instalar;
+- `ai-terminal-hub-X.Y.Z.cdx.json`: o SBOM (CycloneDX) com as dependências de produção, para a equipe de segurança;
+- `image-digest.txt`: o digest da imagem do container, publicada em `ghcr.io/<dono>/ai-terminal-hub:X.Y.Z`.
+
+Instalação a partir da release (as dependências vêm do registro npm configurado na máquina, que pode ser o espelho da empresa):
+
+```bash
+gh release download v1.3.0 -R <dono>/ai-terminal-hub    # ou baixe pela página da release
+sha256sum -c SHA256SUMS                                  # macOS: shasum -a 256 -c SHA256SUMS
+npm install -g ./ai-terminal-hub-1.3.0.tgz
+ai-hub policy-check
+```
+
+No Windows, confira o hash com `Get-FileHash ai-terminal-hub-1.3.0.tgz -Algorithm SHA256` e compare com o `SHA256SUMS`. No container, use a imagem pelo digest (`docker pull ghcr.io/<dono>/ai-terminal-hub@sha256:...`), que identifica a imagem exata.
+
+Instalação da política, só com escrita para administradores:
+
+```bash
+# Linux
+sudo install -D -o root -g root -m 644 politica.json /etc/ai-hub/policy.json
+
+# macOS
+sudo mkdir -p "/Library/Application Support/ai-hub"
+sudo install -o root -g wheel -m 644 politica.json "/Library/Application Support/ai-hub/policy.json"
+```
+
+```powershell
+# Windows (PowerShell como administrador)
+New-Item -ItemType Directory -Force "$env:ProgramData\ai-hub" | Out-Null
+Copy-Item politica.json "$env:ProgramData\ai-hub\policy.json"
+icacls "$env:ProgramData\ai-hub\policy.json" /inheritance:r /grant:r "Administrators:F" "SYSTEM:F" "Users:R"
+```
+
+Depois, rode `ai-hub policy-check` na máquina para conferir a política em vigor.
+
+**Ordem de atualização:** quando uma versão nova traz uma chave nova de política (o CHANGELOG avisa em **Atenção**), atualize primeiro a CLI em todas as máquinas e só depois distribua a política que usa a chave. Uma versão antiga não abre com uma chave que não conhece.
 
 ### Relatório de gastos
 

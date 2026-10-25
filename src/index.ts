@@ -4,11 +4,17 @@
 import { config } from "dotenv";
 import { ensureUserEnv, legacyEnvPath, userEnvPath } from "./config/paths.js";
 
-// Relatório de gastos para quem administra: só lê arquivos de auditoria, sem abrir a CLI,
+// Comandos para quem administra: só leem arquivos (auditoria, política), sem abrir a CLI,
 // sem banco local e sem criar configuração.
 if (process.argv[2] === "spend-report") {
   const { runSpendReport } = await import("./cli/spend-report.js");
   process.exit(await runSpendReport(process.argv.slice(3)));
+}
+
+// Validação de uma política, para quem administra testar antes de distribuir.
+if (process.argv[2] === "policy-check") {
+  const { runPolicyCheck } = await import("./cli/policy-check.js");
+  process.exit(runPolicyCheck(process.argv.slice(3)));
 }
 
 // Variáveis do ambiente valem mais; depois o .env do usuário; por último o da instalação

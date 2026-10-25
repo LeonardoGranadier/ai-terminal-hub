@@ -10,8 +10,10 @@ import { McpClient, resultText } from "../src/mcp/client.js";
 import { McpManager, qualifiedToolName, toolHash } from "../src/mcp/manager.js";
 import { HttpTransport, parseSse, serverEnv, StdioTransport } from "../src/mcp/transport.js";
 
-const fixture = fileURLToPath(new URL("./fixtures/mcp-server.mjs", import.meta.url));
-const { buildServer } = await import(fixture) as { buildServer: () => { connect(transport: unknown): Promise<void> } };
+const fixtureUrl = new URL("./fixtures/mcp-server.mjs", import.meta.url);
+const fixture = fileURLToPath(fixtureUrl);
+// Pela URL: no Windows, import() não aceita um caminho C:\...
+const { buildServer } = await import(fixtureUrl.href) as { buildServer: () => { connect(transport: unknown): Promise<void> } };
 
 const stdioServer = (overrides: Partial<McpServerPolicy> = {}): McpServerPolicy => ({
   command: process.execPath, args: [fixture, "stdio"], env: [], url: null, headersFromEnv: {}, tools: null, autoApprove: [], ...overrides

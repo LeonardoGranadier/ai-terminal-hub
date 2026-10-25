@@ -50,9 +50,15 @@ describe("abertura com o Hubi, o logo e as informações", () => {
     assert.ok(Math.abs(left - (100 - widest)) <= 1, `${left} x ${100 - widest}`);
   });
 
-  it("caminho longo cede pelo começo; texto comum, pelo fim", () => {
+  it("caminho longo cede pelo começo; texto comum, pelo fim; o rótulo fica inteiro", () => {
     const lines = formatSplash(splash, 60, true).map(plain);
     assert.ok(lines.some(line => /(…|\.\.\.)\S*loja-virtual · main$/.test(line)), lines.join("\n"));
+
+    const labeled = formatSplash({
+      version: "1.0.0",
+      info: ["modelo", { label: "política: ", text: `/var/folders/${"x".repeat(80)}/politica.json`, keepEnd: true }]
+    }, 70, true).map(plain);
+    assert.ok(labeled.some(line => /política: \.\.\.x+\/politica\.json$/.test(line)), labeled.join("\n"));
   });
 
   it("estreito: tudo empilhado e centralizado; sem espaço para o logo, o nome em texto", () => {

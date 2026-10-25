@@ -4,6 +4,21 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+### Adicionado
+
+- **`ai-hub policy-check [arquivo]`:** valida uma política e mostra o que ela libera, sem abrir a CLI, com código de saída 1 quando ela impediria a abertura. Sem arquivo, mostra a política em vigor na máquina.
+- **Release automatizada** (`release.yml`): cada tag `vX.Y.Z` é conferida contra o `package.json`, testada e publicada nas Releases com o pacote `.tgz`, o `SHA256SUMS`, o SBOM (CycloneDX) e o digest da imagem, que vai para o GitHub Container Registry.
+- **`AI_HUB_ASCII=0`:** força as bordas e os símbolos Unicode num terminal moderno que a detecção automática não reconhece.
+
+### Alterado
+
+- **CI:** as actions ficam fixadas pelo hash do commit, e o `npm audit` das dependências de produção roda a cada push. Os testes não dependem mais do terminal onde rodam (no runner Windows, sem o Windows Terminal, a interface caía no modo ASCII).
+
+### Corrigido
+
+- Nas informações da abertura, um caminho longo da política ou da auditoria (comum no macOS e no Windows) era cortado junto com o rótulo "política:" ou "auditoria em". Agora o rótulo fica inteiro e só o caminho cede.
+- Os testes do cliente MCP não carregavam no Windows (`import()` de um caminho `C:\...`).
+
 ## [1.3.0] - 2026-10-25
 
 Ferramentas de servidores MCP no agente, controladas pela política da empresa.

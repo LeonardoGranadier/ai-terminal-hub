@@ -49,8 +49,8 @@ const COMMANDS: [string, string][] = [
 ];
 
 // Linha de informação, já escapada. Caminhos (keepEnd) cedem pelo começo: o fim identifica o
-// arquivo.
-export type InfoLine = string | { text: string; keepEnd: true };
+// arquivo. O rótulo ("política: ") fica sempre inteiro.
+export type InfoLine = string | { label?: string; text: string; keepEnd: true };
 
 export interface SplashInfo {
   version: string;
@@ -84,7 +84,10 @@ function infoLines(lines: InfoLine[], width: number, ascii: boolean): string[] {
   return lines
     .filter(line => typeof line === "string" ? line : line.text)
     .map((line, index) => {
-      const text = typeof line === "string" ? truncate(line, width, sym) : truncateStart(line.text, width, sym);
+      const label = typeof line === "string" ? "" : line.label ?? "";
+      const text = typeof line === "string"
+        ? truncate(line, width, sym)
+        : label + truncateStart(line.text, Math.max(width - displayWidth(label), 8), sym);
       return index === 0 ? chalk.hex(CYAN)(text) : chalk.gray(text);
     });
 }

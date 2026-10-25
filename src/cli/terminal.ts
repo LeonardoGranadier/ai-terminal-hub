@@ -638,8 +638,8 @@ export async function startTerminal(): Promise<void> {
         pending > 0 ? `${pending} tarefa(s) podem ser desfeitas com /undo` : "",
         policy.sources.length > 0 ? "política da empresa" : "",
         hasCostLimits(policy) ? `limite de custo: ${formatCostLimits(policy.costLimits)}` : "",
-        ...policy.sources.map(source => ({ text: `política: ${shortenHome(escapeInvisible(source))}`, keepEnd: true as const })),
-        auditPath ? { text: `auditoria em ${shortenHome(escapeInvisible(auditPath))}`, keepEnd: true } : "",
+        ...policy.sources.map(source => ({ label: "política: ", text: shortenHome(escapeInvisible(source)), keepEnd: true as const })),
+        auditPath ? { label: "auditoria em ", text: shortenHome(escapeInvisible(auditPath)), keepEnd: true } : "",
         policy.mcp && Object.keys(policy.mcp).length > 0 ? `MCP: ${Object.keys(policy.mcp).join(", ")} (veja /mcp)` : ""
       ]
     }, stdout.columns ?? 80, asciiMode);

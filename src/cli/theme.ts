@@ -5,8 +5,13 @@ import { displayWidth } from "./input-reflow.js";
 // textos vindos de fora (arquivos, modelo, git) devem chegar aqui já escapados.
 
 // Terminais sem as fontes de desenho de caixa (console antigo do Windows, TERM=dumb), ou
-// quem preferir: AI_HUB_ASCII=1.
+// quem preferir: AI_HUB_ASCII=1. AI_HUB_ASCII=0 força o Unicode (terminal moderno que a
+// detecção não reconhece, e os testes, que não dependem do terminal onde rodam).
 export function prefersAscii(env: NodeJS.ProcessEnv = process.env, platform = process.platform): boolean {
+  if (env.AI_HUB_ASCII === "0") {
+    return false;
+  }
+
   if (env.AI_HUB_ASCII === "1" || env.TERM === "dumb") {
     return true;
   }
