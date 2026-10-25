@@ -24,6 +24,24 @@ export interface Policy {
   retentionDays: number | null;
   // Limites de gasto em US$ (estimado pelos preços cadastrados); vazio: sem limite.
   costLimits: CostLimits;
+  // Servidores MCP que o agente pode usar, por nome; null: MCP desligado. Só a política
+  // cadastra servidores: o usuário não adiciona nenhum.
+  mcp: Record<string, McpServerPolicy> | null;
+}
+
+// Um servidor MCP: local (command, processo filho) ou remoto (url, HTTPS).
+export interface McpServerPolicy {
+  command: string | null;
+  args: string[];
+  // Nomes das variáveis de ambiente repassadas ao processo (nunca os valores, nunca chaves de IA).
+  env: string[];
+  url: string | null;
+  // Cabeçalho HTTP → variável de ambiente com o valor (ex.: Authorization → DOCS_MCP_TOKEN).
+  headersFromEnv: Record<string, string>;
+  // Ferramentas permitidas; null: todas as que o servidor oferecer.
+  tools: string[] | null;
+  // Ferramentas que rodam sem perguntar. Fora daqui, toda chamada pede aprovação.
+  autoApprove: string[];
 }
 
 export interface CostLimits {
@@ -35,8 +53,23 @@ export interface CostLimits {
 const costLimitKeys = ["dailyUsd", "monthlyUsd", "taskUsd"] as const;
 
 export const NO_POLICY: Policy = {
-  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, auditLog: null, retentionDays: null, costLimits: {}
+  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, auditLog: null, retentionDays: null, costLimits: {}, mcp: null
 };
+
+// Nome do servidor: entra no nome das ferramentas (mcp__servidor__ferramenta), que os
+// provedores limitam a letras, números, "_" e "-".
+const MCP_SERVER_NAME = /^[a-z0-9][a-z0-9-]{0,23}$/;
+const MCP_TOOL_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
+
+// Chaves de IA e configuração da própria CLI nunca vão para um servidor MCP.
+export function isProtectedEnv(name: string): boolean {
+  const upper = name.toUpperCase();
+  return upper.startsWith("AI_HUB_") || [
+    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "XAI_API_KEY", "GROK_API_KEY", "DEEPSEEK_API_KEY"
+  ].includes(upper);
+}
 
 export function systemPolicyPath(
   platform: NodeJS.Platform = process.platform,
@@ -53,7 +86,7 @@ export function systemPolicyPath(
   return "/etc/ai-hub/policy.json";
 }
 
-const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "auditLog", "retentionDays", "costLimits"]);
+const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "auditLog", "retentionDays", "costLimits", "mcp"]);
 
 // Valida com rigor: uma política com erro de digitação não pode virar "sem restrições".
 export function parsePolicy(text: string, source: string): Policy {
@@ -84,7 +117,7 @@ export function parsePolicy(text: string, source: string): Policy {
     fail("versão não suportada (use \"version\": 1).");
   }
 
-  const policy: Policy = { ...NO_POLICY, sources: [source], models: {}, baseUrls: {}, costLimits: {} };
+  const policy: Policy = { ...NO_POLICY, sources: [source], models: {}, baseUrls: {}, costLimits: {}, mcp: null };
 
   if (data.providers !== undefined) {
     if (!Array.isArray(data.providers) || data.providers.length === 0) {
@@ -154,7 +187,139 @@ export function parsePolicy(text: string, source: string): Policy {
     }
   }
 
+  if (data.mcp !== undefined) {
+    policy.mcp = parseMcp(data.mcp, fail);
+  }
+
   return policy;
+}
+
+const mcpServerKeys = new Set(["command", "args", "env", "url", "headersFromEnv", "tools", "autoApprove"]);
+
+function stringList(value: unknown, name: string, pattern: RegExp, fail: (message: string) => never): string[] {
+  if (!Array.isArray(value) || !value.every(item => typeof item === "string" && pattern.test(item))) {
+    fail(`"${name}" deve ser uma lista de nomes válidos.`);
+  }
+
+  return [...new Set(value as string[])];
+}
+
+function parseMcp(value: unknown, fail: (message: string) => never): Record<string, McpServerPolicy> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    fail("\"mcp\" deve ser um objeto com \"servers\".");
+  }
+
+  const data = value as Record<string, unknown>;
+
+  for (const key of Object.keys(data)) {
+    if (key !== "servers") {
+      fail(`chave desconhecida "mcp.${key}". Aceita: servers.`);
+    }
+  }
+
+  if (typeof data.servers !== "object" || data.servers === null || Array.isArray(data.servers)) {
+    fail("\"mcp.servers\" deve ser um objeto com um servidor por nome.");
+  }
+
+  const servers: Record<string, McpServerPolicy> = {};
+
+  for (const [name, raw] of Object.entries(data.servers as Record<string, unknown>)) {
+    const at = `mcp.servers.${name}`;
+
+    if (!MCP_SERVER_NAME.test(name)) {
+      fail(`nome de servidor MCP inválido "${name}": use letras minúsculas, números e "-" (até 24).`);
+    }
+
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      fail(`"${at}" deve ser um objeto.`);
+    }
+
+    const server = raw as Record<string, unknown>;
+
+    for (const key of Object.keys(server)) {
+      if (!mcpServerKeys.has(key)) {
+        fail(`chave desconhecida "${at}.${key}". Aceitas: ${[...mcpServerKeys].join(", ")}.`);
+      }
+    }
+
+    if ((server.command === undefined) === (server.url === undefined)) {
+      fail(`"${at}" deve ter "command" (servidor local) ou "url" (servidor remoto), não os dois.`);
+    }
+
+    const parsed: McpServerPolicy = {
+      command: null, args: [], env: [], url: null, headersFromEnv: {}, tools: null, autoApprove: []
+    };
+
+    if (server.command !== undefined) {
+      if (typeof server.command !== "string" || !server.command.trim()) {
+        fail(`"${at}.command" deve ser o programa do servidor.`);
+      }
+
+      parsed.command = (server.command as string).trim();
+
+      if (server.args !== undefined) {
+        if (!Array.isArray(server.args) || !server.args.every(arg => typeof arg === "string")) {
+          fail(`"${at}.args" deve ser uma lista de argumentos.`);
+        }
+
+        parsed.args = server.args as string[];
+      }
+
+      if (server.env !== undefined) {
+        parsed.env = stringList(server.env, `${at}.env`, ENV_NAME, fail);
+      }
+
+      if (server.headersFromEnv !== undefined) {
+        fail(`"${at}.headersFromEnv" só vale para servidores remotos (url).`);
+      }
+    } else {
+      parsed.url = validBaseUrl(server.url, `${at}.url`, fail);
+
+      if (server.args !== undefined || server.env !== undefined) {
+        fail(`"${at}": "args" e "env" só valem para servidores locais (command).`);
+      }
+
+      if (server.headersFromEnv !== undefined) {
+        const headers = objectField(server.headersFromEnv, `${at}.headersFromEnv`, fail);
+
+        for (const [header, variable] of Object.entries(headers)) {
+          if (!HEADER_NAME.test(header) || typeof variable !== "string" || !ENV_NAME.test(variable)) {
+            fail(`"${at}.headersFromEnv" deve mapear nomes de cabeçalho para nomes de variáveis de ambiente.`);
+          }
+
+          parsed.headersFromEnv[header] = variable as string;
+        }
+      }
+    }
+
+    for (const variable of [...parsed.env, ...Object.values(parsed.headersFromEnv)]) {
+      if (isProtectedEnv(variable)) {
+        fail(`"${at}" não pode receber ${variable}: chaves de IA e configuração da CLI não vão para servidores MCP.`);
+      }
+    }
+
+    if (server.tools !== undefined) {
+      parsed.tools = stringList(server.tools, `${at}.tools`, MCP_TOOL_NAME, fail);
+
+      if (parsed.tools.length === 0) {
+        fail(`"${at}.tools" deve ter pelo menos uma ferramenta (sem a chave, todas são permitidas).`);
+      }
+    }
+
+    if (server.autoApprove !== undefined) {
+      parsed.autoApprove = stringList(server.autoApprove, `${at}.autoApprove`, MCP_TOOL_NAME, fail);
+
+      const outside = parsed.tools ? parsed.autoApprove.filter(tool => !parsed.tools?.includes(tool)) : [];
+
+      if (outside.length > 0) {
+        fail(`"${at}.autoApprove" tem ferramentas fora de "tools": ${outside.join(", ")}.`);
+      }
+    }
+
+    servers[name] = parsed;
+  }
+
+  return servers;
 }
 
 function objectField(value: unknown, name: string, fail: (message: string) => never): Record<string, unknown> {
@@ -233,9 +398,50 @@ export function mergePolicies(policies: Policy[]): Policy {
       runCommand: merged.runCommand && next.runCommand,
       auditLog: merged.auditLog ?? next.auditLog,
       retentionDays: minDefined(merged.retentionDays, next.retentionDays),
-      costLimits: mergeCostLimits(merged.costLimits, next.costLimits)
+      costLimits: mergeCostLimits(merged.costLimits, next.costLimits),
+      mcp: merged.sources.length === 0 ? next.mcp : mergeMcp(merged, next)
     };
   }, NO_POLICY);
+}
+
+// A primeira política define os servidores; as seguintes só restringem. Uma política sem
+// "mcp" não opina; mas se a primeira não liga o MCP, nenhuma outra liga.
+function mergeMcp(merged: Policy, next: Policy): Record<string, McpServerPolicy> | null {
+  if (merged.mcp === null || next.mcp === null) {
+    return merged.mcp;
+  }
+
+  const servers: Record<string, McpServerPolicy> = {};
+
+  for (const [name, server] of Object.entries(merged.mcp)) {
+    const other = next.mcp[name];
+
+    if (!other) {
+      continue;
+    }
+
+    const sameTarget = server.command === other.command && server.url === other.url &&
+      JSON.stringify(server.args) === JSON.stringify(other.args);
+
+    if (!sameTarget) {
+      throw new Error(`Políticas em conflito: o servidor MCP "${name}" tem comando ou endereço diferente (${merged.sources.join(", ")} e ${next.sources.join(", ")}).`);
+    }
+
+    const tools = server.tools === null ? other.tools : other.tools === null ? server.tools : server.tools.filter(tool => other.tools?.includes(tool));
+
+    servers[name] = {
+      ...server,
+      // Variáveis e cabeçalhos: só os que as duas repassam.
+      env: server.env.filter(variable => other.env.includes(variable)),
+      headersFromEnv: Object.fromEntries(
+        Object.entries(server.headersFromEnv).filter(([header, variable]) => other.headersFromEnv[header] === variable)
+      ),
+      tools,
+      autoApprove: server.autoApprove.filter(tool => other.autoApprove.includes(tool) && (tools === null || tools.includes(tool)))
+    };
+  }
+
+  return servers;
 }
 
 function mergeCostLimits(a: CostLimits, b: CostLimits): CostLimits {
