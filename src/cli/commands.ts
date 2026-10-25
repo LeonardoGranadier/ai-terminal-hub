@@ -50,6 +50,7 @@ export function helpText(): string {
     "/log           Últimas chamadas de ferramentas do agente",
     "/log ID        Argumentos completos de uma chamada",
     "/costs         Mostrar custo estimado da sessão",
+    "/spend         Gasto de hoje, do mês e dos últimos dias (com os limites da política)",
     "/stats         Mostrar estatísticas gerais",
     "/exit          Sair",
     ""

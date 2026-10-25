@@ -11,6 +11,13 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
   - Modelos sem preço cadastrado ficam bloqueados enquanto houver limite.
   - Quando um limite é atingido, a auditoria registra um evento `cost_limit`.
 - **Registro de gastos por chamada ao modelo** (`spend_ledger` no banco local, só números). O `/delete` e o prazo de retenção não o apagam, e ele inclui tarefas que terminam com erro ou são canceladas.
+- **`/spend`:** gasto de hoje, do mês e dos últimos 7 dias em todas as conversas, por modelo e com o quanto já foi usado de cada limite da política.
+- **Evento `model_call` na auditoria:** uma linha por chamada ao modelo, com provedor, modelo, tokens e custo estimado, inclusive no chat e em tarefas com erro ou canceladas.
+- **`ai-hub spend-report`:** relatório para quem administra, lido dos arquivos de auditoria (arquivos ou pastas). Mostra o total e os valores por usuário, por dia e por modelo, filtra o período com `--from` e `--to` e gera CSV com `--csv`. Não abre a CLI nem o banco local.
+
+### Atenção
+
+- A auditoria passa a ter uma linha `model_call` a cada chamada ao modelo, várias por tarefa. Confira o espaço e a rotação do arquivo, e os filtros do coletor que esperam uma lista fechada de eventos.
 
 ## [1.0.0] - 2026-10-23
 

@@ -87,6 +87,7 @@ Garantias da política (`policy.test.ts`, `cli-interface.test.ts`):
 Com `auditLog`, cada sessão grava um evento por linha em JSONL, com data, usuário, máquina, workspace, versão e identificador da sessão (`audit.test.ts`, `cli-interface.test.ts`). Os eventos são:
 
 - início e fim de cada tarefa, com provedor, modelo, tokens, custo estimado e arquivos alterados;
+- cada chamada ao modelo (`model_call`), só com provedor, modelo, tokens e custo estimado, base do relatório `ai-hub spend-report` (`spend-report.test.ts`);
 - cada ferramenta usada, com os caminhos;
 - cada aprovação ou recusa: arquivo com SHA-256 de antes e depois, comando, ou arquivos e hooks do commit;
 - comandos com exit code, arquivos alterados por comandos, segredos omitidos, `/undo` e limpezas por retenção.
@@ -114,7 +115,7 @@ Leia esta seção antes de aprovar o uso.
 ## 7. Recomendações de implantação
 
 1. **Política:** instale-a com `providers` e `models` limitados aos contratos da empresa.
-2. **Gateway:** prefira um gateway próprio (`baseUrls`), com as chaves emitidas por ele, e bloqueie no firewall ou proxy o acesso direto aos endereços dos provedores. Defina o orçamento por usuário também no gateway: o `costLimits` da CLI avisa e para as tarefas, mas o teto definitivo é o do gateway.
+2. **Gateway:** prefira um gateway próprio (`baseUrls`), com as chaves emitidas por ele, e bloqueie no firewall ou proxy o acesso direto aos endereços dos provedores. Defina o orçamento por usuário também no gateway: o `costLimits` da CLI avisa e para as tarefas, mas o teto definitivo é o do gateway. Compare de tempos em tempos o `ai-hub spend-report` com a fatura do provedor: uma diferença grande indica preço desatualizado ou uso por fora da CLI.
 3. **Auditoria:** ative `auditLog` e encaminhe o arquivo ao sistema de monitoramento de segurança (SIEM). Configure a rotação pelo sistema (logrotate) ou pelo coletor.
 4. **Retenção:** defina `retentionDays` conforme a política de dados da empresa (LGPD).
 5. **Comandos:** em projetos de terceiros ou de maior risco, use `runCommand: false` ou rode a ferramenta em container.

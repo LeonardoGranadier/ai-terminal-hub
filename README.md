@@ -102,6 +102,7 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 | `/new` · `/sessions` · `/resume 2` · `/session` | Conversas salvas |
 | `/history` · `/clear` · `/delete 2` | Histórico da conversa |
 | `/usage` · `/costs` · `/stats` | Tokens (com a parte vinda do cache), custo estimado por modelo e estatísticas |
+| `/spend` | Gasto de hoje, do mês e dos últimos 7 dias em todas as conversas, por modelo e com o uso dos limites da política |
 | `/workspace` · `/files` · `/read PATH` | Inspeção manual do workspace |
 | `/exit` | Sair |
 
@@ -273,6 +274,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 - **`auditLog`**: arquivo JSONL de auditoria, um evento por linha, para o coletor da empresa (Splunk, Elastic, Datadog…) ler. `{user}` vira o nome do usuário do sistema e `~` a pasta pessoal. Cada linha traz data, usuário, máquina, workspace, versão e um identificador da sessão. Os eventos são:
   - `session_start`, com as políticas aplicadas;
   - `task_start` e `task_end`, com provedor, modelo, etapas, tokens, custo estimado e arquivos alterados;
+  - `model_call`, cada chamada ao modelo (agente ou chat, inclusive em tarefas com erro ou canceladas) com provedor, modelo, tokens e custo estimado (`null` sem preço cadastrado). É a base do relatório de gastos;
   - `tool`, cada ferramenta com os caminhos;
   - `approval`, o que foi aprovado ou negado: arquivo com SHA-256 de antes e depois, comando, ou arquivos e hooks do commit;
   - `command`, com o exit code;
@@ -280,10 +282,22 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 
   **Nunca entra conteúdo:** nem o pedido, nem o código, nem a resposta. Textos livres (old_text, buscas) viram só o tamanho, e erros e comandos passam pelo filtro de segredos. Se o arquivo não puder ser gravado, a CLI não abre; se a gravação falhar no meio da sessão, nenhum pedido novo vai ao provedor até a CLI ser reaberta.
 - **`retentionDays`**: prazo do histórico local. Ao abrir a CLI, apaga mensagens, cópias do `/undo` e registros do `/log` mais antigos que o prazo. A conversa expirada continua listada, sem título nem mensagens, para não perder o histórico de consumo de `/usage` e `/costs`, que só tem números. Se o usuário definir `HISTORY_RETENTION_DAYS`, vale o menor dos dois prazos.
-- **`costLimits`**: limites de gasto em US$ por usuário, estimados pelos preços cadastrados: `dailyUsd` e `monthlyUsd` (dia e mês no horário local) e `taskUsd` (por tarefa). O limite é conferido antes de cada tarefa, de cada mensagem de chat e de cada chamada ao modelo dentro de uma tarefa. Ao ser atingido, a tarefa para e os pedidos novos são recusados até o período virar. Como a conferência acontece antes de cada chamada, a última chamada pode passar um pouco do limite. Modelos sem preço cadastrado ficam bloqueados enquanto houver limite. O gasto fica num registro próprio, só com números, que `/delete` e o prazo de retenção não apagam. Para um teto que o usuário não consiga contornar, configure também o orçamento no gateway da empresa.
+- **`costLimits`**: limites de gasto em US$ por usuário (cada um acompanha o seu com `/spend`), estimados pelos preços cadastrados: `dailyUsd` e `monthlyUsd` (dia e mês no horário local) e `taskUsd` (por tarefa). O limite é conferido antes de cada tarefa, de cada mensagem de chat e de cada chamada ao modelo dentro de uma tarefa. Ao ser atingido, a tarefa para e os pedidos novos são recusados até o período virar. Como a conferência acontece antes de cada chamada, a última chamada pode passar um pouco do limite. Modelos sem preço cadastrado ficam bloqueados enquanto houver limite. O gasto fica num registro próprio, só com números, que `/delete` e o prazo de retenção não apagam. Para um teto que o usuário não consiga contornar, configure também o orçamento no gateway da empresa.
 - **Chaves ausentes deixam tudo liberado.** Uma política com erro (JSON inválido, chave desconhecida, provedor inexistente) impede a CLI de abrir, para que um erro de digitação não desligue as regras.
 - **Política adicional:** a variável `AI_HUB_POLICY` aponta para uma política extra, por exemplo de um projeto. Ela é combinada com a do sistema pelo lado mais restrito: só consegue apertar as regras, nunca afrouxar.
 - **Na abertura**, a CLI mostra qual política está valendo.
+
+### Relatório de gastos
+
+Com `auditLog` ligado, quem administra soma o gasto de todos os usuários a partir dos arquivos de auditoria, sem abrir a CLI e sem acesso ao banco de cada máquina:
+
+```bash
+ai-hub spend-report /var/log/ai-hub/                          # todos os .jsonl da pasta
+ai-hub spend-report /var/log/ai-hub/ --from 2026-10-01 --to 2026-10-31
+ai-hub spend-report /var/log/ai-hub/ --csv > gastos.csv       # usuário, dia e modelo, para planilhas
+```
+
+O relatório mostra o total e os valores por usuário, por dia e por modelo. Ele lê os eventos `model_call`, que existem a partir da versão que trouxe este comando: registros mais antigos não têm o custo de cada chamada. As datas seguem o horário local de quem gera o relatório, e o custo é a estimativa pelos preços cadastrados, não a fatura do provedor. Linhas fora do formato são ignoradas e contadas. Arquivos rotacionados com outra extensão (por exemplo `.jsonl.1`) precisam ser indicados um a um.
 
 **Limite:** a política é uma proteção local. Quem tem controle total da máquina pode rodar uma cópia alterada da CLI. Para garantir o bloqueio, combine a política com controles de rede: a empresa só emite chaves válidas no gateway e bloqueia os endereços diretos dos provedores no firewall ou proxy.
 

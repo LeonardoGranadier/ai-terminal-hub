@@ -4,6 +4,13 @@
 import { config } from "dotenv";
 import { ensureUserEnv, legacyEnvPath, userEnvPath } from "./config/paths.js";
 
+// Relatório de gastos para quem administra: só lê arquivos de auditoria, sem abrir a CLI,
+// sem banco local e sem criar configuração.
+if (process.argv[2] === "spend-report") {
+  const { runSpendReport } = await import("./cli/spend-report.js");
+  process.exit(await runSpendReport(process.argv.slice(3)));
+}
+
 // Variáveis do ambiente valem mais; depois o .env do usuário; por último o da instalação
 // (versões antigas e `npm run dev` no repositório).
 let createdEnv: string | null = null;

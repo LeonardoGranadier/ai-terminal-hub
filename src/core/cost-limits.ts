@@ -17,6 +17,11 @@ const LABELS: Record<CostLimitKind, string> = {
   taskUsd: "por tarefa"
 };
 
+// Um instante no formato do CURRENT_TIMESTAMP (UTC), para comparar com created_at.
+export function sqliteTimestamp(date: Date): string {
+  return date.toISOString().replace("T", " ").slice(0, 19);
+}
+
 // Início do dia e do mês no horário local, no formato do CURRENT_TIMESTAMP (UTC).
 export function periodStarts(now = new Date()): { day: string; month: string } {
   const day = new Date(now);
@@ -25,8 +30,7 @@ export function periodStarts(now = new Date()): { day: string; month: string } {
   const month = new Date(day);
   month.setDate(1);
 
-  const sqlite = (date: Date) => date.toISOString().replace("T", " ").slice(0, 19);
-  return { day: sqlite(day), month: sqlite(month) };
+  return { day: sqliteTimestamp(day), month: sqliteTimestamp(month) };
 }
 
 // Primeiro limite atingido, ou null. taskSpent: gasto da tarefa em andamento (0 fora dela).

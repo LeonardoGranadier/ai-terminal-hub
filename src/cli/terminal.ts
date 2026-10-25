@@ -62,8 +62,9 @@ import { helpText } from "./commands.js";
 import { loadSettings } from "../config/settings.js";
 import { getPolicy, hasCostLimits, isModelAllowed, isProviderAllowed, loadPolicy, minDefined, modelsFor, setPolicy } from "../config/policy.js";
 import { purgedCount, purgeOlderThan } from "../database/retention.js";
-import { recordSpend, spentSince } from "../database/spend.js";
+import { estimateSpend, recordSpend, spentSince } from "../database/spend.js";
 import { checkCostLimits, describeCostLimit, formatCostLimits } from "../core/cost-limits.js";
+import { spendReport } from "./spend-command.js";
 import { getModelPricing } from "../config/pricing.js";
 import { appVersion, userEnvPath } from "../config/paths.js";
 import { AuditLog, auditText, auditToolArgs, expandAuditPath } from "../core/audit.js";
@@ -544,20 +545,33 @@ export async function startTerminal(): Promise<void> {
   let toolLogWarned = false;
   let spendWarned = false;
 
-  // Gasto de cada chamada ao modelo, para os limites de custo. Devolve o custo (0 sem preço).
+  // Gasto de cada chamada ao modelo, para os limites de custo e o relatório da empresa
+  // (evento model_call na auditoria). Devolve o custo (0 sem preço).
   const trackSpend = (providerName: string, model: string, usage: TokenUsage): number => {
+    let cost: number | null;
+
     try {
-      return recordSpend(providerName, model, usage) ?? 0;
+      cost = recordSpend(providerName, model, usage);
     } catch (error) {
+      cost = estimateSpend(providerName, model, usage);
+
       if (!spendWarned) {
         spendWarned = true;
         console.log(chalk.yellow(
           `Aviso: não foi possível gravar o registro de gastos (${error instanceof Error ? error.message : String(error)}).`
         ));
       }
-
-      return 0;
     }
+
+    audit.record("model_call", {
+      provider: providerName,
+      model,
+      inputTokens: usage.inputTokens ?? 0,
+      outputTokens: usage.outputTokens ?? 0,
+      costUsd: cost
+    });
+
+    return cost ?? 0;
   };
 
   // Motivo para não chamar o modelo agora, ou null. Com limite de custo, um modelo sem preço
@@ -1545,6 +1559,12 @@ export async function startTerminal(): Promise<void> {
         }
 
         console.log();
+        continue;
+      }
+
+      // Gasto de todas as conversas (registro de gastos), com o uso dos limites da política.
+      if (command === "/spend") {
+        console.log(spendReport(policy.costLimits));
         continue;
       }
 

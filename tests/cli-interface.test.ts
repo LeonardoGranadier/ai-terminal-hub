@@ -325,13 +325,18 @@ describe("interface da CLI (ponta a ponta)", () => {
     const raw = readFileSync(join(root, "auditoria", file), "utf8");
     const events = raw.trim().split("\n").map(line => JSON.parse(line) as Record<string, unknown>);
 
-    assert.deepEqual(events.map(event => event.event), ["session_start", "task_start", "tool", "approval", "tool", "task_end"]);
+    assert.deepEqual(events.map(event => event.event), [
+      "session_start", "task_start", "model_call", "tool", "model_call", "approval", "tool", "model_call", "task_end"
+    ]);
     assert.equal(events[1].provider, "deepseek");
-    assert.deepEqual(events[2].args, { path: "src/button.css" });
-    assert.equal(events[3].kind, "edit_file");
-    assert.equal(events[3].decision, "approve");
-    assert.match(String(events[3].afterSha256), /^[0-9a-f]{64}$/);
-    assert.deepEqual(events[5].changedFiles, ["src/button.css"]);
+    // Uma chamada ao modelo por etapa, só com números, para o relatório de gastos da empresa.
+    assert.deepEqual(Object.keys(events[2]).slice(7), ["provider", "model", "inputTokens", "outputTokens", "costUsd"]);
+    assert.equal(events[2].provider, "deepseek");
+    assert.deepEqual(events[3].args, { path: "src/button.css" });
+    assert.equal(events[5].kind, "edit_file");
+    assert.equal(events[5].decision, "approve");
+    assert.match(String(events[5].afterSha256), /^[0-9a-f]{64}$/);
+    assert.deepEqual(events[8].changedFiles, ["src/button.css"]);
 
     // Nem o pedido, nem o conteúdo do arquivo.
     assert.ok(!raw.includes("pedido-confidencial"));
@@ -367,6 +372,9 @@ describe("interface da CLI (ponta a ponta)", () => {
     cli.send("e agora?");
     assert.match(await cli.waitFor(/❯ $/m), /Limite de custo diário .* atingido.*amanhã/);
     assert.equal(requests.length, 1);
+
+    cli.send("/spend");
+    assert.match(await cli.waitFor(/Últimos 7 dias[\s\S]*❯ $/m), /Hoje:\s+US\$ \d+\.\d{4} · limite diário[^\n]*\(\d+%\)/);
 
     cli.send("/exit");
     assert.equal(await cli.exited, 0);
