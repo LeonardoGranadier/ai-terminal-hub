@@ -191,7 +191,7 @@ describe("interface da CLI (ponta a ponta)", () => {
 
     cli.send("mude a cor do botão para azul");
     const approval = await cli.waitFor(/Aplicar\? .*❯ $/m);
-    assert.match(approval, /Agente • DeepSeek • deepseek-flash/);
+    assert.match(approval, /◆ agente {2}DeepSeek deepseek-flash/);
     assert.match(approval, /● Lendo src\/button\.css/);
     assert.match(approval, /╭─ Alterar src\/button\.css ─+ \+1 −1 ╮/);
     assert.match(approval, /│ 2 − {3}background: red;\s+│/);
@@ -203,7 +203,8 @@ describe("interface da CLI (ponta a ponta)", () => {
     const done = await cli.waitFor(/Arquivos alterados:[\s\S]*❯ $/m);
     assert.match(done, /Pronto: o botão agora é azul/);
     assert.match(done, /• src\/button\.css/);
-    assert.match(done, /─{10,}\n \[\^_\^\] agente · deepseek-flash · 3 etapas · 2 ferramentas · 3\.000 tokens de entrada \(2\.400 do cache\) \/ 60 de saída · custo estimado/);
+    // A linha de status quebra por palavras na largura do terminal: junta as linhas para conferir.
+    assert.match(done.replace(/\n (?=\S)/g, " "), /─{10,} \[\^_\^\] agente · deepseek-flash · 3 etapas · 2 ferramentas · 3\.000 tokens de entrada \(2\.400 do cache\) \/ 60 de saída · custo estimado/);
     assert.match(readFileSync(join(root, "src", "button.css"), "utf8"), /background: blue;/);
 
     cli.send("/log");
@@ -278,7 +279,7 @@ describe("interface da CLI (ponta a ponta)", () => {
     // O endereço do usuário aponta para uma porta fechada: só a política leva ao servidor.
     const cli = startCli({ AI_HUB_POLICY: policy, DEEPSEEK_BASE_URL: "http://127.0.0.1:9" });
     const banner = await cli.waitFor(/❯ $/m);
-    assert.match(banner, /Política da empresa: .*politica\.json/);
+    assert.match(banner, /política: .*politica\.json/);
 
     cli.send("/model grok");
     assert.match(await cli.waitFor(/❯ $/m), /grok não é permitido pela política/);

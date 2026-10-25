@@ -139,12 +139,76 @@ export function box(lines: string[], options: BoxOptions): string {
   ].join("\n");
 }
 
+const ANSI_TOKEN = /\x1b\[[0-9;]*m|[\s\S]/gu;
+const visibleWidth = (text: string) => displayWidth(text.replace(/\x1b\[[0-9;]*m/g, ""));
+
+// Quebra um texto já colorido por palavras, sem cortar sequências de cor. As linhas seguintes
+// começam com `hanging` (recuo de lista, barra do bloco de código). Uma cor aberta continua na
+// linha de baixo, como no terminal.
+export function wrapStyled(text: string, width: number, hanging = ""): string[] {
+  if (visibleWidth(text) <= width) {
+    return [text];
+  }
+
+  const room = Math.max(width - visibleWidth(hanging), 8);
+  const lines: string[] = [];
+  let current = "";
+  let currentWidth = 0;
+  let limit = width;
+
+  const push = () => {
+    lines.push(current.trimEnd());
+    current = hanging;
+    currentWidth = visibleWidth(hanging);
+    limit = width;
+  };
+
+  for (const word of text.split(/(?<=\S)(?= )|(?<= )(?=\S)/)) {
+    const wordWidth = visibleWidth(word);
+
+    if (currentWidth + wordWidth <= limit) {
+      current += word;
+      currentWidth += wordWidth;
+      continue;
+    }
+
+    if (!word.trim()) {
+      push();
+      continue;
+    }
+
+    if (currentWidth > visibleWidth(hanging)) {
+      push();
+    }
+
+    // Palavra maior que a linha: quebra por caracteres, sem cortar sequências de cor.
+    for (const token of word.match(ANSI_TOKEN) ?? []) {
+      const tokenWidth = token.startsWith("\x1b") ? 0 : displayWidth(token);
+
+      if (currentWidth + tokenWidth > Math.max(limit, room) && currentWidth > visibleWidth(hanging)) {
+        push();
+      }
+
+      current += token;
+      currentWidth += tokenWidth;
+    }
+  }
+
+  if (current.trim()) {
+    lines.push(current.trimEnd());
+  }
+
+  return lines;
+}
+
 // Linha de status: um traço na largura do terminal e as informações separadas por "·".
 export function statusLine(parts: string[], columns: number, sym: Symbols = symbols): string {
   const visible = parts.filter(Boolean);
+  // Quebra por palavras, com a continuação alinhada, em vez de deixar o terminal quebrar.
+  const text = wrapStyled(` ${visible.join(` ${sym.separator} `)}`, Math.max(columns, 20), " ");
   return [
-    chalk.gray(sym.horizontal.repeat(Math.max(Math.min(columns, 200), 10))),
-    chalk.gray(` ${visible.join(` ${sym.separator} `)}`)
+    chalk.gray(sym.horizontal.repeat(Math.max(columns, 10))),
+    ...text.map(line => chalk.gray(line))
   ].join("\n");
 }
 

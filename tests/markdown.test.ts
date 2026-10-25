@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { displayWidth } from "../src/cli/input-reflow.js";
-import { MarkdownStream, renderInline, renderTable } from "../src/cli/markdown.js";
+import { MarkdownStream, renderInline, renderTable, wrapStyled } from "../src/cli/markdown.js";
 import { symbolsFor } from "../src/cli/theme.js";
 
 const ANSI = /\x1b\[[0-9;]*m/g;
@@ -79,8 +79,8 @@ const SAMPLE = [
   "- item"
 ].join("\n");
 
-function renderAll(text: string, out: { isTTY: boolean; columns: number; write(text: string): unknown }, chunk: number): void {
-  const markdown = new MarkdownStream(out, unicode);
+function renderAll(text: string, out: { isTTY: boolean; columns: number; write(text: string): unknown }, chunk: number, indent = ""): void {
+  const markdown = new MarkdownStream(out, unicode, indent);
 
   for (let index = 0; index < text.length; index += chunk) {
     markdown.write(text.slice(index, index + chunk));
@@ -113,6 +113,23 @@ describe("Markdown no terminal", () => {
 
     const asciiTable = plain(renderTable(rows, 60, ascii));
     assert.ok(!/[│┌┐└┘├┤┬┴┼─]/.test(asciiTable));
+  });
+
+  it("quebra por palavras com cores: não perde texto, não corta escapes e alinha a continuação", () => {
+    const styled = `• ${"\x1b[1m"}negrito longo aqui${"\x1b[22m"} e mais ${"\x1b[36m"}codigoMuitoMuitoMuitoLongoSemEspacos${"\x1b[39m"} fim`;
+    const lines = wrapStyled(styled, 20, "  ");
+
+    assert.ok(lines.length > 2);
+    assert.ok(lines.every(line => displayWidth(plain(line)) <= 20), lines.map(plain).join("\n"));
+    assert.ok(lines.slice(1).every(line => plain(line).startsWith("  ")), "continuação depois do marcador");
+    assert.ok(lines.every(line => !/\x1b(?!\[[0-9;]*m)/.test(line)), "nenhuma sequência cortada");
+    assert.equal(plain(lines.join("")).replace(/\s+/g, ""), plain(styled).replace(/\s+/g, ""));
+    assert.deepEqual(wrapStyled("curto", 20), ["curto"]);
+  });
+
+  it("código maior que a coluna da tabela continua destacado, sem crases à mostra", () => {
+    const table = plain(renderTable(["| a | b |", "|---|---|", "| x | `um.caminho.bem.longo/arquivo.ts:120` |"], 30, unicode));
+    assert.ok(!table.includes("`"), table);
   });
 
   it("sem a linha de separação não é tabela: sai como texto", () => {
@@ -151,6 +168,23 @@ describe("Markdown no terminal", () => {
       renderAll(SAMPLE, { isTTY: true, columns: 70, write: text => terminal.write(text) }, chunk);
 
       assert.equal(terminal.screen.trimEnd(), `cabeçalho\n${expected.join("").trimEnd()}`);
+    });
+  }
+
+  for (const chunk of [1, 6, 1000]) {
+    it(`margem à esquerda em todas as linhas, inclusive ao vivo (pedaços de ${chunk})`, () => {
+      const text = SAMPLE + "\n" + "palavra ".repeat(20);
+      const expected: string[] = [];
+      renderAll(text, { isTTY: false, columns: 50, write: part => expected.push(plain(part)) }, 1000, "  ");
+
+      const lines = expected.join("").trimEnd().split("\n");
+      assert.ok(lines.every(line => line === "" || line.startsWith("  ")), lines.join("\n"));
+      assert.ok(lines.every(line => displayWidth(line) <= 50), lines.join("\n"));
+
+      const terminal = new FakeTerminal(50);
+      renderAll(text, { isTTY: true, columns: 50, write: part => terminal.write(part) }, chunk, "  ");
+      const wrapped = lines.flatMap(line => displayWidth(line) > 50 ? [line.slice(0, 50), line.slice(50)] : [line]).join("\n");
+      assert.equal(terminal.screen.trimEnd(), wrapped);
     });
   }
 

@@ -66,6 +66,7 @@ import { checkCostLimits, describeCostLimit, formatCostLimits, formatShortUSD, p
 import { currentBranch } from "../workspace/git-head.js";
 import { asciiMode, plural, statusLine, symbols } from "./theme.js";
 import { formatSplash } from "./splash.js";
+import { applyTerminalBackground, onProcessExit, wantsTerminalBackground } from "./terminal-theme.js";
 import { InputBox } from "./input-box.js";
 import { diffBadge, diffRows, formatPanel, type PanelRow } from "./approval-view.js";
 import { Activity, hubiFace, toolResultDetail, type HubiMood } from "./activity.js";
@@ -359,6 +360,16 @@ async function askApproval(
 }
 
 // Esforço de raciocínio, só para modelos do Claude que o aceitam.
+// Margem das respostas do modelo, para separá-las do resto da saída.
+const RESPONSE_INDENT = "  ";
+
+// "◆ agente  DeepSeek deepseek-flash": início de uma resposta, na cor do modo (como o selo da
+// caixa de entrada).
+function taskHeader(mode: "agente" | "chat", model: string): string {
+  const color = mode === "agente" ? "#a78bfa" : "#22d3ee";
+  return `${chalk.hex(color)(asciiMode ? "*" : "◆")} ${chalk.hex(color).bold(mode)}  ${chalk.gray(model)}`;
+}
+
 // Diff de uma aprovação ou do /undo numa caixa com números de linha e "+1 −1".
 function diffPanel(title: string, diff: string): string {
   const view = diffRows(diff);
@@ -550,21 +561,8 @@ export async function startTerminal(): Promise<void> {
 
   const branch = currentBranch(workspace.root);
 
-  console.log(formatSplash({
-    version: appVersion(),
-    note: [
-      resumed !== null ? `conversa #${resumed} retomada` : "",
-      policy.sources.length > 0 ? "política da empresa" : ""
-    ].filter(Boolean).join(` ${symbols.separator} `)
-  }, stdout.columns ?? 80, asciiMode));
-  console.log();
-
-  if (policy.sources.length > 0) {
-    console.log(chalk.gray(
-      `Política da empresa: ${policy.sources.map(escapeInvisible).join(", ")}` +
-      (auditPath ? ` · auditoria em ${escapeInvisible(auditPath)}` : "") +
-      (hasCostLimits(policy) ? ` · limite de custo: ${formatCostLimits(policy.costLimits)}` : "") + "\n"
-    ));
+  if (wantsTerminalBackground(stdout, asciiMode)) {
+    applyTerminalBackground(stdout as unknown as Parameters<typeof applyTerminalBackground>[0], onProcessExit);
   }
 
   if (migratedFrom) {
@@ -573,15 +571,85 @@ export async function startTerminal(): Promise<void> {
     ));
   }
 
-  if (journal.size() > 0) {
-    console.log(chalk.gray(
-      `${journal.size()} tarefa(s) do agente neste projeto podem ser desfeitas com /undo.\n`
-    ));
-  }
-
   let mode: "agent" | "chat" = "agent";
   let toolLogWarned = false;
   let spendWarned = false;
+
+  // Abertura: o Hubi, o logo e as informações da sessão, no centro da tela. A política e a
+  // auditoria aparecem sempre, para quem usa saber que regras estão valendo.
+  const homeScreen = (): string[] => {
+    const provider = chat.getProvider();
+    const sep = ` ${symbols.separator} `;
+    const pending = journal.size();
+
+    return formatSplash({
+      version: appVersion(),
+      info: [
+        `${provider.name} ${provider.model}${effortLabel(provider, sep)}${sep}${mode === "agent" ? "agente" : "chat"}`,
+        { text: shortenHome(escapeInvisible(workspace.root)) + (branch ? `${sep}${branch}` : ""), keepEnd: true },
+        [resumed !== null ? `conversa #${resumed} retomada` : "nova conversa", spendStatus(policy.costLimits)].filter(Boolean).join(sep),
+        pending > 0 ? `${pending} tarefa(s) podem ser desfeitas com /undo` : "",
+        policy.sources.length > 0 ? "política da empresa" : "",
+        hasCostLimits(policy) ? `limite de custo: ${formatCostLimits(policy.costLimits)}` : "",
+        ...policy.sources.map(source => ({ text: `política: ${shortenHome(escapeInvisible(source))}`, keepEnd: true as const })),
+        auditPath ? { text: `auditoria em ${shortenHome(escapeInvisible(auditPath))}`, keepEnd: true } : ""
+      ]
+    }, stdout.columns ?? 80, asciiMode);
+  };
+
+  // Num terminal interativo, a abertura ocupa uma tela limpa (o que havia antes vai para o
+  // histórico de rolagem) e fica no meio da altura; `redraw` a desenha de novo no lugar. A
+  // limpeza também pinta a tela com o fundo do tema, quando ele está ligado.
+  const drawHome = (redraw = false): void => {
+    const lines = homeScreen();
+
+    if (!stdout.isTTY) {
+      console.log(`\n${lines.join("\n")}\n`);
+      return;
+    }
+
+    const rows = stdout.rows ?? 24;
+    const top = Math.max(Math.floor((rows - lines.length - 4) / 2), 1);
+    stdout.write(`${redraw ? "" : "\n".repeat(rows)}\x1b[H\x1b[2J`);
+    stdout.write(`${"\n".repeat(top)}${lines.join("\n")}\n`);
+  };
+
+  drawHome();
+
+  const boxInfo = () => ({
+    mode,
+    model: `${chat.getProvider().name} ${chat.getProvider().model}`,
+    version: appVersion(),
+    workspace: shortenHome(escapeInvisible(workspace.root)),
+    branch,
+    spend: spendStatus(policy.costLimits)
+  });
+
+  // Janela redimensionada com a abertura na tela e nada digitado: desenha tudo de novo na nova
+  // largura. Depois da primeira mensagem, a tela é histórico e fica como o terminal a reorganizar.
+  let atHome = true;
+  let waitingAtHome = false;
+  let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const onResize = (): void => {
+    if (resizeTimer) {
+      clearTimeout(resizeTimer);
+    }
+
+    resizeTimer = setTimeout(() => {
+      resizeTimer = null;
+
+      if (!waitingAtHome || rl.line) {
+        return;
+      }
+
+      drawHome(true);
+      inputBox.open(boxInfo());
+      rl.prompt(true);
+    }, 120);
+  };
+
+  stdout.on("resize", onResize);
 
   // Gasto de cada chamada ao modelo, para os limites de custo e o relatório da empresa
   // (evento model_call na auditoria). Devolve o custo (0 sem preço).
@@ -684,7 +752,7 @@ export async function startTerminal(): Promise<void> {
     const signal = interrupts.startTask();
     const runId = randomUUID();
     // A resposta em Markdown, formatada linha a linha enquanto chega.
-    const markdown = new MarkdownStream(stdout);
+    const markdown = new MarkdownStream(stdout, symbols, RESPONSE_INDENT);
     let taskSpent = 0;
     let costStop: string | null = null;
 
@@ -716,9 +784,7 @@ export async function startTerminal(): Promise<void> {
       // Sem limpeza nesta execução; o próximo início tenta de novo.
     }
 
-    stdout.write(chalk.gray(
-      `\nAgente • ${provider.name} • ${provider.model}${effortLabel(provider, " • ")}\n`
-    ));
+    stdout.write(`\n${taskHeader("agente", `${provider.name} ${provider.model}${effortLabel(provider, ` ${symbols.separator} `)}`)}\n`);
 
     try {
       const result = await agent.run(
@@ -1010,8 +1076,8 @@ export async function startTerminal(): Promise<void> {
 
     // O nome do provedor aparece numa linha própria com a primeira parte da resposta (até lá,
     // o spinner); a resposta vem em Markdown, formatada linha a linha.
-    const header = chalk.cyan(`${provider.name} ${symbols.prompt}`) + "\n";
-    const markdown = new MarkdownStream(stdout);
+    const header = `${taskHeader("chat", `${provider.name} ${provider.model}`)}\n`;
+    const markdown = new MarkdownStream(stdout, symbols, RESPONSE_INDENT);
     stdout.write("\n");
     activity.think();
 
@@ -1079,19 +1145,18 @@ export async function startTerminal(): Promise<void> {
       // Com cores num terminal interativo, a caixa de entrada; senão, o prompt simples.
       const boxed = inputBox.enabled;
       const prompt = boxed
-        ? inputBox.open({
-          mode,
-          model: `${chat.getProvider().name} ${chat.getProvider().model}`,
-          version: appVersion(),
-          workspace: shortenHome(escapeInvisible(workspace.root)),
-          branch,
-          spend: spendStatus(policy.costLimits)
-        })
+        ? inputBox.open(boxInfo())
         : mode === "chat"
           ? `${chalk.gray("chat")} ${chalk.green.bold(symbols.prompt)} `
           : `${chalk.green.bold(symbols.prompt)} `;
 
+      waitingAtHome = atHome && boxed;
       const line = await interrupts.ask(prompt);
+      waitingAtHome = false;
+
+      if (line !== null && line.trim()) {
+        atHome = false;
+      }
 
       if (line === null) {
         if (boxed) {
@@ -1754,6 +1819,7 @@ export async function startTerminal(): Promise<void> {
     }
   } finally {
     process.off("SIGINT", onInterrupt);
+    stdout.off("resize", onResize);
     rl.close();
   }
 }

@@ -1,7 +1,9 @@
 import chalk from "chalk";
 import { escapeInvisible } from "../core/safe-text.js";
 import { displayWidth, rowsOccupied } from "./input-reflow.js";
-import { asciiMode, symbolsFor, type Symbols } from "./theme.js";
+import { asciiMode, symbolsFor, wrapStyled, type Symbols } from "./theme.js";
+
+export { wrapStyled };
 
 // Respostas do modelo em Markdown, formatadas para o terminal: títulos, negrito, código,
 // listas, citações e tabelas com bordas. Funciona com streaming: num terminal interativo, o
@@ -54,6 +56,23 @@ function cellsOf(row: string): string[] {
   return inner.split(/(?<!\\)\|/).map(cell => cell.trim().replaceAll("\\|", "|"));
 }
 
+// Pedaços de até `width` colunas, sem perder caracteres.
+function wrapByColumns(text: string, width: number): string[] {
+  const pieces: string[] = [];
+  let current = "";
+
+  for (const char of text) {
+    if (displayWidth(current + char) > width && current) {
+      pieces.push(current);
+      current = "";
+    }
+
+    current += char;
+  }
+
+  return [...pieces, current];
+}
+
 // Quebra por palavras; o que for maior que a largura quebra no meio, sem perder caracteres.
 // Trechos de código não são quebrados no meio quando cabem inteiros.
 function wrapWords(text: string, width: number): string[] {
@@ -78,17 +97,18 @@ function wrapWords(text: string, width: number): string[] {
 
     current = word;
 
+    // Código maior que a largura: cada pedaço com as suas crases, para continuar destacado.
+    const code = /^`([^`]+)`$/.exec(current);
+
+    if (code && displayWidth(code[1]) > width) {
+      const pieces = wrapByColumns(code[1], Math.max(width, 1)).map(piece => `\`${piece}\``);
+      lines.push(...pieces.slice(0, -1));
+      current = pieces.at(-1) ?? "";
+      continue;
+    }
+
     while (visible(current) > width) {
-      let cut = "";
-
-      for (const char of current) {
-        if (displayWidth(cut + char) > width) {
-          break;
-        }
-
-        cut += char;
-      }
-
+      const cut = wrapByColumns(current, width)[0];
       lines.push(cut);
       current = current.slice(cut.length);
     }
@@ -225,22 +245,29 @@ export class MarkdownStream {
   // linha parcial), que serão apagadas e redesenhadas.
   private liveRows = 0;
 
+  // indent: margem à esquerda de cada linha da resposta.
   constructor(
     private readonly out: MarkdownOutput,
-    private readonly sym: Symbols = symbolsFor(asciiMode)
+    private readonly sym: Symbols = symbolsFor(asciiMode),
+    private readonly indent = ""
   ) {}
 
   private get live(): boolean {
     return Boolean(this.out.isTTY);
   }
 
-  private get columns(): number {
+  private get terminalColumns(): number {
     return this.out.columns ?? 80;
   }
 
-  // Há texto na linha atual (parcial), para quem precisa saber se deve pular linha.
-  get midLine(): boolean {
-    return this.partial.length > 0;
+  // Largura para formatar (tabelas, linhas divisórias), já sem a margem.
+  private get columns(): number {
+    return Math.max(this.terminalColumns - displayWidth(this.indent), 20);
+  }
+
+  // Texto formatado, com a margem em cada linha.
+  private emit(text: string): void {
+    this.out.write(text.split("\n").map(line => line ? this.indent + line : "").join("\n") + "\n");
   }
 
   write(chunk: string): void {
@@ -252,7 +279,7 @@ export class MarkdownStream {
       const last = index === pieces.length - 1;
 
       if (piece && this.live) {
-        this.out.write(piece);
+        this.out.write((this.partial ? "" : this.indent) + piece);
       }
 
       this.partial += piece;
@@ -279,8 +306,9 @@ export class MarkdownStream {
     this.state.fence = null;
   }
 
+  // Linhas de terminal ocupadas por uma linha crua da resposta, com a margem.
   private rowsOf(text: string): number {
-    return rowsOccupied(displayWidth(text), this.columns);
+    return rowsOccupied(displayWidth(this.indent + text), this.terminalColumns);
   }
 
   // Apaga o texto cru visível (tabela em andamento e linha parcial) para redesenhar.
@@ -317,7 +345,16 @@ export class MarkdownStream {
       this.writeTable();
     }
 
-    this.out.write(`${renderLine(line, this.state, this.columns, this.sym)}\n`);
+    // Quebra pela largura, com a continuação alinhada: depois do marcador da lista, ou com a
+    // barra do bloco de código.
+    const inCode = this.state.fence !== null && !FENCE.test(line);
+    const rendered = renderLine(line, this.state, this.columns, this.sym);
+    const marker = /^(\s*(?:[-*+]|\d+[.)]|>)\s+)/.exec(line);
+    const hanging = inCode
+      ? chalk.gray(`  ${this.sym.vertical} `)
+      : " ".repeat(marker && !TABLE_ROW.test(line) ? displayWidth(marker[1]) : 0);
+
+    this.emit(wrapStyled(rendered, this.columns, hanging).join("\n"));
   }
 
   private writeTable(): void {
@@ -327,13 +364,13 @@ export class MarkdownStream {
     // Linhas com "|" que não formam tabela (sem a linha de separação) saem como texto.
     if (rows.length < 2 || !TABLE_DIVIDER.test(rows[1])) {
       for (const row of rows) {
-        this.out.write(`${renderInline(row)}\n`);
+        this.emit(renderInline(row));
       }
 
       return;
     }
 
-    this.out.write(`${renderTable(rows, this.columns, this.sym)}\n`);
+    this.emit(renderTable(rows, this.columns, this.sym));
   }
 
   private flushTable(): void {

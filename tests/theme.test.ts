@@ -53,8 +53,12 @@ describe("tema da interface", () => {
   });
 
   it("linha de status e plural", () => {
-    const text = plain(statusLine(["agente", "", "modelo", "2 etapas"], 20, unicode));
-    assert.equal(text, `${"─".repeat(20)}\n agente · modelo · 2 etapas`);
+    const text = plain(statusLine(["agente", "", "modelo", "2 etapas"], 40, unicode));
+    assert.equal(text, `${"─".repeat(40)}\n agente · modelo · 2 etapas`);
+
+    // Sem espaço, quebra por palavras e a continuação fica alinhada.
+    const narrow = plain(statusLine(["agente", "modelo", "2 etapas"], 20, unicode));
+    assert.equal(narrow, `${"─".repeat(20)}\n agente · modelo · 2\n etapas`);
 
     assert.equal(plural(1, "etapa"), "1 etapa");
     assert.equal(plural(3, "etapa"), "3 etapas");

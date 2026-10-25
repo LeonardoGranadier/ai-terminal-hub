@@ -133,6 +133,7 @@ O arquivo fica na pasta do usuário (veja Instalação). Variáveis definidas no
 | `DEEPSEEK_BASE_URL` | Endereço alternativo da API do DeepSeek, para um proxy compatível (padrão: `https://api.deepseek.com`). Os testes da interface usam essa variável para apontar para um servidor falso local. |
 | `AI_HUB_HOME` | Pasta do `.env` e do banco (padrão: a pasta do usuário, veja Instalação). Precisa estar no ambiente, não no `.env`. |
 | `AI_HUB_DB_PATH` | Caminho alternativo só do banco SQLite (padrão: `ai-hub.db` na pasta do usuário). |
+| `AI_HUB_TERMINAL_BG` | Com `0`, a CLI não troca o fundo da janela do terminal. Por padrão, num terminal interativo com cores, o fundo fica no tom da interface enquanto a CLI está aberta e volta à cor do seu perfil ao sair (o que já está no histórico de rolagem fica como foi desenhado). |
 | `AI_HUB_ASCII` | Com `1`, a interface usa só caracteres ASCII (`+`, `-`, `|`, `>`) em vez das bordas de caixa e símbolos. É o padrão automático no console antigo do Windows (fora do Windows Terminal e do VS Code) e com `TERM=dumb`. Cores seguem o padrão `NO_COLOR`. |
 
 Os preços usados no custo estimado ficam em `src/config/pricing.ts`. São os preços públicos consultados em 21/10/2026, e o arquivo indica a fonte de cada um. A estimativa considera o cache de entrada informado pelo provedor, mas não outros descontos. No DeepSeek, usa o preço de pico, que é o mais alto. Modelos sem preço cadastrado mostram só os tokens.
