@@ -193,9 +193,10 @@ describe("interface da CLI (ponta a ponta)", () => {
     const approval = await cli.waitFor(/Aplicar\? .*❯ $/m);
     assert.match(approval, /Agente • DeepSeek • deepseek-flash/);
     assert.match(approval, /● Lendo src\/button\.css/);
-    assert.match(approval, /⚠ Alterar src\/button\.css/);
-    assert.match(approval, /^-\s+background: red;$/m);
-    assert.match(approval, /^\+\s+background: blue;$/m);
+    assert.match(approval, /╭─ Alterar src\/button\.css ─+ \+1 −1 ╮/);
+    assert.match(approval, /│ 2 − {3}background: red;\s+│/);
+    assert.match(approval, /│ 2 \+ {3}background: blue;\s+│/);
+    assert.match(approval, /╰─+╯\n {2}Aplicar\? /);
     assert.equal(readFileSync(join(root, "src", "button.css"), "utf8").includes("red"), true, "nada muda antes da aprovação");
 
     cli.send("s");

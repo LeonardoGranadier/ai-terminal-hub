@@ -67,6 +67,7 @@ import { checkCostLimits, describeCostLimit, formatCostLimits, formatShortUSD, p
 import { currentBranch } from "../workspace/git-head.js";
 import { asciiMode, plural, statusLine, symbols } from "./theme.js";
 import { formatWelcome } from "./welcome.js";
+import { diffBadge, diffRows, formatPanel, type PanelRow } from "./approval-view.js";
 import { Activity, hubiFace, toolResultDetail, type HubiMood } from "./activity.js";
 import type { CostLimits } from "../config/policy.js";
 import { spendReport } from "./spend-command.js";
@@ -86,7 +87,6 @@ import {
   printToolCallDetail,
   printToolCallList,
   printCommandResult,
-  printDiff,
   printBanner,
   printError,
   shortenHome,
@@ -192,18 +192,18 @@ async function undoLastTask(
     minute: "2-digit"
   });
 
-  console.log(chalk.yellow(`\n↶ Desfazer tarefa: "${plan.task.label}" (${when})\n`));
+  console.log(chalk.yellow(`\n↶ Desfazer tarefa: "${escapeInvisible(plan.task.label)}" (${when})\n`));
 
   for (const step of plan.steps) {
     if (step.conflict) {
-      console.log(chalk.red(`  ✗ ${step.path}: ${step.conflict} (será mantido)`));
+      console.log(chalk.red(`  ✗ ${escapeInvisible(step.path)}: ${step.conflict} (será mantido)`));
       continue;
     }
 
-    console.log(chalk.bold(
-      step.action === "delete" ? `  Remover ${step.path}` : `  Restaurar ${step.path}`
+    console.log(diffPanel(
+      `${step.action === "delete" ? "Remover" : "Restaurar"} ${escapeInvisible(step.path)}`,
+      step.diff
     ));
-    printDiff(step.diff);
     console.log();
   }
 
@@ -287,60 +287,46 @@ async function askApproval(
   request: ApprovalRequest,
   signal: AbortSignal
 ): Promise<ApprovalDecision> {
+  const columns = stdout.columns ?? 80;
+
   if (request.kind === "file") {
     const { change } = request;
-    const title = change.kind === "create"
-      ? `Criar arquivo ${escapeInvisible(change.path)}`
-      : `Alterar ${escapeInvisible(change.path)}`;
-
-    console.log(chalk.yellow(`\n⚠ ${title}\n`));
-    printDiff(change.diff);
+    console.log("\n" + diffPanel(
+      `${change.kind === "create" ? "Criar" : "Alterar"} ${escapeInvisible(change.path)}`,
+      change.diff
+    ));
   } else if (request.kind === "commit") {
     const { plan } = request;
-    const message = escapeInvisible(plan.message);
+    const [subject, ...body] = escapeInvisible(plan.message).split("\n");
+    const rows: PanelRow[] = [
+      { text: subject, paint: chalk.bold },
+      ...body.map(line => ({ text: line, paint: chalk.gray })),
+      { text: "" },
+      ...plan.status.map(line => ({ text: escapeInvisible(line), paint: chalk.cyan })),
+      ...(plan.stat ? escapeInvisible(plan.stat).split("\n").map(line => ({ text: line, paint: chalk.gray })) : []),
+      { text: "" },
+      { text: "Só esses arquivos entram no commit; o que já estava no stage fica de fora.", paint: chalk.gray },
+      plan.hooks.length > 0
+        ? {
+          text: `Hooks do repositório que vão rodar com o seu usuário: ${escapeInvisible(plan.hooks.join(", "))} ` +
+            `(em ${escapeInvisible(plan.hooksDir)}).`,
+          paint: chalk.yellow
+        }
+        : { text: "Nenhum hook do repositório vai rodar.", paint: chalk.gray }
+    ];
 
-    console.log(chalk.yellow("\n⚠ Criar commit\n"));
-    console.log(chalk.bold(`  ${message.split("\n")[0]}`));
-
-    for (const line of message.split("\n").slice(1)) {
-      console.log(chalk.gray(`  ${line}`));
-    }
-
-    console.log();
-
-    for (const line of plan.status) {
-      console.log(chalk.cyan(`  ${escapeInvisible(line)}`));
-    }
-
-    if (plan.stat) {
-      console.log(chalk.gray(escapeInvisible(plan.stat).split("\n").map(line => `  ${line}`).join("\n")));
-    }
-
-    console.log(chalk.gray(
-      "\n  Só esses arquivos entram no commit; o que já estava no stage fica de fora."
-    ));
-
-    if (plan.hooks.length > 0) {
-      console.log(chalk.yellow(
-        `  Hooks do repositório que vão rodar com o seu usuário: ${escapeInvisible(plan.hooks.join(", "))} ` +
-        `(em ${escapeInvisible(plan.hooksDir)}).`
-      ));
-    } else {
-      console.log(chalk.gray("  Nenhum hook do repositório vai rodar."));
-    }
+    console.log("\n" + formatPanel({ title: "Criar commit", rows }, columns));
   } else {
-    console.log(chalk.yellow("\n⚠ Executar comando\n"));
-    console.log(chalk.bold(`  $ ${escapeInvisible(request.command)}`));
+    const rows: PanelRow[] = [
+      { text: `$ ${escapeInvisible(request.command)}`, paint: chalk.bold },
+      ...request.details.map(detail => ({ text: `  ${escapeInvisible(detail)}`, paint: chalk.cyan })),
+      { text: "" },
+      { text: `Diretório: ${escapeInvisible(request.cwd)}`, paint: chalk.gray },
+      { text: `Tempo limite: ${Math.round(request.timeoutMs / 1000)} s`, paint: chalk.gray },
+      { text: "Scripts do projeto rodam com o seu usuário, sem sandbox (chaves de API não são repassadas).", paint: chalk.gray }
+    ];
 
-    for (const detail of request.details) {
-      console.log(chalk.cyan(`    ${escapeInvisible(detail)}`));
-    }
-
-    console.log(chalk.gray(`  Diretório: ${escapeInvisible(request.cwd)}`));
-    console.log(chalk.gray(`  Tempo limite: ${Math.round(request.timeoutMs / 1000)} s`));
-    console.log(chalk.gray(
-      "  Scripts do projeto rodam com o seu usuário, sem sandbox (chaves de API não são repassadas)."
-    ));
+    console.log("\n" + formatPanel({ title: "Executar comando", rows }, columns));
   }
 
   const action = request.kind === "file"
@@ -348,9 +334,10 @@ async function askApproval(
     : request.kind === "commit"
       ? "Commitar"
       : "Executar";
-  const reply = await interrupts.ask(chalk.yellow(
-    `\n${action}? [s] sim, uma vez  [n] negar  [c] cancelar tarefa ${symbols.prompt} `
-  ), signal);
+  const reply = await interrupts.ask(
+    `  ${chalk.yellow.bold(`${action}?`)}  ${chalk.green("[s]")} sim, uma vez  ${chalk.red("[n]")} negar  ${chalk.gray("[c]")} cancelar tarefa ${symbols.prompt} `,
+    signal
+  );
 
   // Ctrl+C durante a aprovação cancela a tarefa.
   if (reply === null) {
@@ -371,6 +358,12 @@ async function askApproval(
 }
 
 // Esforço de raciocínio, só para modelos do Claude que o aceitam.
+// Diff de uma aprovação ou do /undo numa caixa com números de linha e "+1 −1".
+function diffPanel(title: string, diff: string): string {
+  const view = diffRows(diff);
+  return formatPanel({ title, badge: diffBadge(view), rows: view.rows }, stdout.columns ?? 80);
+}
+
 // "3.000 entrada (2.400 do cache) / 60 saída".
 function tokenSummary(input: number, output: number, cached: number): string {
   const format = (value: number) => value.toLocaleString("pt-BR");

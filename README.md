@@ -5,23 +5,30 @@ Coding Agent de terminal, em TypeScript/Node.js, que funciona com vários proved
 Abra um projeto, rode `ai-hub` e peça em linguagem natural. O agente investiga o código, propõe alterações com diff e executa testes. **Toda edição e todo comando passam pela sua aprovação.**
 
 ```text
-Você ❯ qual a cor de fundo do botão de login?
-  ⏺ Listando arquivos
-  ⏺ Lendo src/button.css
+❯ qual a cor de fundo do botão de login?
+  ● Listando arquivos  12 arquivos
+  ● Lendo src/button.css  9 linhas
 A cor de fundo é vermelha (`red`) em `src/button.css:3`.
+──────────────────────────────────────────────────────────────────
+ [^_^] agente · deepseek-flash · 3 etapas · 2 ferramentas · …
 
-Você ❯ agora mude para verde
-  ⏺ Propondo alteração em src/button.css
+❯ agora mude para verde
+  ● Propondo alteração em src/button.css
 
-⚠ Alterar src/button.css
--  background: red;
-+  background: green;
+╭─ Alterar src/button.css ──────────── +1 −1 ╮
+│ 2   .botao {                               │
+│ 3 −   background: red;                     │
+│ 3 +   background: green;                   │
+│ 4     padding: 8px;                        │
+╰────────────────────────────────────────────╯
+  Aplicar?  [s] sim, uma vez  [n] negar  [c] cancelar tarefa ❯ s
 
-Aplicar? [s] sim, uma vez  [n] negar  [c] cancelar tarefa ❯ s
 Arquivos alterados:
   • src/button.css
 Revise com git diff. Para desfazer esta tarefa: /undo
 ```
+
+Ao abrir, a CLI mostra um painel de boas-vindas com o Hubi, o mascote do AI Hub, o modelo, a pasta e as conversas recentes. Enquanto o modelo pensa, o Hubi aparece num spinner (`⠋ [•_•] pensando…`).
 
 ## Requisitos
 

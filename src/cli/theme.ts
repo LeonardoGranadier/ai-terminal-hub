@@ -24,6 +24,7 @@ export interface Symbols {
   separator: string;
   ellipsis: string;
   prompt: string;
+  minus: string;
 }
 
 const UNICODE: Symbols = {
@@ -35,7 +36,8 @@ const UNICODE: Symbols = {
   vertical: "│",
   separator: "·",
   ellipsis: "…",
-  prompt: "❯"
+  prompt: "❯",
+  minus: "−"
 };
 
 const ASCII: Symbols = {
@@ -47,7 +49,8 @@ const ASCII: Symbols = {
   vertical: "|",
   separator: "-",
   ellipsis: "...",
-  prompt: ">"
+  prompt: ">",
+  minus: "-"
 };
 
 export function symbolsFor(ascii: boolean): Symbols {

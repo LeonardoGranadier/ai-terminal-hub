@@ -119,23 +119,6 @@ function describeToolAction(
   }
 }
 
-// O diff vem de conteúdo proposto pelo modelo: escapes ANSI nele poderiam esconder linhas.
-export function printDiff(diff: string): void {
-  for (const line of escapeInvisible(diff).split("\n")) {
-    if (line.startsWith("+++") || line.startsWith("---")) {
-      console.log(chalk.bold(line));
-    } else if (line.startsWith("@@")) {
-      console.log(chalk.cyan(line));
-    } else if (line.startsWith("+")) {
-      console.log(chalk.green(line));
-    } else if (line.startsWith("-")) {
-      console.log(chalk.red(line));
-    } else {
-      console.log(chalk.gray(line));
-    }
-  }
-}
-
 // Mostra o status e as últimas linhas; a saída completa vai apenas para o modelo.
 export function printCommandResult(result: CommandResult, tailLines = 12): void {
   const seconds = (result.durationMs / 1000).toFixed(1);
