@@ -34,6 +34,7 @@ export interface McpChange {
 }
 
 export interface McpManagerOptions {
+  // Pasta de trabalho dos servidores locais (veja mcpWorkingDir): nunca o projeto aberto.
   cwd: string;
   clientVersion: string;
   connectTimeoutMs?: number;

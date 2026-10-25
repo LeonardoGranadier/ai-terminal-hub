@@ -96,10 +96,27 @@ export interface DiffView {
   rows: PanelRow[];
   added: number;
   removed: number;
+  // false: o diff não seguiu o formato esperado e as linhas mostram o texto bruto.
+  parsed?: boolean;
+}
+
+// Texto bruto do diff, linha por linha, quando ele não pode ser interpretado com segurança.
+function rawRows(diff: string): DiffView {
+  return {
+    rows: diff.split("\n").map(line => ({ text: escapeInvisible(line).replaceAll("\t", TAB), paint: chalk.yellow })),
+    added: 0,
+    removed: 0,
+    parsed: false
+  };
 }
 
 // Linhas do diff unificado com o número de cada uma (a nova para mantidas e adicionadas, a
 // antiga para removidas). O conteúdo vem do modelo: escapes viram texto visível.
+//
+// "---" e "+++" só são cabeçalho antes do primeiro bloco: dentro dele, "+++ x" é a linha
+// adicionada "++ x". E cada bloco precisa ter exatamente as linhas que o cabeçalho
+// "@@ -a,b +c,d @@" anuncia; se não tiver, nada é interpretado e o diff aparece bruto, inteiro.
+// Numa aprovação, nenhuma linha pode sumir.
 export function diffRows(diff: string, sym: Symbols = defaultSymbols): DiffView {
   const rows: PanelRow[] = [];
   let oldLine = 0;
@@ -107,45 +124,69 @@ export function diffRows(diff: string, sym: Symbols = defaultSymbols): DiffView 
   let added = 0;
   let removed = 0;
   let hunks = 0;
+  // Linhas que faltam no bloco atual, de cada lado.
+  let oldLeft = 0;
+  let newLeft = 0;
 
   for (const raw of diff.split("\n")) {
-    if (raw.startsWith("--- ") || raw.startsWith("+++ ")) {
-      continue;
-    }
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw);
 
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
-
-    if (hunk) {
+    if (hunk && oldLeft === 0 && newLeft === 0) {
       if (hunks++ > 0) {
         rows.push({ text: sym.ellipsis, paint: chalk.gray });
       }
 
       oldLine = Number(hunk[1]);
-      newLine = Number(hunk[2]);
+      newLine = Number(hunk[3]);
+      oldLeft = hunk[2] === undefined ? 1 : Number(hunk[2]);
+      newLeft = hunk[4] === undefined ? 1 : Number(hunk[4]);
+      continue;
+    }
+
+    if (hunks === 0) {
+      if (raw.startsWith("--- ") || raw.startsWith("+++ ")) {
+        continue;
+      }
+
+      if (raw) {
+        // "(sem alterações)" e afins, antes de qualquer bloco.
+        rows.push({ text: escapeInvisible(raw), paint: chalk.gray });
+      }
+
       continue;
     }
 
     const text = escapeInvisible(raw.slice(1)).replaceAll("\t", TAB);
 
-    if (raw.startsWith("+")) {
+    if (raw.startsWith("+") && newLeft > 0) {
       rows.push({ gutter: String(newLine++), marker: "+", text, paint: chalk.green });
       added++;
-    } else if (raw.startsWith("-")) {
+      newLeft--;
+    } else if (raw.startsWith("-") && oldLeft > 0) {
       rows.push({ gutter: String(oldLine++), marker: sym.minus, text, paint: chalk.red });
       removed++;
-    } else if (raw.startsWith(" ")) {
+      oldLeft--;
+    } else if (raw.startsWith(" ") && oldLeft > 0 && newLeft > 0) {
       rows.push({ gutter: String(newLine++), marker: " ", text, paint: chalk.gray });
       oldLine++;
-    } else if (raw) {
-      // "(sem alterações)" e afins.
-      rows.push({ text: escapeInvisible(raw), paint: chalk.gray });
+      oldLeft--;
+      newLeft--;
+    } else if (raw === "" && oldLeft === 0 && newLeft === 0) {
+      continue;
+    } else {
+      // Linha que o cabeçalho não anunciou: o diff não é confiável para interpretar.
+      return rawRows(diff);
     }
   }
 
-  return { rows, added, removed };
+  return oldLeft === 0 && newLeft === 0 ? { rows, added, removed, parsed: true } : rawRows(diff);
 }
 
 export function diffBadge(view: DiffView, sym: Symbols = defaultSymbols): string {
+  if (view.parsed === false) {
+    return "diff fora do formato esperado";
+  }
+
   return [view.added > 0 ? `+${view.added}` : "", view.removed > 0 ? `${sym.minus}${view.removed}` : ""]
     .filter(Boolean)
     .join(" ") || "sem alterações";

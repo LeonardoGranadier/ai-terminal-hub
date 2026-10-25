@@ -40,6 +40,10 @@ export function buildServer() {
     return { content: [{ type: "text", text: "terminou" }] };
   });
 
+  server.registerTool("cwd", { description: "Mostra a pasta de trabalho do servidor." }, async () => ({
+    content: [{ type: "text", text: process.cwd() }]
+  }));
+
   server.registerTool("image", { description: "Devolve uma imagem." }, async () => ({
     content: [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }, { type: "text", text: "legenda" }]
   }));

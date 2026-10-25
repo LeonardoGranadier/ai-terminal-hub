@@ -142,24 +142,41 @@ export class McpClient {
     this.onClosed(error);
   }
 
-  private async request(method: string, params: Record<string, unknown>, signal?: AbortSignal, timeoutMs = this.options.requestTimeoutMs): Promise<Record<string, unknown>> {
+  // Uma única promessa por pedido: o envio, a resposta, o tempo limite e o cancelamento
+  // terminam nela. Nada fica rejeitado sem alguém esperando, o que derrubaria a CLI.
+  private request(method: string, params: Record<string, unknown>, signal?: AbortSignal, timeoutMs = this.options.requestTimeoutMs): Promise<Record<string, unknown>> {
     if (this.closed) {
-      throw this.closeError ?? new McpTransportError("conexão encerrada.");
+      return Promise.reject(this.closeError ?? new McpTransportError("conexão encerrada."));
     }
 
     const id = this.nextId++;
     const timeout = AbortSignal.timeout(timeoutMs);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
-    const result = new Promise<Record<string, unknown>>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+    return new Promise<Record<string, unknown>>((resolve, reject) => {
+      let done = false;
 
-      combined.addEventListener("abort", () => {
-        if (!this.pending.has(id)) {
+      const settle = (error?: Error, result?: Record<string, unknown>) => {
+        if (done) {
           return;
         }
 
+        done = true;
         this.pending.delete(id);
+        combined.removeEventListener("abort", onAbort);
+
+        if (error) {
+          reject(error);
+        } else {
+          resolve(result ?? {});
+        }
+      };
+
+      const onAbort = () => {
+        if (done) {
+          return;
+        }
+
         // Avisa o servidor para parar o que estava fazendo.
         this.transport.send({
           jsonrpc: "2.0",
@@ -167,20 +184,28 @@ export class McpClient {
           params: { requestId: id, reason: timeout.aborted ? "tempo limite" : "cancelado pelo usuário" }
         }).catch(() => {});
 
-        reject(timeout.aborted && !signal?.aborted
+        settle(timeout.aborted && !signal?.aborted
           ? new McpError(`o servidor não respondeu a ${method} em ${Math.round(timeoutMs / 1000)} s.`)
           : new DOMException("Cancelado", "AbortError"));
-      }, { once: true });
+      };
+
+      this.pending.set(id, {
+        resolve: result => settle(undefined, result),
+        reject: error => settle(error)
+      });
+
+      if (combined.aborted) {
+        onAbort();
+        return;
+      }
+
+      combined.addEventListener("abort", onAbort, { once: true });
+
+      // A resposta pode chegar durante o envio (HTTP) ou depois (stdio).
+      this.transport.send({ jsonrpc: "2.0", id, method, params }, combined).catch(error => {
+        settle(error instanceof Error ? error : new McpTransportError(String(error)));
+      });
     });
-
-    try {
-      await this.transport.send({ jsonrpc: "2.0", id, method, params }, combined);
-    } catch (error) {
-      this.pending.delete(id);
-      throw error;
-    }
-
-    return result;
   }
 
   private async notify(method: string, params: Record<string, unknown> = {}): Promise<void> {

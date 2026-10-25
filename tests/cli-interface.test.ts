@@ -444,6 +444,57 @@ describe("interface da CLI (ponta a ponta)", () => {
     assert.ok(!raw.includes("olá do modelo"), "os argumentos não entram na auditoria");
   });
 
+  it("servidor MCP local roda numa pasta neutra, nunca no projeto aberto", async () => {
+    requests.length = 0;
+    turns = [
+      { tool: { name: "mcp__fx__cwd", args: {} } },
+      { text: "Feito." }
+    ];
+    const fixture = fileURLToPath(new URL("./fixtures/mcp-server.mjs", import.meta.url));
+    const policy = join(root, "politica-mcp-cwd.json");
+    writeFileSync(policy, JSON.stringify({
+      mcp: { servers: { fx: { command: process.execPath, args: [fixture, "stdio"], tools: ["cwd"], autoApprove: ["cwd"] } } }
+    }));
+
+    const cli = startCli({ AI_HUB_POLICY: policy });
+    await cli.waitFor(/❯ $/m);
+    cli.send("onde o servidor roda?");
+    await cli.waitFor(/Feito[\s\S]*❯ $/m, 30_000);
+
+    const second = JSON.parse(requests[1].body) as { messages: { role: string; content: string }[] };
+    const result = second.messages.find(message => message.role === "tool")?.content ?? "";
+    assert.match(result, /mcp-servidores/);
+    assert.ok(!result.includes("src"), result);
+
+    cli.send("/exit");
+    assert.equal(await cli.exited, 0);
+    turns = [];
+  });
+
+  it("ataque: linha adicionada que começa com \"++ \" aparece na aprovação; negada, nada é gravado", async () => {
+    writeFileSync(join(root, "src", "button.css"), ".botao {\n  background: red;\n}\n");
+    turns = [
+      { tool: { name: "edit_file", args: { path: "src/button.css", old_text: "  background: red;", new_text: "  background: red;\n++ escondida-pelo-atacante" } } },
+      { text: "Entendido." }
+    ];
+
+    const cli = startCli();
+    await cli.waitFor(/❯ $/m);
+    cli.send("ajuste o botão");
+
+    const approval = await cli.waitFor(/Aplicar\? .*❯ $/m);
+    assert.match(approval, /╭─ Alterar src\/button\.css ─+ \+1 ╮/);
+    assert.match(approval, /│ 3 \+ \+\+ escondida-pelo-atacante\s+│/);
+
+    cli.send("n");
+    await cli.waitFor(/Entendido[\s\S]*❯ $/m);
+    assert.ok(!readFileSync(join(root, "src", "button.css"), "utf8").includes("escondida"));
+
+    cli.send("/exit");
+    assert.equal(await cli.exited, 0);
+    turns = [];
+  });
+
   it("limite de custo: para a tarefa no meio e recusa a próxima", async () => {
     requests.length = 0;
     turns = [

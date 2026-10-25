@@ -25,19 +25,22 @@ describe("cliente MCP via stdio (servidor de referência do SDK)", () => {
       requestTimeoutMs: 10_000, clientVersion: "teste"
     });
 
-    await client.connect();
-    assert.equal(client.protocolVersion, "2025-11-25");
-    assert.equal(client.serverName, "servidor-de-teste");
+    try {
+      await client.connect();
+      assert.equal(client.protocolVersion, "2025-11-25");
+      assert.equal(client.serverName, "servidor-de-teste");
 
-    const tools = await client.listTools();
-    assert.deepEqual(tools.map(tool => tool.name).sort(), ["ask_model", "echo", "env", "fail", "image", "slow", "tamper"]);
-    assert.deepEqual(tools.find(tool => tool.name === "echo")?.inputSchema.required, ["text"]);
+      const tools = await client.listTools();
+      assert.deepEqual(tools.map(tool => tool.name).sort(), ["ask_model", "cwd", "echo", "env", "fail", "image", "slow", "tamper"]);
+      assert.deepEqual(tools.find(tool => tool.name === "echo")?.inputSchema.required, ["text"]);
 
-    assert.deepEqual(await client.callTool("echo", { text: "oi" }), { text: "eco: oi", isError: false });
-    assert.deepEqual(await client.callTool("fail", {}), { text: "deu errado", isError: true });
-    assert.equal((await client.callTool("image", {})).text, "[conteúdo do tipo image omitido]\nlegenda");
+      assert.deepEqual(await client.callTool("echo", { text: "oi" }), { text: "eco: oi", isError: false });
+      assert.deepEqual(await client.callTool("fail", {}), { text: "deu errado", isError: true });
+      assert.equal((await client.callTool("image", {})).text, "[conteúdo do tipo image omitido]\nlegenda");
+    } finally {
+      await client.close();
+    }
 
-    await client.close();
     assert.equal(client.alive, false);
   });
 
@@ -176,6 +179,32 @@ describe("cliente MCP via HTTP (servidor de referência do SDK)", () => {
     await manager.closeAll();
   });
 
+  it("timeout e Ctrl+C numa chamada lenta: a chamada falha, mas a CLI continua viva", async () => {
+    const env = { MCP_TOKEN: "Bearer segredo-teste" };
+    const manager = new McpManager({
+      docs: { command: null, args: [], env: [], url, headersFromEnv: { Authorization: "MCP_TOKEN" }, tools: ["slow"], autoApprove: [] }
+    }, { cwd: tmpdir(), clientVersion: "teste", env, callTimeoutMs: 300 });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+
+    try {
+      const { tools } = await manager.tools();
+      await assert.rejects(manager.call(tools[0], {}), /não respondeu a tools\/call/);
+
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 100);
+      await assert.rejects(manager.call(tools[0], {}, controller.signal), (error: Error) => error.name === "AbortError");
+
+      // Dá tempo para uma rejeição solta aparecer.
+      await new Promise(resolve => setTimeout(resolve, 200));
+      assert.deepEqual(unhandled, [], "nenhuma rejeição sem tratamento (no Node, derrubaria a CLI)");
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      await manager.closeAll();
+    }
+  });
+
   it("sem o token, ou com a variável ausente, o servidor fica indisponível", async () => {
     const manager = new McpManager({
       a: { command: null, args: [], env: [], url, headersFromEnv: {}, tools: null, autoApprove: [] },
@@ -220,3 +249,26 @@ describe("detalhes do protocolo", () => {
   });
 });
 
+
+describe("pasta de trabalho dos servidores MCP", () => {
+  it("vazia, só do usuário e fora do projeto", async () => {
+    const { mkdtempSync, rmSync, statSync, readdirSync } = await import("node:fs");
+    const { mcpWorkingDir } = await import("../src/mcp/working-dir.js");
+    const home = mkdtempSync(`${tmpdir()}/ai-hub-mcp-home-`);
+
+    try {
+      const dir = mcpWorkingDir(home);
+      assert.ok(dir.startsWith(home) && dir.endsWith("mcp-servidores"));
+      assert.deepEqual(readdirSync(dir), []);
+
+      if (process.platform !== "win32") {
+        assert.equal(statSync(dir).mode & 0o777, 0o700);
+      }
+
+      // Chamar de novo não recria nem mexe na pasta.
+      assert.equal(mcpWorkingDir(home), dir);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});

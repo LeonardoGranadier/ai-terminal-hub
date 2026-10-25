@@ -4,6 +4,14 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+### Segurança
+
+Correções de uma revisão de segurança independente. **Recomendado atualizar.**
+
+- **O diff da aprovação podia esconder linhas** (versões 1.2.0 a 1.4.0). Uma linha adicionada que começa com `++ ` ou uma removida que começa com `-- ` vira `+++ `/`--- ` no diff e era descartada como se fosse cabeçalho: o usuário via, por exemplo, `+1` e era gravada também uma linha como `++ __import__('os').system(...)` (Python válido). Agora `---`/`+++` só são cabeçalho antes do primeiro bloco, e cada bloco precisa ter exatamente as linhas que o cabeçalho `@@` anuncia; se não tiver, o diff aparece bruto e inteiro. Vale também para a prévia do `/undo`.
+- **Servidores MCP locais rodavam dentro da pasta do projeto aberto.** Com `npx`, um caminho relativo ou `python -m`, um repositório de terceiros podia rodar código próprio sem aprovação ao subir o servidor. Agora eles rodam numa pasta vazia e só do usuário (`mcp-servidores`, na pasta de configuração da CLI).
+- **Um timeout ou Ctrl+C numa chamada MCP derrubava a CLI** (rejeição sem tratamento), sem `task_end` na auditoria. Agora a chamada falha e a tarefa continua. Como segunda barreira, uma falha assíncrona inesperada vira aviso e evento `internal_error` na auditoria, em vez de encerrar a CLI.
+
 ## [1.4.0] - 2026-10-25
 
 Distribuição para empresas: release com pacote, hashes, SBOM e imagem, e validação da política.

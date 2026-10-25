@@ -72,6 +72,7 @@ import { diffBadge, diffRows, formatPanel, type PanelRow } from "./approval-view
 import { Activity, hubiFace, toolResultDetail, type HubiMood } from "./activity.js";
 import { MarkdownStream } from "./markdown.js";
 import { McpManager } from "../mcp/manager.js";
+import { mcpWorkingDir } from "../mcp/working-dir.js";
 import type { CostLimits } from "../config/policy.js";
 import { spendReport } from "./spend-command.js";
 import { getModelPricing } from "../config/pricing.js";
@@ -564,6 +565,17 @@ export async function startTerminal(): Promise<void> {
   rl.on("SIGINT", onInterrupt);
   process.on("SIGINT", onInterrupt);
 
+  // Segunda barreira: uma falha assíncrona que escape do tratamento não derruba a CLI no meio
+  // de uma tarefa (sem task_end na auditoria e sem fechar os servidores MCP). Fica o aviso e o
+  // registro para investigar.
+  const onUnhandled = (reason: unknown) => {
+    const message = auditText(reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason));
+    audit.record("internal_error", { error: message });
+    stdout.write(chalk.yellow(`\nErro interno inesperado (a CLI continua): ${escapeInvisible(message)}\n`));
+  };
+
+  process.on("unhandledRejection", onUnhandled);
+
   const headerTitle = `AI Hub ${appVersion()}`;
   const available = providerNames.filter(
     name => Boolean(process.env[keys[name]]?.trim()) && isProviderAllowed(name)
@@ -613,9 +625,10 @@ export async function startTerminal(): Promise<void> {
     ));
   }
 
-  // Servidores MCP da política: sobem na primeira tarefa do agente que precisar deles.
+  // Servidores MCP da política: sobem na primeira tarefa do agente que precisar deles, numa
+  // pasta neutra (nunca o projeto aberto, que pode ser de terceiros).
   const mcp = policy.mcp && Object.keys(policy.mcp).length > 0
-    ? new McpManager(policy.mcp, { cwd: workspace.root, clientVersion: appVersion() })
+    ? new McpManager(policy.mcp, { cwd: mcpWorkingDir(), clientVersion: appVersion() })
     : null;
 
   let mode: "agent" | "chat" = "agent";
@@ -1922,6 +1935,7 @@ export async function startTerminal(): Promise<void> {
     }
   } finally {
     process.off("SIGINT", onInterrupt);
+    process.off("unhandledRejection", onUnhandled);
     await mcp?.closeAll();
     stdout.off("resize", onResize);
     rl.close();
