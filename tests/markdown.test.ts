@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { displayWidth } from "../src/cli/input-reflow.js";
+import { MarkdownStream, renderInline, renderTable } from "../src/cli/markdown.js";
+import { symbolsFor } from "../src/cli/theme.js";
+
+const ANSI = /\x1b\[[0-9;]*m/g;
+const plain = (text: string) => text.replace(ANSI, "");
+const unicode = symbolsFor(false);
+const ascii = symbolsFor(true);
+
+// Terminal mínimo: quebra automática na largura, \r, \n, cursor para cima (\x1b[nA) e
+// apagar até o fim da tela (\x1b[0J). Cores são ignoradas.
+class FakeTerminal {
+  rows: string[][] = [[]];
+  row = 0;
+  col = 0;
+
+  constructor(readonly columns: number) {}
+
+  write(data: string): void {
+    const text = plain(data);
+    let index = 0;
+
+    while (index < text.length) {
+      const control = /^\x1b\[(\d*)([AJ])/.exec(text.slice(index));
+
+      if (control) {
+        if (control[2] === "A") {
+          this.row = Math.max(0, this.row - Number(control[1] || 1));
+        } else {
+          this.rows[this.row] = this.rows[this.row].slice(0, this.col);
+          this.rows.length = this.row + 1;
+        }
+
+        index += control[0].length;
+        continue;
+      }
+
+      const char = [...text.slice(index)][0];
+      index += char.length;
+
+      if (char === "\r") {
+        this.col = 0;
+      } else if (char === "\n") {
+        this.row++;
+        this.col = 0;
+        this.rows[this.row] ??= [];
+      } else {
+        if (this.col >= this.columns) {
+          this.row++;
+          this.col = 0;
+          this.rows[this.row] ??= [];
+        }
+
+        this.rows[this.row][this.col++] = char;
+      }
+    }
+  }
+
+  get screen(): string {
+    return this.rows.map(row => Array.from(row, char => char ?? " ").join("").trimEnd()).join("\n");
+  }
+}
+
+const SAMPLE = [
+  "Vou explicar.",
+  "## Como os itens foram resolvidos",
+  "",
+  "| Item | Onde | O que faz |",
+  "|---|---|---|",
+  "| 1. Conta ativa | `desafio6.js:20` | primeiro `if`, sai na hora se `contaAtiva` for `false` e muito texto para obrigar a quebra da célula |",
+  "| 2. Operação | `:25`, `:36` | a cadeia `else if` |",
+  "",
+  "**Negrito com `código`** e *ênfase*.",
+  "```js",
+  "const a = **nao formata** + `x`;",
+  "```",
+  "- item"
+].join("\n");
+
+function renderAll(text: string, out: { isTTY: boolean; columns: number; write(text: string): unknown }, chunk: number): void {
+  const markdown = new MarkdownStream(out, unicode);
+
+  for (let index = 0; index < text.length; index += chunk) {
+    markdown.write(text.slice(index, index + chunk));
+  }
+
+  markdown.end();
+}
+
+describe("Markdown no terminal", () => {
+  it("negrito, código, itálico, tachado e links sem as marcações; snake_case e contas intactos", () => {
+    assert.equal(plain(renderInline("**a `b` c** e `**d**`")), "a b c e **d**");
+    assert.equal(plain(renderInline("*x* e _y_ e ~~z~~")), "x e y e z");
+    assert.equal(plain(renderInline("[docs](https://ex.com/a)")), "docs (https://ex.com/a)");
+    assert.equal(plain(renderInline("minha_variavel_aqui e 2 * 3 * 4")), "minha_variavel_aqui e 2 * 3 * 4");
+  });
+
+  it("tabela com bordas, cabeçalho separado e células quebradas sem perder texto", () => {
+    const rows = SAMPLE.split("\n").slice(3, 7);
+    const table = plain(renderTable(rows, 60, unicode)).split("\n");
+
+    assert.ok(table.every(line => displayWidth(line) === displayWidth(table[0])), table.join("\n"));
+    assert.ok(displayWidth(table[0]) <= 60);
+    assert.match(table[0], /^┌─+┬─+┬─+┐$/);
+    assert.match(table[2], /^├─+┼─+┼─+┤$/);
+    assert.match(table.at(-1)!, /^└─+┴─+┴─+┘$/);
+
+    const content = table.join(" ").replace(/[│┌┐└┘├┤┬┴┼─]/g, " ").replace(/\s+/g, " ");
+    assert.match(content, /primeiro if, sai na hora se contaAtiva for false e muito texto para obrigar a quebra da célula/);
+    assert.ok(!content.includes("`"));
+
+    const asciiTable = plain(renderTable(rows, 60, ascii));
+    assert.ok(!/[│┌┐└┘├┤┬┴┼─]/.test(asciiTable));
+  });
+
+  it("sem a linha de separação não é tabela: sai como texto", () => {
+    const out: string[] = [];
+    renderAll("| a | b |\n| c | d |", { isTTY: false, columns: 80, write: text => out.push(plain(text)) }, 5);
+    assert.equal(out.join(""), "| a | b |\n| c | d |\n");
+  });
+
+  it("dentro de bloco de código nada é formatado", () => {
+    const out: string[] = [];
+    renderAll(SAMPLE, { isTTY: false, columns: 80, write: text => out.push(plain(text)) }, 3);
+    const text = out.join("");
+
+    assert.match(text, /╭─ js\n {2}│ const a = \*\*nao formata\*\* \+ `x`;\n {2}╰─+/);
+    assert.match(text, /^Como os itens foram resolvidos$/m);
+    assert.match(text, /^Negrito com código e ênfase\.$/m);
+    assert.match(text, /^• item$/m);
+  });
+
+  it("escapes do modelo (prompt injection) viram texto visível", () => {
+    const out: string[] = [];
+    renderAll("ok \u001b[2J\u001b]8;;http://x\u0007 fim", { isTTY: false, columns: 80, write: text => out.push(text) }, 4);
+    const text = out.join("").replace(ANSI, "");
+
+    assert.ok(!text.includes("\u001b"), JSON.stringify(text));
+    assert.match(text, /\\x1b\[2J/);
+  });
+
+  for (const chunk of [1, 4, 17, 1000]) {
+    it(`terminal interativo: a tela final é a versão formatada (pedaços de ${chunk})`, () => {
+      const expected: string[] = [];
+      renderAll(SAMPLE, { isTTY: false, columns: 70, write: text => expected.push(plain(text)) }, 1000);
+
+      const terminal = new FakeTerminal(70);
+      terminal.write("cabeçalho\n");
+      renderAll(SAMPLE, { isTTY: true, columns: 70, write: text => terminal.write(text) }, chunk);
+
+      assert.equal(terminal.screen.trimEnd(), `cabeçalho\n${expected.join("").trimEnd()}`);
+    });
+  }
+
+  it("tabela no fim da resposta e linha longa que quebra no terminal são redesenhadas", () => {
+    const text = "x".repeat(150) + "\n| a | b |\n|---|---|\n| 1 | 2 |";
+    const expected: string[] = [];
+    renderAll(text, { isTTY: false, columns: 40, write: part => expected.push(plain(part)) }, 1000);
+
+    const terminal = new FakeTerminal(40);
+    renderAll(text, { isTTY: true, columns: 40, write: part => terminal.write(part) }, 9);
+
+    const wrapped = expected.join("").trimEnd().split("\n").flatMap(line =>
+      line.length > 40 ? line.match(/.{1,40}/g)! : [line]
+    ).join("\n");
+    assert.equal(terminal.screen.trimEnd(), wrapped);
+  });
+});

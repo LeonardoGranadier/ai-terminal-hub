@@ -68,6 +68,7 @@ import { asciiMode, plural, statusLine, symbols } from "./theme.js";
 import { formatWelcome } from "./welcome.js";
 import { diffBadge, diffRows, formatPanel, type PanelRow } from "./approval-view.js";
 import { Activity, hubiFace, toolResultDetail, type HubiMood } from "./activity.js";
+import { MarkdownStream } from "./markdown.js";
 import type { CostLimits } from "../config/policy.js";
 import { spendReport } from "./spend-command.js";
 import { getModelPricing } from "../config/pricing.js";
@@ -681,7 +682,8 @@ export async function startTerminal(): Promise<void> {
     const task = journal.begin(goal);
     const signal = interrupts.startTask();
     const runId = randomUUID();
-    let atLineStart = true;
+    // A resposta em Markdown, formatada linha a linha enquanto chega.
+    const markdown = new MarkdownStream(stdout);
     let taskSpent = 0;
     let costStop: string | null = null;
 
@@ -723,14 +725,10 @@ export async function startTerminal(): Promise<void> {
         // Texto do modelo pode trazer escapes vindos de arquivos lidos (prompt injection).
         token => {
           activity.flush();
-          stdout.write(escapeInvisible(token));
-          atLineStart = token.endsWith("\n");
+          markdown.write(token);
         },
         event => {
-          if (!atLineStart) {
-            stdout.write("\n");
-            atLineStart = true;
-          }
+          markdown.endLine();
 
           // O spinner e a ação em andamento ficam na linha até a próxima saída de verdade.
           if (event.type === "step") {
@@ -845,18 +843,18 @@ export async function startTerminal(): Promise<void> {
           }
         },
         async request => {
+          markdown.endLine();
           activity.flush();
           const decision = await askApproval(interrupts, request, signal);
-          atLineStart = true;
           audit.record("approval", { task: runId, ...approvalSummary(request), decision });
           return decision;
         },
         change => journal.record(task, change),
         signal,
         async steps => {
+          markdown.endLine();
           activity.flush();
           const extra = await askContinue(interrupts, steps, signal);
-          atLineStart = true;
           return extra;
         },
         () => {
@@ -865,13 +863,14 @@ export async function startTerminal(): Promise<void> {
         }
       );
 
+      markdown.end();
       activity.flush();
 
       if (!result.answer.trim() && result.stopReason === "done") {
-        stdout.write("(Resposta vazia)");
+        stdout.write("(Resposta vazia)\n");
       }
 
-      stdout.write("\n\n");
+      stdout.write("\n");
 
       if (result.stopReason === "cancelled") {
         console.log(chalk.yellow("Tarefa cancelada."));
@@ -971,6 +970,7 @@ export async function startTerminal(): Promise<void> {
 
       console.log();
     } catch (error) {
+      markdown.end();
       activity.flush();
       audit.record("task_error", { task: runId, error: auditText(describeProviderError(error, provider.name)) });
       console.error(chalk.red(
@@ -1007,8 +1007,10 @@ export async function startTerminal(): Promise<void> {
 
     audit.record("chat", { provider: chat.getProviderName(), model: provider.model, promptChars: input.length });
 
-    // O nome do provedor aparece com a primeira parte da resposta; até lá, o spinner.
-    const prefix = chalk.cyan(`${provider.name} ${symbols.prompt} `);
+    // O nome do provedor aparece numa linha própria com a primeira parte da resposta (até lá,
+    // o spinner); a resposta vem em Markdown, formatada linha a linha.
+    const header = chalk.cyan(`${provider.name} ${symbols.prompt}`) + "\n";
+    const markdown = new MarkdownStream(stdout);
     stdout.write("\n");
     activity.think();
 
@@ -1022,13 +1024,14 @@ export async function startTerminal(): Promise<void> {
         token => {
           if (!received) {
             activity.flush();
-            stdout.write(prefix);
+            stdout.write(header);
           }
 
           received = true;
-          stdout.write(escapeInvisible(token));
+          markdown.write(token);
         },
         info => {
+          markdown.endLine();
           activity.flush();
           printRetry(provider.name, info);
         },
@@ -1041,11 +1044,14 @@ export async function startTerminal(): Promise<void> {
 
       if (!received) {
         activity.flush();
-        stdout.write(prefix + (escapeInvisible(answer) || "(Resposta vazia)"));
+        stdout.write(header);
+        markdown.write(answer || "(Resposta vazia)");
       }
 
-      stdout.write("\n\n" + chatStatus(provider.model, lastUsage) + "\n\n");
+      markdown.end();
+      stdout.write("\n" + chatStatus(provider.model, lastUsage) + "\n\n");
     } catch (error) {
+      markdown.end();
       activity.flush();
 
       if (signal.aborted) {

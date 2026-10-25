@@ -28,7 +28,7 @@ Arquivos alterados:
 Revise com git diff. Para desfazer esta tarefa: /undo
 ```
 
-Ao abrir, a CLI mostra um painel de boas-vindas com o Hubi, o mascote do AI Hub, o modelo, a pasta e as conversas recentes. Enquanto o modelo pensa, o Hubi aparece num spinner (`⠋ [•_•] pensando…`).
+Ao abrir, a CLI mostra um painel de boas-vindas com o Hubi, o mascote do AI Hub, o modelo, a pasta e as conversas recentes. Enquanto o modelo pensa, o Hubi aparece num spinner (`⠋ [•_•] pensando…`). As respostas em Markdown aparecem formatadas: títulos, negrito, código, listas e tabelas com bordas.
 
 ## Requisitos
 
