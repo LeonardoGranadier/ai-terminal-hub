@@ -1,0 +1,333 @@
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { buildCommandEnv } from "../tools/run-command.js";
+import { redactSecrets } from "../core/secret-scan.js";
+
+// Transportes MCP: um servidor local (processo filho, mensagens JSON por linha no stdin e no
+// stdout) ou remoto (HTTP, "Streamable HTTP"). O que chega do servidor é dado não confiável:
+// cada mensagem tem tamanho limitado, e nada do servidor vira comando.
+
+export type JsonRpcMessage = Record<string, unknown>;
+
+export interface McpTransport {
+  // Começa a receber mensagens. onClose: o servidor terminou ou a conexão caiu.
+  start(onMessage: (message: JsonRpcMessage) => void, onClose: (error?: Error) => void): Promise<void>;
+  send(message: JsonRpcMessage, signal?: AbortSignal): Promise<void>;
+  close(): Promise<void>;
+  // Versão do protocolo combinada, para os cabeçalhos HTTP.
+  setProtocolVersion?(version: string): void;
+}
+
+export const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
+const STDERR_TAIL = 4000;
+
+export class McpTransportError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "McpTransportError";
+  }
+}
+
+function parseMessages(text: string): JsonRpcMessage[] {
+  const data: unknown = JSON.parse(text);
+  const list = Array.isArray(data) ? data : [data];
+
+  return list.filter((item): item is JsonRpcMessage => typeof item === "object" && item !== null && !Array.isArray(item));
+}
+
+export interface StdioOptions {
+  command: string;
+  args: string[];
+  // Variáveis repassadas por nome (a política já recusou chaves de IA).
+  env: string[];
+  cwd: string;
+  source?: NodeJS.ProcessEnv;
+}
+
+// Ambiente do servidor local: o mínimo para o programa rodar mais as variáveis da política.
+export function serverEnv(names: string[], source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env = buildCommandEnv(source);
+  delete env.CI;
+  delete env.GIT_TERMINAL_PROMPT;
+
+  for (const name of names) {
+    if (source[name] !== undefined) {
+      env[name] = source[name];
+    }
+  }
+
+  return env;
+}
+
+export class StdioTransport implements McpTransport {
+  private child: ChildProcessWithoutNullStreams | null = null;
+  private stderr = "";
+
+  constructor(private readonly options: StdioOptions) {}
+
+  // Últimas linhas do stderr do servidor, sem segredos, para mensagens de erro.
+  get diagnostics(): string {
+    return redactSecrets(this.stderr.trim()).text.split("\n").slice(-3).join(" | ");
+  }
+
+  start(onMessage: (message: JsonRpcMessage) => void, onClose: (error?: Error) => void): Promise<void> {
+    return new Promise((resolve, reject) => {
+      // Sem shell: o comando e os argumentos vão como estão na política.
+      const child = spawn(this.options.command, this.options.args, {
+        cwd: this.options.cwd,
+        env: serverEnv(this.options.env, this.options.source),
+        stdio: ["pipe", "pipe", "pipe"],
+        shell: false,
+        windowsHide: true
+      });
+
+      this.child = child;
+      let buffer = "";
+      let started = false;
+      let closed = false;
+
+      const finish = (error?: Error) => {
+        if (!closed) {
+          closed = true;
+          onClose(error);
+        }
+      };
+
+      child.once("spawn", () => {
+        started = true;
+        resolve();
+      });
+
+      child.once("error", error => {
+        const message = (error as NodeJS.ErrnoException).code === "ENOENT"
+          ? `programa não encontrado: ${this.options.command}`
+          : error.message;
+
+        if (!started) {
+          reject(new McpTransportError(message));
+        }
+
+        finish(new McpTransportError(message));
+      });
+
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        buffer += chunk;
+
+        if (Buffer.byteLength(buffer) > MAX_MESSAGE_BYTES) {
+          buffer = "";
+          finish(new McpTransportError("o servidor mandou uma mensagem maior que o limite."));
+          this.kill();
+          return;
+        }
+
+        let newline: number;
+
+        while ((newline = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, newline).trim();
+          buffer = buffer.slice(newline + 1);
+
+          if (!line) {
+            continue;
+          }
+
+          try {
+            parseMessages(line).forEach(onMessage);
+          } catch {
+            // Linha que não é JSON (log no stdout): ignorada.
+          }
+        }
+      });
+
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk: string) => {
+        this.stderr = (this.stderr + chunk).slice(-STDERR_TAIL);
+      });
+
+      child.once("close", code => {
+        const detail = this.diagnostics;
+        finish(new McpTransportError(`o servidor terminou (código ${code ?? "?"})${detail ? `: ${detail}` : ""}.`));
+      });
+    });
+  }
+
+  async send(message: JsonRpcMessage): Promise<void> {
+    const child = this.child;
+
+    if (!child || child.exitCode !== null || !child.stdin.writable) {
+      throw new McpTransportError("o servidor não está rodando.");
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      child.stdin.write(`${JSON.stringify(message)}\n`, error => (error ? reject(error) : resolve()));
+    });
+  }
+
+  private kill(): void {
+    const child = this.child;
+
+    if (child && child.exitCode === null) {
+      child.kill("SIGTERM");
+      setTimeout(() => {
+        if (child.exitCode === null) {
+          child.kill("SIGKILL");
+        }
+      }, 2000).unref();
+    }
+  }
+
+  async close(): Promise<void> {
+    this.child?.stdin.end();
+    this.kill();
+  }
+}
+
+export interface HttpOptions {
+  url: string;
+  // Cabeçalho → valor (já lido das variáveis da política).
+  headers: Record<string, string>;
+  fetch?: typeof fetch;
+}
+
+const SESSION_HEADER = "mcp-session-id";
+
+// Lê o corpo com limite de tamanho.
+async function readLimited(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+
+  if (!reader) {
+    return "";
+  }
+
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+
+    if (done) {
+      return text + decoder.decode();
+    }
+
+    bytes += value.byteLength;
+
+    if (bytes > MAX_MESSAGE_BYTES) {
+      await reader.cancel();
+      throw new McpTransportError("o servidor mandou uma resposta maior que o limite.");
+    }
+
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
+// Eventos SSE ("data: ..." até uma linha em branco), cada um uma mensagem JSON-RPC.
+export function parseSse(text: string): JsonRpcMessage[] {
+  const messages: JsonRpcMessage[] = [];
+
+  for (const block of text.replace(/\r\n?/g, "\n").split("\n\n")) {
+    const data = block
+      .split("\n")
+      .filter(line => line.startsWith("data:"))
+      .map(line => line.slice(5).replace(/^ /, ""))
+      .join("\n");
+
+    if (data.trim()) {
+      try {
+        messages.push(...parseMessages(data));
+      } catch {
+        // Evento que não é JSON: ignorado.
+      }
+    }
+  }
+
+  return messages;
+}
+
+export class HttpTransport implements McpTransport {
+  private onMessage: ((message: JsonRpcMessage) => void) | null = null;
+  private session: string | null = null;
+  private protocolVersion: string | null = null;
+
+  constructor(private readonly options: HttpOptions) {}
+
+  async start(onMessage: (message: JsonRpcMessage) => void): Promise<void> {
+    this.onMessage = onMessage;
+  }
+
+  setProtocolVersion(version: string): void {
+    this.protocolVersion = version;
+  }
+
+  private headers(): Record<string, string> {
+    return {
+      ...this.options.headers,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      ...(this.session ? { [SESSION_HEADER]: this.session } : {}),
+      ...(this.protocolVersion ? { "mcp-protocol-version": this.protocolVersion } : {})
+    };
+  }
+
+  async send(message: JsonRpcMessage, signal?: AbortSignal): Promise<void> {
+    const fetcher = this.options.fetch ?? fetch;
+    let response: Response;
+
+    try {
+      response = await fetcher(this.options.url, {
+        method: "POST",
+        headers: this.headers(),
+        body: JSON.stringify(message),
+        // Um redirecionamento levaria os cabeçalhos (com o token) para outro endereço.
+        redirect: "error",
+        signal
+      });
+    } catch (error) {
+      if (signal?.aborted) {
+        throw error;
+      }
+
+      throw new McpTransportError(`falha ao conectar: ${error instanceof Error ? error.message : String(error)}`);
+    }
+
+    const session = response.headers.get(SESSION_HEADER);
+
+    if (session) {
+      this.session = session;
+    }
+
+    if (response.status === 202 || response.status === 204) {
+      return;
+    }
+
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new McpTransportError(`o servidor respondeu HTTP ${response.status}.`);
+    }
+
+    const type = response.headers.get("content-type") ?? "";
+    const body = await readLimited(response);
+    const messages = type.includes("text/event-stream") ? parseSse(body) : body.trim() ? parseMessages(body) : [];
+
+    messages.forEach(item => this.onMessage?.(item));
+  }
+
+  async close(): Promise<void> {
+    if (!this.session) {
+      return;
+    }
+
+    // Encerra a sessão no servidor, sem esperar muito.
+    try {
+      await (this.options.fetch ?? fetch)(this.options.url, {
+        method: "DELETE",
+        headers: this.headers(),
+        redirect: "error",
+        signal: AbortSignal.timeout(2000)
+      });
+    } catch {
+      // O servidor expira a sessão sozinho.
+    }
+
+    this.session = null;
+  }
+}
