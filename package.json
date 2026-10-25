@@ -1,6 +1,6 @@
 {
   "name": "ai-terminal-hub",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Coding Agent de terminal com vários provedores de IA (OpenAI, Claude, Gemini, DeepSeek, Grok)",
   "license": "MIT",
   "private": true,

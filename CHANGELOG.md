@@ -4,6 +4,10 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+## [1.2.0] - 2026-10-25
+
+Interface nova no terminal.
+
 ### Alterado
 
 - **Abertura nova:** o **Hubi**, mascote do AI Hub, em pixel art colorida (antena acesa, corpo violeta, tela com olhos, bochechas e sorriso), ao lado do logo "AI HUB" em pixels, em dois tons (ciano e violeta). Junto deles ficam as informações da sessão (modelo e modo, pasta e branch, conversa, gasto, tarefas que o `/undo` desfaz, política da empresa, limites de custo e arquivo de auditoria) e os comandos principais em duas colunas. Tudo fica centralizado na largura e na altura da tela, e é redesenhado se a janela mudar de tamanho antes da primeira mensagem. Em terminais estreitos, tudo fica empilhado; sem cores ou no modo ASCII, o Hubi aparece numa versão em texto.
@@ -109,6 +113,7 @@ Primeira versão para uso em empresas.
 - **Container** (`Dockerfile`) com usuário sem privilégios, aceitando qualquer uid (`--user`) e a política montada como somente leitura.
 - **CI no GitHub Actions:** Linux a cada push; macOS e Windows em pull requests e sob demanda.
 
-[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.1.0...HEAD
+[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/releases/tag/v1.0.0
