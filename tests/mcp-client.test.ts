@@ -253,8 +253,10 @@ describe("detalhes do protocolo", () => {
 describe("pasta de trabalho dos servidores MCP", () => {
   it("vazia, só do usuário e fora do projeto", async () => {
     const { mkdtempSync, rmSync, statSync, readdirSync } = await import("node:fs");
+    const { join } = await import("node:path");
     const { mcpWorkingDir } = await import("../src/mcp/working-dir.js");
-    const home = mkdtempSync(`${tmpdir()}/ai-hub-mcp-home-`);
+    // join, não "/": no Windows o caminho misto não começaria igual ao normalizado.
+    const home = mkdtempSync(join(tmpdir(), "ai-hub-mcp-home-"));
 
     try {
       const dir = mcpWorkingDir(home);
