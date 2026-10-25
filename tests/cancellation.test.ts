@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,14 +33,23 @@ after(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-// Fake de readline: a pergunta só termina quando o signal é abortado.
-function fakeReadline(): Interface {
-  return {
-    question: (_prompt: string, options: { signal: AbortSignal }) =>
-      new Promise((_resolve, reject) => {
-        options.signal.addEventListener("abort", () => reject(new Error("AbortError")), { once: true });
-      })
-  } as unknown as Interface;
+// Fake de readline: a pergunta só termina quando o signal é abortado ou quando a entrada
+// fecha (Ctrl+D), que rejeita a pergunta pendente como o readline real.
+function fakeReadline(): Interface & { close(): void } {
+  const rl = new EventEmitter() as EventEmitter & { question: unknown; close(): void };
+  let rejectPending: ((error: Error) => void) | null = null;
+
+  rl.question = (_prompt: string, options: { signal: AbortSignal }) =>
+    new Promise((_resolve, reject) => {
+      rejectPending = reject;
+      options.signal.addEventListener("abort", () => reject(new Error("AbortError")), { once: true });
+    });
+  rl.close = () => {
+    rejectPending?.(new Error("Aborted with Ctrl+D"));
+    rl.emit("close");
+  };
+
+  return rl as unknown as Interface & { close(): void };
 }
 
 describe("InterruptController", () => {
@@ -71,6 +81,29 @@ describe("InterruptController", () => {
     const third = interrupts.ask("Você ❯ ");
     interrupts.handle();
     assert.equal(await third, null);
+    assert.equal(interrupts.exitRequested, true);
+  });
+
+  it("Ctrl+D (entrada fechada) pede a saída em vez de quebrar, inclusive nas próximas perguntas", async () => {
+    const rl = fakeReadline();
+    const interrupts = new InterruptController(rl);
+
+    const pending = interrupts.ask("❯ ");
+    rl.close();
+    assert.equal(await pending, null);
+    assert.equal(interrupts.exitRequested, true);
+
+    // Uma aprovação depois do fechamento não espera nem lança: a tarefa é cancelada.
+    assert.equal(await interrupts.ask("Aplicar?", interrupts.startTask()), null);
+  });
+
+  it("fim da entrada por pipe: a pergunta pendente, que o readline não rejeita, termina", async () => {
+    const rl = fakeReadline();
+    const interrupts = new InterruptController(rl);
+
+    const pending = interrupts.ask("❯ ");
+    rl.emit("close");
+    assert.equal(await pending, null);
     assert.equal(interrupts.exitRequested, true);
   });
 

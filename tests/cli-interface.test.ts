@@ -352,6 +352,28 @@ describe("interface da CLI (ponta a ponta)", () => {
     assert.match(cli.output, /exige o registro de auditoria/);
   });
 
+  it("fim da entrada (Ctrl+D) durante a aprovação: nada é aplicado e a CLI sai normalmente", async () => {
+    // Os testes anteriores deixam o botão de outra cor.
+    writeFileSync(join(root, "src", "button.css"), ".botao {\n  background: red;\n}\n");
+    turns = [
+      { tool: { name: "edit_file", args: { path: "src/button.css", old_text: "background: red;", new_text: "background: green;" } } },
+      { text: "não deveria chegar aqui" }
+    ];
+
+    const cli = startCli();
+    await cli.waitFor(/❯ $/m);
+
+    cli.send("pinte o botão de verde");
+    await cli.waitFor(/Aplicar\? .*❯ $/m);
+    cli.child.stdin.end();
+
+    assert.equal(await cli.exited, 0);
+    assert.match(cli.output, /Até mais!/);
+    assert.doesNotMatch(cli.output, /Falha ao iniciar|ERR_USE_AFTER_CLOSE/);
+    assert.match(readFileSync(join(root, "src", "button.css"), "utf8"), /background: red;/);
+    turns = [];
+  });
+
   it("limite de custo: para a tarefa no meio e recusa a próxima", async () => {
     requests.length = 0;
     turns = [

@@ -8,12 +8,22 @@ export class InterruptController {
   private task: AbortController | null = null;
   private question: AbortController | null = null;
   private lastIdlePress = 0;
+  private closed = false;
   exitRequested = false;
 
   constructor(
     private readonly rl: Interface,
     private readonly now: () => number = Date.now
-  ) {}
+  ) {
+    // Ctrl+D ou fim da entrada (pipe): a pergunta pendente é rejeitada (terminal) ou fica
+    // sem resposta (pipe), e as próximas falhariam. Vira pedido de saída; numa aprovação,
+    // equivale a cancelar a tarefa.
+    rl.on("close", () => {
+      this.closed = true;
+      this.exitRequested = true;
+      this.question?.abort();
+    });
+  }
 
   startTask(): AbortSignal {
     this.task = new AbortController();
@@ -24,8 +34,13 @@ export class InterruptController {
     this.task = null;
   }
 
-  // Retorna null quando a pergunta é interrompida por Ctrl+C ou pelo cancelamento da tarefa.
+  // Retorna null quando a pergunta é interrompida por Ctrl+C, pelo cancelamento da tarefa
+  // ou pelo fim da entrada.
   async ask(prompt: string, signal?: AbortSignal): Promise<string | null> {
+    if (this.closed) {
+      return null;
+    }
+
     const own = new AbortController();
     const combined = signal ? AbortSignal.any([own.signal, signal]) : own.signal;
     this.question = own;
@@ -33,7 +48,7 @@ export class InterruptController {
     try {
       return await this.rl.question(prompt, { signal: combined });
     } catch (error) {
-      if (combined.aborted) {
+      if (combined.aborted || this.closed) {
         return null;
       }
 

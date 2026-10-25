@@ -15,6 +15,10 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 - **Evento `model_call` na auditoria:** uma linha por chamada ao modelo, com provedor, modelo, tokens e custo estimado, inclusive no chat e em tarefas com erro ou canceladas.
 - **`ai-hub spend-report`:** relatório para quem administra, lido dos arquivos de auditoria (arquivos ou pastas). Mostra o total e os valores por usuário, por dia e por modelo, filtra o período com `--from` e `--to` e gera CSV com `--csv`. Não abre a CLI nem o banco local.
 
+### Corrigido
+
+- **Ctrl+D ou fim da entrada** (por exemplo, comandos enviados por pipe) não quebra mais a CLI com `ERR_USE_AFTER_CLOSE`: ela sai com a despedida de sempre. Durante uma aprovação, equivale a cancelar a tarefa, sem aplicar nada.
+
 ### Atenção
 
 - A auditoria passa a ter uma linha `model_call` a cada chamada ao modelo, várias por tarefa. Confira o espaço e a rotação do arquivo, e os filtros do coletor que esperam uma lista fechada de eventos.
