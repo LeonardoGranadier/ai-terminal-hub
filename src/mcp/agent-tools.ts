@@ -60,8 +60,13 @@ function sanitizeNode(node: unknown, depth: number): Record<string, unknown> {
   }
 
   if (Array.isArray(source.enum) && source.enum.length > 0 && source.enum.every(item => ["string", "number", "boolean"].includes(typeof item))) {
-    // Os valores também vão ao modelo: mesma limpeza das descrições, com tamanho limitado.
-    out.enum = source.enum.slice(0, 100).map(item => typeof item === "string" ? cleanText(item, 100) : item);
+    // Os valores vão como o servidor os definiu (alterados, o modelo mandaria um valor que o
+    // servidor não aceita). Com texto invisível ou longo demais, a lista inteira fica de fora.
+    const values = source.enum.slice(0, 100);
+
+    if (values.every(item => typeof item !== "string" || (item.length <= 100 && !hasInvisibleChars(item)))) {
+      out.enum = values;
+    }
   }
 
   for (const key of KEEP_NUMBERS) {
@@ -155,36 +160,41 @@ function hasHiddenText(value: unknown): boolean {
   return false;
 }
 
-// Segredos em qualquer texto dos argumentos (chaves e valores, em qualquer nível).
+// Nomes de campo que guardam segredo: tudo abaixo deles (texto, lista ou objeto) é segredo.
+const SENSITIVE_KEY = /password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|private[_-]?key/i;
+
+// Segredos em qualquer ponto dos argumentos: cada texto e cada chave, em qualquer nível, e o
+// conteúdo abaixo de uma chave sensível. (No JSON serializado, "DB_PASSWORD=..." ou um .env
+// colado não casariam; e conferir só os valores deixaria passar chaves e listas.)
 function findSecrets(value: unknown): { count: number; kinds: string[] } {
   const found = { count: 0, kinds: [] as string[] };
 
-  const add = (result: { count: number; kinds: string[] }) => {
-    found.count += result.count;
-    found.kinds.push(...result.kinds.filter(kind => !found.kinds.includes(kind)));
+  const add = (count: number, kinds: string[]) => {
+    found.count += count;
+    found.kinds.push(...kinds.filter(kind => !found.kinds.includes(kind)));
   };
 
-  const visit = (item: unknown) => {
+  const visit = (item: unknown, sensitive: boolean) => {
     if (typeof item === "string") {
-      add(redactSecrets(item));
+      const result = redactSecrets(item);
+
+      if (result.count > 0) {
+        add(result.count, result.kinds);
+      } else if (sensitive && item.length >= 8) {
+        add(1, ["valor sensível"]);
+      }
     } else if (Array.isArray(item)) {
-      item.forEach(visit);
+      item.forEach(child => visit(child, sensitive));
     } else if (typeof item === "object" && item !== null) {
       for (const [key, child] of Object.entries(item)) {
-        if (typeof child !== "string") {
-          visit(child);
-          continue;
-        }
-
-        // O valor sozinho; se nada aparecer, junto da chave: {"password": "..."} só é
-        // reconhecido assim.
-        const alone = redactSecrets(child);
-        add(alone.count > 0 ? alone : redactSecrets(JSON.stringify({ [key]: child })));
+        const inKey = redactSecrets(key);
+        add(inKey.count, inKey.kinds);
+        visit(child, sensitive || SENSITIVE_KEY.test(key));
       }
     }
   };
 
-  visit(value);
+  visit(value, false);
   return found;
 }
 

@@ -9,6 +9,10 @@ export const PROTOCOL_VERSION = "2025-11-25";
 export const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
 const MAX_TOOL_PAGES = 10;
+// Respostas a pedidos do servidor (ping, métodos não suportados) em andamento ao mesmo tempo.
+// Acima disso, os pedidos são ignorados: um servidor que manda milhares de pedidos numa
+// resposta não abre milhares de conexões.
+const MAX_REPLIES_IN_FLIGHT = 16;
 const MAX_ERROR_CHARS = 2000;
 const METHOD_NOT_FOUND = -32601;
 
@@ -70,6 +74,7 @@ export class McpClient {
   private readonly pending = new Map<number, Pending>();
   private closed = false;
   private closeError: Error | null = null;
+  private repliesInFlight = 0;
   protocolVersion: string | null = null;
   serverName = "";
 
@@ -121,7 +126,16 @@ export class McpClient {
         // O nome do método é escolhido pelo servidor: vai de volta encurtado.
         : { jsonrpc: "2.0", id, error: { code: METHOD_NOT_FOUND, message: `Não suportado pelo AI Hub: ${method.slice(0, 100)}` } };
 
-      this.transport.send(reply).catch(() => {});
+      if (this.repliesInFlight >= MAX_REPLIES_IN_FLIGHT) {
+        return;
+      }
+
+      this.repliesInFlight++;
+      this.transport.send(reply, AbortSignal.timeout(this.options.requestTimeoutMs))
+        .catch(() => {})
+        .finally(() => {
+          this.repliesInFlight--;
+        });
       return;
     }
 
@@ -186,7 +200,7 @@ export class McpClient {
           jsonrpc: "2.0",
           method: "notifications/cancelled",
           params: { requestId: id, reason: timeout.aborted ? "tempo limite" : "cancelado pelo usuário" }
-        }).catch(() => {});
+        }, AbortSignal.timeout(this.options.requestTimeoutMs)).catch(() => {});
 
         settle(timeout.aborted && !signal?.aborted
           ? new McpError(`o servidor não respondeu a ${method} em ${Math.round(timeoutMs / 1000)} s.`)

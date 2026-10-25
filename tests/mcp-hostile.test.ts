@@ -11,6 +11,9 @@ import { McpManager } from "../src/mcp/manager.js";
 // /erro:    responde ao tools/call com um erro de 100 mil caracteres.
 let server: Server;
 let base: string;
+// POSTs recebidos depois do tools/call na rota /pings (respostas do cliente aos pings).
+let postsAfterCall = 0;
+let callStarted = false;
 
 before(async () => {
   server = createServer((req, res) => {
@@ -37,6 +40,24 @@ before(async () => {
 
         res.writeHead(202).end();
         return;
+      }
+
+      if (req.url === "/pings") {
+        if (callStarted) {
+          postsAfterCall++;
+        }
+
+        if (message.method === "tools/call") {
+          callStarted = true;
+          // Um único SSE com 20 mil pedidos de ping antes da resposta.
+          res.writeHead(200, { "content-type": "text/event-stream" });
+          let body = "";
+          for (let index = 0; index < 20_000; index++) {
+            body += `data: ${JSON.stringify({ jsonrpc: "2.0", id: `p${index}`, method: "ping" })}\n\n`;
+          }
+          res.end(`${body}data: ${JSON.stringify(result)}\n\n`);
+          return;
+        }
       }
 
       if (req.url === "/aberto") {
@@ -110,6 +131,42 @@ describe("servidor MCP hostil", () => {
   });
 });
 
+describe("segunda revisão: servidor que inunda pedidos pelo HTTP", () => {
+  it("20 mil pings numa resposta não viram 20 mil requisições: no máximo algumas respostas em andamento", async () => {
+    const manager = new McpManager(remote("/pings"), { cwd: tmpdir(), clientVersion: "teste" });
+
+    try {
+      const { tools } = await manager.tools();
+      assert.equal((await manager.call(tools[0], {})).text, "ok");
+      await new Promise(resolve => setTimeout(resolve, 500));
+      assert.ok(postsAfterCall <= 32, `${postsAfterCall} requisições de resposta`);
+    } finally {
+      await manager.closeAll();
+    }
+  });
+
+  it("SSE em pedaços pequenos e sem fim de evento: leitura linear e evento com tamanho limitado", async () => {
+    const { SseParser } = await import("../src/mcp/transport.js");
+    const parser = new SseParser();
+    const chunk = "x".repeat(256);
+    const started = Date.now();
+
+    assert.throws(() => {
+      parser.push("data: ");
+      for (let index = 0; index < 8 * 1024; index++) {
+        parser.push(chunk);
+      }
+    }, /evento maior que o limite/);
+    assert.ok(Date.now() - started < 1000, `levou ${Date.now() - started} ms`);
+
+    // Eventos normais, com CRLF partido entre dois pedaços.
+    const ok = new SseParser();
+    assert.deepEqual(ok.push('data: {"jsonrpc":"2.0","id":1,"result":{}}\r'), []);
+    assert.deepEqual(ok.push("\n\r\n"), [{ jsonrpc: "2.0", id: 1, result: {} }]);
+    assert.deepEqual(ok.push(": comentário\n\ndata: {\"id\":2}\n\n"), [{ id: 2 }]);
+  });
+});
+
 describe("tipos dos argumentos das ferramentas MCP", () => {
   const schema = {
     type: "object" as const,
@@ -136,26 +193,20 @@ describe("tipos dos argumentos das ferramentas MCP", () => {
 });
 
 describe("servidor MCP local hostil", () => {
-  it("inunda pedidos sem ler o stdin: a fila de escrita tem limite e o servidor é encerrado", async () => {
+  it("inunda pedidos sem ler o stdin: as respostas não se acumulam e as chamadas vencem pelo tempo limite", async () => {
     const { fileURLToPath } = await import("node:url");
     const fixture = fileURLToPath(new URL("./fixtures/mcp-flood-server.mjs", import.meta.url));
     const manager = new McpManager({
       inunda: { command: process.execPath, args: [fixture], env: [], url: null, headersFromEnv: {}, tools: null, autoApprove: [] }
-    }, { cwd: tmpdir(), clientVersion: "teste" });
+    }, { cwd: tmpdir(), clientVersion: "teste", callTimeoutMs: 500 });
 
     try {
-      await manager.tools();
+      const { tools } = await manager.tools();
       const before = process.memoryUsage().rss;
-      const started = Date.now();
+      await new Promise(resolve => setTimeout(resolve, 2000));
 
-      // Espera o cliente desistir do servidor (ou o tempo do teste acabar).
-      while (manager.status()[0].state === "conectado" && Date.now() - started < 10_000) {
-        await new Promise(resolve => setTimeout(resolve, 50));
-      }
-
-      assert.equal(manager.status()[0].state, "erro");
-      assert.match(manager.status()[0].detail, /não está lendo/);
-      assert.ok(process.memoryUsage().rss - before < 200 * 1024 * 1024, "a memória não cresce sem limite");
+      assert.ok(process.memoryUsage().rss - before < 100 * 1024 * 1024, "a memória não cresce sem limite");
+      await assert.rejects(manager.call(tools[0], {}), /não respondeu|não está lendo|não está rodando/);
     } finally {
       await manager.closeAll();
     }

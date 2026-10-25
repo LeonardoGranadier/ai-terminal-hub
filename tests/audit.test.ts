@@ -105,3 +105,11 @@ describe("auditoria de ferramentas MCP", () => {
     assert.deepEqual(auditCallArgs("read_file", { path: "src/a.ts" }), { path: "src/a.ts" });
   });
 });
+
+describe("auditoria do erro de ferramentas MCP", () => {
+  it("só o tamanho: a mensagem do servidor pode repetir os argumentos", async () => {
+    const { auditCallError } = await import("../src/core/audit.js");
+    assert.deepEqual(auditCallError("mcp__db__query", "erro no SELECT cpf = '123.456.789-00'"), { errorChars: 37 });
+    assert.deepEqual(auditCallError("read_file", "arquivo não encontrado"), { error: "arquivo não encontrado" });
+  });
+});

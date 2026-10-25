@@ -234,3 +234,19 @@ describe("redesenho do Markdown não apaga linhas que não são da resposta", ()
     assert.deepEqual(upMoves("語".repeat(300)), [realUp(600)]);
   });
 });
+
+describe("segunda revisão: emoji compostos no redesenho", () => {
+  const cp = (...codes: number[]) => String.fromCodePoint(...codes);
+
+  it("tom de pele e emoji depois de ZWJ não contam: a altura mínima nunca passa da real", async () => {
+    const { minimumWidth } = await import("../src/cli/markdown.js");
+    // Num terminal que junta as sequências: 👍🏻 ocupa 2 colunas; a família ZWJ, 2.
+    const thumbs = cp(0x1f44d, 0x1f3fb);
+    const family = cp(0x1f468, 0x200d, 0x1f469, 0x200d, 0x1f467);
+
+    assert.ok(minimumWidth(thumbs.repeat(60)) <= 120, String(minimumWidth(thumbs.repeat(60))));
+    assert.ok(minimumWidth(family.repeat(30)) <= 60, String(minimumWidth(family.repeat(30))));
+    assert.equal(minimumWidth("abc"), 3);
+    assert.equal(minimumWidth("語"), 2);
+  });
+});

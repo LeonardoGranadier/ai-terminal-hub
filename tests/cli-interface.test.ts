@@ -474,6 +474,59 @@ describe("interface da CLI (ponta a ponta)", () => {
     turns = [];
   });
 
+  it("fechar o terminal (SIGHUP) encerra também os servidores MCP e os processos deles", async t => {
+    if (process.platform === "win32") {
+      t.skip("SIGHUP não existe no Windows");
+      return;
+    }
+
+    requests.length = 0;
+    turns = [
+      { tool: { name: "mcp__fx__grandchild", args: {} } },
+      { text: "Criado." }
+    ];
+    const fixture = fileURLToPath(new URL("./fixtures/mcp-server.mjs", import.meta.url));
+    const policy = join(root, "politica-mcp-sighup.json");
+    writeFileSync(policy, JSON.stringify({
+      mcp: { servers: { fx: { command: process.execPath, args: [fixture, "stdio"], tools: ["grandchild"], autoApprove: ["grandchild"] } } }
+    }));
+
+    const cli = startCli({ AI_HUB_POLICY: policy });
+    await cli.waitFor(/❯ $/m);
+    cli.send("crie o processo");
+    await cli.waitFor(/Criado[\s\S]*❯ $/m, 30_000);
+
+    const second = JSON.parse(requests[1].body) as { messages: { role: string; content: string }[] };
+    const pid = Number(second.messages.find(message => message.role === "tool")?.content);
+    assert.ok(pid > 0);
+
+    cli.child.kill("SIGHUP");
+    await cli.exited;
+
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const started = Date.now();
+
+    while (alive() && Date.now() - started < 5000) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+
+    const survived = alive();
+
+    if (survived) {
+      process.kill(pid, "SIGKILL");
+    }
+
+    assert.equal(survived, false, "o processo do servidor sobreviveu ao fechamento do terminal");
+    turns = [];
+  });
+
   it("ataque: linha adicionada que começa com \"++ \" aparece na aprovação; negada, nada é gravado", async () => {
     writeFileSync(join(root, "src", "button.css"), ".botao {\n  background: red;\n}\n");
     turns = [

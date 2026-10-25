@@ -108,3 +108,20 @@ describe("painel de aprovação", () => {
     assert.ok(!/[╭╮╰╯─│]/.test(panel));
   });
 });
+
+describe("segunda revisão: mudança só de fim de linha", () => {
+  it("CRLF→LF ou sem a quebra final não aparecem como \"sem alterações\"", () => {
+    for (const [before, after] of [["a\r\nb\r\n", "a\nb\n"], ["a\n", "a"], ["a", "a\n"]]) {
+      const diff = createUnifiedDiff("x.txt", before, after);
+      const view = diffRows(diff, unicode);
+
+      assert.ok(!diff.includes("(sem alterações)"), JSON.stringify([before, after]));
+      assert.ok(view.rows.some(row => /fim de linha/.test(row.text)), JSON.stringify(view.rows));
+      assert.equal(diffBadge(view, unicode), "só fim de linha");
+    }
+
+    // Conteúdo igual de verdade continua "sem alterações"; arquivo novo vazio, idem.
+    assert.equal(diffBadge(diffRows(createUnifiedDiff("x", "a\n", "a\n"), unicode), unicode), "sem alterações");
+    assert.match(createUnifiedDiff("novo", null, ""), /arquivo vazio/);
+  });
+});

@@ -66,7 +66,7 @@ import { checkCostLimits, describeCostLimit, formatCostLimits, formatShortUSD, p
 import { currentBranch } from "../workspace/git-head.js";
 import { asciiMode, plural, statusLine, symbols } from "./theme.js";
 import { formatSplash } from "./splash.js";
-import { applyTerminalBackground, onProcessExit, wantsTerminalBackground } from "./terminal-theme.js";
+import { applyTerminalBackground, exitOnSignals, onProcessExit, wantsTerminalBackground } from "./terminal-theme.js";
 import { InputBox } from "./input-box.js";
 import { diffBadge, diffRows, formatPanel, type PanelRow } from "./approval-view.js";
 import { Activity, hubiFace, toolResultDetail, type HubiMood } from "./activity.js";
@@ -77,7 +77,7 @@ import type { CostLimits } from "../config/policy.js";
 import { spendReport } from "./spend-command.js";
 import { getModelPricing } from "../config/pricing.js";
 import { appVersion, userEnvPath } from "../config/paths.js";
-import { AuditLog, auditCallArgs, auditText, expandAuditPath } from "../core/audit.js";
+import { AuditLog, auditCallArgs, auditCallError, auditText, expandAuditPath } from "../core/audit.js";
 import { dbPath, migratedFrom } from "../database/connection.js";
 import {
   EFFORT_LEVELS,
@@ -620,6 +620,8 @@ export async function startTerminal(): Promise<void> {
 
   const branch = currentBranch(workspace.root);
 
+  exitOnSignals();
+
   if (wantsTerminalBackground(stdout, asciiMode)) {
     applyTerminalBackground(stdout as unknown as Parameters<typeof applyTerminalBackground>[0], onProcessExit);
   }
@@ -883,7 +885,7 @@ export async function startTerminal(): Promise<void> {
               args: auditCallArgs(event.name, event.args),
               ok: event.ok,
               ...(event.denied ? { denied: event.denied } : {}),
-              ...(event.error && !event.denied ? { error: auditText(event.error) } : {}),
+              ...(event.error && !event.denied ? auditCallError(event.name, event.error) : {}),
               durationMs: event.durationMs
             });
 

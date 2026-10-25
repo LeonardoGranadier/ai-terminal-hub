@@ -9,6 +9,21 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 - **Realce de sintaxe nos blocos de código das respostas** (palavras-chave, textos, números e comentários) para JavaScript/TypeScript, Python, shell, SQL, JSON, CSS e a família de C, Java, Go, Rust e parecidos. É próprio, sem dependência nova, e só acrescenta cores: o texto que aparece é o mesmo.
 - **Servidores MCP com `npx` ou `npm` no Windows:** a CLI os roda pelo próprio Node, sem shell. Outros scripts `.cmd` e `.bat` são recusados com a orientação de apontar para o executável.
 
+### Segurança
+
+Correções de uma segunda revisão de segurança independente, focada nas mudanças das versões 1.4.1 e 1.4.2. **Recomendado atualizar.**
+
+- **Segredos em chaves de objetos aninhados iam a servidores MCP** (regressão da 1.4.1). Agora cada chave é conferida em qualquer nível, e tudo abaixo de um campo com nome sensível (`password`, `api_key`, `client_secret`…) conta como segredo, inclusive em listas e objetos.
+- **Um servidor MCP remoto podia esgotar as conexões da CLI** mandando milhares de pedidos numa resposta (regressão da 1.4.1). Agora no máximo 16 respostas a pedidos do servidor ficam em andamento, com tempo limite; acima disso, os pedidos são ignorados.
+- **Fechar o terminal deixava servidores MCP rodando** (regressão da 1.4.2). Agora fechar a janela (SIGHUP) ou um SIGTERM encerra a CLI normalmente, com a limpeza dos servidores, mesmo sem o fundo do tema.
+- **`validateArgs` aceitava chaves herdadas** como `constructor` ou `__proto__` com qualquer valor (regressão da 1.4.1). E a auditoria grava só o tamanho de argumentos que são objetos ou listas.
+- **O filtro de caracteres invisíveis** passa a usar as propriedades Unicode `Default_Ignorable_Code_Point` e `Cf` inteiras, e a exceção de emoji ficou estrita (um único U+FE0F logo depois do emoji, ZWJ só entre dois emoji), fechando um canal escondido em emoji.
+- **Cores na saída de comandos:** ficam só as cores de texto cromáticas básicas. Saem preto, branco, cinza, as de 256 cores e RGB (inclusive a cor exata do fundo do tema), inverso, esmaecido e piscante.
+- **O redesenho das respostas** não superestima mais emoji com tom de pele nem sequências com ZWJ.
+- **Uma mudança só de fim de linha** (CRLF para LF, ou a quebra no fim do arquivo) aparecia como "(sem alterações)" na aprovação. Agora aparece como tal, com o selo "só fim de linha".
+- **O leitor de SSE do MCP** processa cada pedaço uma vez (antes, era quadrático) e limita um evento a 1 MB.
+- **Robustez do MCP:** o limite da fila de escrita vale só para respostas (um pedido grande e legítimo não derruba mais o servidor); o erro de uma ferramenta MCP vai à auditoria só como tamanho; e um `enum` vai exatamente como o servidor definiu, ou é omitido se tiver texto invisível ou longo demais.
+
 ### Corrigido
 
 - **Com a entrada por pipe** (scripts), linhas que chegavam com o agente ocupado se perdiam. Agora esperam a vez, em ordem, e aparecem depois da pergunta que responderam. Num terminal interativo nada muda: uma linha digitada antes da hora não responde uma aprovação que a pessoa ainda não viu.

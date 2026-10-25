@@ -106,10 +106,48 @@ describe("cores na saída de comandos", () => {
     assert.equal(sanitizeOutputLine("ok \x1b[8mrm -rf\x1b[0m fim"), "ok rm -rf\x1b[0m fim\x1b[0m");
     // Fundo igual ao texto (31 sobre 41) e fundo de 256 cores / RGB.
     assert.equal(sanitizeOutputLine("\x1b[31;41mescondido\x1b[0m"), "\x1b[31mescondido\x1b[0m\x1b[0m");
-    assert.equal(sanitizeOutputLine("\x1b[48;5;1;38;5;1mx\x1b[0m"), "\x1b[38;5;1mx\x1b[0m\x1b[0m");
+    assert.equal(sanitizeOutputLine("\x1b[48;5;1;38;5;1mx\x1b[0m"), "x\x1b[0m\x1b[0m");
     assert.equal(sanitizeOutputLine("\x1b[48;2;0;0;0mx"), "x");
     // Cores de texto, negrito, sublinhado e resets continuam.
     assert.equal(sanitizeOutputLine("\x1b[1;4;32mPASS\x1b[39;22m"), "\x1b[1;4;32mPASS\x1b[39;22m\x1b[0m");
-    assert.equal(sanitizeOutputLine("\x1b[38;2;255;0;0mvermelho\x1b[m"), "\x1b[38;2;255;0;0mvermelho\x1b[m\x1b[0m");
+    assert.equal(sanitizeOutputLine("\x1b[38;2;255;0;0mvermelho\x1b[m"), "vermelho\x1b[m\x1b[0m");
+  });
+});
+
+describe("segunda revisão: invisíveis, emoji e cores", () => {
+  const cp = (...codes: number[]) => String.fromCodePoint(...codes);
+
+  it("faixas que faltavam (Default_Ignorable e formatação) são invisíveis", async () => {
+    const { hasInvisibleChars, escapeInvisible } = await import("../src/core/safe-text.js");
+
+    for (const code of [0x1bca0, 0x13430, 0x2065, 0xfff0, 0xe0080, 0xe0fff]) {
+      assert.equal(hasInvisibleChars(`a${cp(code)}b`), true, code.toString(16));
+      assert.ok(!escapeInvisible(`a${cp(code)}b`).includes(cp(code)), code.toString(16));
+    }
+  });
+
+  it("exceção de emoji estrita: um só U+FE0F logo depois, ZWJ só entre dois emoji", async () => {
+    const { hasInvisibleChars } = await import("../src/core/safe-text.js");
+    const grin = cp(0x1f600);
+    const vs16 = cp(0xfe0f);
+    const zwj = cp(0x200d);
+
+    assert.equal(hasInvisibleChars(`${grin}${vs16}`), false);
+    assert.equal(hasInvisibleChars(`${grin}${vs16}${vs16}`), true, "dois seletores seguidos");
+    assert.equal(hasInvisibleChars(`${cp(0xa9)}${vs16}${zwj}`), true, "ZWJ sem emoji depois");
+    assert.equal(hasInvisibleChars(`${cp(0x1f468)}${zwj}${cp(0x1f4bb)}`), false, "homem + ZWJ + computador");
+    assert.equal(hasInvisibleChars(`${cp(0x1f44d, 0x1f3fb)}`), false, "tom de pele é visível");
+  });
+
+  it("cores: só as de texto cromáticas básicas; nada que possa coincidir com o fundo", async () => {
+    const { sanitizeOutputLine } = await import("../src/core/safe-text.js");
+
+    // A cor exata do fundo do tema, inverso com ela, 256 cores perto do fundo.
+    assert.equal(sanitizeOutputLine("ok \x1b[38;2;30;30;46mescondido"), "ok escondido");
+    assert.equal(sanitizeOutputLine("\x1b[7;38;2;30;30;46mx"), "x");
+    assert.equal(sanitizeOutputLine("\x1b[38;5;235mx"), "x");
+    // Preto, branco, cinza, esmaecido e piscante saem; as cromáticas ficam.
+    assert.equal(sanitizeOutputLine("\x1b[30mx\x1b[97my\x1b[90mz\x1b[2;5mw"), "xyzw");
+    assert.equal(sanitizeOutputLine("\x1b[1;31mFAIL\x1b[39;22m \x1b[32mPASS\x1b[0m"), "\x1b[1;31mFAIL\x1b[39;22m \x1b[32mPASS\x1b[0m\x1b[0m");
   });
 });

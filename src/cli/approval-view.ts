@@ -1,5 +1,6 @@
 import chalk from "chalk";
 import { escapeInvisible } from "../core/safe-text.js";
+import { EOL_ONLY_NOTE } from "../tools/diff.js";
 import { displayWidth } from "./input-reflow.js";
 import { symbols as defaultSymbols, type Symbols } from "./theme.js";
 
@@ -185,6 +186,10 @@ export function diffRows(diff: string, sym: Symbols = defaultSymbols): DiffView 
 export function diffBadge(view: DiffView, sym: Symbols = defaultSymbols): string {
   if (view.parsed === false) {
     return "diff fora do formato esperado";
+  }
+
+  if (view.added === 0 && view.removed === 0 && view.rows.some(row => row.text === EOL_ONLY_NOTE)) {
+    return "só fim de linha";
   }
 
   return [view.added > 0 ? `+${view.added}` : "", view.removed > 0 ? `${sym.minus}${view.removed}` : ""]

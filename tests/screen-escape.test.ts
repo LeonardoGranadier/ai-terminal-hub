@@ -32,3 +32,23 @@ describe("texto não confiável na tela", () => {
     assert.match(text, /\\x1b\]0;PWN/);
   });
 });
+
+describe("segunda revisão: chaves herdadas e auditoria", () => {
+  it("validateArgs não aceita chaves herdadas do protótipo (constructor, __proto__, toString)", async () => {
+    const { validateArgs } = await import("../src/agents/tool-registry.js");
+    const schema = { type: "object" as const, properties: { path: { type: "string" as const } } };
+
+    for (const key of ["constructor", "toString", "hasOwnProperty"]) {
+      assert.throws(() => validateArgs(schema, { path: "x", [key]: { dump: "x" } }), /Argumento desconhecido/, key);
+    }
+
+    assert.throws(() => validateArgs(schema, JSON.parse('{"path":"x","__proto__":{"a":1}}')), /Argumento desconhecido/);
+  });
+
+  it("auditoria: valores que não são texto viram tamanho, não conteúdo", async () => {
+    const { auditToolArgs } = await import("../src/core/audit.js");
+    const audited = auditToolArgs({ path: "a.ts", start_line: 3, extra: { cpf: "123.456.789-00" }, lista: ["x", "y"] });
+
+    assert.deepEqual(audited, { path: "a.ts", start_line: 3, extraChars: 24, listaChars: 9 });
+  });
+});

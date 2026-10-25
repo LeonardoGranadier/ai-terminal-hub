@@ -1,3 +1,6 @@
+// As linhas não mudam, só a quebra (CRLF/LF) ou a quebra no fim do arquivo.
+export const EOL_ONLY_NOTE = "(muda só o fim de linha: CRLF/LF ou a quebra no fim do arquivo)";
+
 // Diff unificado de um único bloco: suficiente para as edições do agente,
 // que substituem um trecho contíguo ou criam um arquivo inteiro.
 export function createUnifiedDiff(
@@ -33,7 +36,13 @@ export function createUnifiedDiff(
   ];
 
   if (prefix === oldLines.length && prefix === newLines.length) {
-    return [...header, "(sem alterações)"].join("\n");
+    // As linhas são iguais, mas os bytes podem não ser: a gravação mudaria o arquivo.
+    const note = before === null
+      ? "(arquivo vazio)"
+      : before === after
+        ? "(sem alterações)"
+        : EOL_ONLY_NOTE;
+    return [...header, note].join("\n");
   }
 
   const start = Math.max(0, prefix - contextLines);

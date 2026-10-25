@@ -220,7 +220,8 @@ export function validateArgs(schema: ToolInputSchema, args: ToolArgs): void {
   }
 
   for (const [key, value] of Object.entries(args)) {
-    const property = schema.properties[key];
+    // Só as chaves do próprio schema: "constructor" ou "__proto__" achariam Object.prototype.
+    const property = Object.hasOwn(schema.properties, key) ? schema.properties[key] : undefined;
 
     if (!property) {
       throw new Error(`Argumento desconhecido: ${key}`);

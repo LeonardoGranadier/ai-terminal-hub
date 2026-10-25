@@ -254,7 +254,11 @@ export class StdioTransport implements McpTransport {
       throw new McpTransportError("o servidor não está rodando.");
     }
 
-    if (child.stdin.writableLength > MAX_PENDING_WRITE_BYTES) {
+    // Só as respostas a pedidos do servidor contam: um pedido nosso grande é legítimo, mas um
+    // servidor que pede sem parar e não lê o que recebe faz as respostas se acumularem.
+    const isReply = message.method === undefined;
+
+    if (isReply && child.stdin.writableLength > MAX_PENDING_WRITE_BYTES) {
       const error = new McpTransportError("o servidor não está lendo o que recebe (fila de escrita cheia); a conexão foi encerrada.");
       this.fail(error);
       throw error;
@@ -299,6 +303,77 @@ export interface HttpOptions {
 
 const SESSION_HEADER = "mcp-session-id";
 
+// Um evento SSE incompleto não pode crescer sem limite (o total da resposta já é limitado).
+export const MAX_EVENT_CHARS = 1024 * 1024;
+
+// Leitura incremental de SSE: cada pedaço novo é processado uma vez só (sem reler o que já
+// chegou), e os eventos completos saem assim que terminam.
+export class SseParser {
+  // O evento em andamento, em pedaços (juntar a cada chegada recopiaria tudo).
+  private parts: string[] = [];
+  private length = 0;
+  // Último caractere já recebido: um "\n" nele e outro no começo do pedaço fecham um evento.
+  private tail = "";
+  private pendingCr = false;
+
+  push(chunk: string): JsonRpcMessage[] {
+    let text = chunk;
+
+    // Um "\r" no fim do pedaço pode ser a primeira metade de um "\r\n".
+    if (this.pendingCr) {
+      text = `\r${text}`;
+      this.pendingCr = false;
+    }
+
+    if (text.endsWith("\r")) {
+      this.pendingCr = true;
+      text = text.slice(0, -1);
+    }
+
+    text = text.replace(/\r\n?/g, "\n");
+
+    // O último fim de evento, procurando só no pedaço novo (com o caractere anterior).
+    const joined = this.tail + text;
+    let last = -1;
+
+    for (let at = joined.indexOf("\n\n"); at >= 0; at = joined.indexOf("\n\n", at + 2)) {
+      last = at;
+    }
+
+    let messages: JsonRpcMessage[] = [];
+
+    if (last >= 0) {
+      const cut = last + 2 - this.tail.length;
+      messages = parseSse(this.parts.join("") + text.slice(0, cut));
+      text = text.slice(cut);
+      this.parts = [];
+      this.length = 0;
+    }
+
+    if (text) {
+      this.parts.push(text);
+      this.length += text.length;
+      this.tail = text.slice(-1);
+    } else if (last >= 0) {
+      this.tail = "";
+    }
+
+    if (this.length > MAX_EVENT_CHARS) {
+      throw new McpTransportError("o servidor mandou um evento maior que o limite.");
+    }
+
+    return messages;
+  }
+
+  end(): JsonRpcMessage[] {
+    const rest = this.parts.join("");
+    this.parts = [];
+    this.length = 0;
+    this.tail = "";
+    return rest.trim() ? parseSse(rest) : [];
+  }
+}
+
 // Lê o corpo com limite de tamanho e entrega cada mensagem assim que chega (SSE ou JSON). Para
 // de ler quando `done` diz que a mensagem esperada já veio: um servidor que mantém o stream
 // aberto depois da resposta não prende o cliente.
@@ -314,8 +389,9 @@ async function readMessages(
   }
 
   const sse = (response.headers.get("content-type") ?? "").includes("text/event-stream");
+  const parser = new SseParser();
   const decoder = new TextDecoder();
-  let buffer = "";
+  let json = "";
   let bytes = 0;
 
   const deliver = (messages: JsonRpcMessage[]): boolean => {
@@ -333,40 +409,40 @@ async function readMessages(
   while (true) {
     const { done: ended, value } = await reader.read();
 
-    if (!ended) {
-      bytes += value.byteLength;
-
-      if (bytes > MAX_MESSAGE_BYTES) {
-        await reader.cancel();
-        throw new McpTransportError("o servidor mandou uma resposta maior que o limite.");
-      }
-
-      buffer += decoder.decode(value, { stream: true });
-    } else {
-      buffer += decoder.decode();
-    }
-
-    if (sse) {
-      // Eventos completos terminam numa linha em branco; o resto espera o próximo pedaço.
-      const normalized = buffer.replace(/\r\n?/g, "\n");
-      const cut = ended ? normalized.length : normalized.lastIndexOf("\n\n") + 2;
-
-      if (cut > 1) {
-        buffer = normalized.slice(cut);
-
-        if (deliver(parseSse(normalized.slice(0, cut)))) {
-          await reader.cancel();
-          return;
-        }
-      }
-    }
-
     if (ended) {
-      if (!sse && buffer.trim()) {
-        deliver(parseMessages(buffer));
+      const rest = decoder.decode();
+
+      if (sse) {
+        deliver([...parser.push(rest), ...parser.end()]);
+      } else if ((json + rest).trim()) {
+        deliver(parseMessages(json + rest));
       }
 
       return;
+    }
+
+    bytes += value.byteLength;
+
+    if (bytes > MAX_MESSAGE_BYTES) {
+      await reader.cancel();
+      throw new McpTransportError("o servidor mandou uma resposta maior que o limite.");
+    }
+
+    const text = decoder.decode(value, { stream: true });
+
+    if (!sse) {
+      json += text;
+      continue;
+    }
+
+    try {
+      if (deliver(parser.push(text))) {
+        await reader.cancel();
+        return;
+      }
+    } catch (error) {
+      await reader.cancel();
+      throw error;
     }
   }
 }

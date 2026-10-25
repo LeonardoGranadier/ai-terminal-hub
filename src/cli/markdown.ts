@@ -248,14 +248,20 @@ function h(sym: Symbols, count: number): string {
 // terminal desenha com 1 ou 2 colunas.
 const ZERO_WIDTH = /[\p{M}\p{Cf}\u1160-\u11ff\ufe00-\ufe0f]/u;
 const EMOJI = /\p{Extended_Pictographic}/u;
+const MODIFIER = /\p{Emoji_Modifier}/u;
+const ZWJ = "\u200d";
 
 // A menor largura que o terminal pode dar ao texto: cada caractere de largura incerta conta o
 // mínimo (tab 1, emoji 1, combinantes 0); CJK, largo em todos os terminais, conta 2.
 export function minimumWidth(text: string): number {
   let width = 0;
+  let previous = "";
 
   for (const char of text) {
-    width += ZERO_WIDTH.test(char) ? 0 : EMOJI.test(char) ? 1 : displayWidth(char);
+    // Tom de pele e o emoji depois de um ZWJ se juntam ao anterior: no mínimo, nada a mais.
+    const joined = MODIFIER.test(char) || (previous === ZWJ && EMOJI.test(char));
+    width += ZERO_WIDTH.test(char) || joined ? 0 : EMOJI.test(char) ? 1 : displayWidth(char);
+    previous = char;
   }
 
   return width;

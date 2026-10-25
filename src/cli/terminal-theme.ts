@@ -71,14 +71,17 @@ export function applyTerminalBackground(
   return restore;
 }
 
-// Saídas do processo: fim normal, process.exit (Ctrl+C forçado) e sinais de encerramento.
+// Saídas do processo: fim normal e process.exit (inclusive o Ctrl+C forçado e os sinais de
+// encerramento, que exitOnSignals transforma em process.exit).
 export function onProcessExit(handler: () => void): void {
   process.once("exit", handler);
+}
 
-  for (const signal of ["SIGTERM", "SIGHUP"] as const) {
-    process.once(signal, () => {
-      handler();
-      process.exit(128 + (signal === "SIGTERM" ? 15 : 1));
-    });
+// Fechar a janela do terminal (SIGHUP) ou um SIGTERM viram uma saída normal, que roda as
+// limpezas do evento "exit" (fundo do terminal, servidores MCP). Sem isto, o processo morre
+// sem elas, e os servidores MCP (em grupo de processos próprio) ficariam rodando.
+export function exitOnSignals(): void {
+  for (const [signal, code] of [["SIGTERM", 15], ["SIGHUP", 1]] as const) {
+    process.once(signal, () => process.exit(128 + code));
   }
 }

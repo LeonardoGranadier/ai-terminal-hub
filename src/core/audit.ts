@@ -109,12 +109,21 @@ export function auditCallArgs(tool: string, args: Record<string, unknown>): Reco
   return auditToolArgs(args);
 }
 
+// Erro de uma chamada para a auditoria. O de uma ferramenta MCP vem do servidor e pode repetir
+// os argumentos: dele, só o tamanho.
+export function auditCallError(tool: string, error: string): Record<string, unknown> {
+  return tool.startsWith("mcp__") ? { errorChars: error.length } : { error: auditText(error) };
+}
+
 // Argumentos das ferramentas sem conteúdo: caminhos ficam, textos viram tamanho.
 export function auditToolArgs(args: Record<string, unknown>): Record<string, unknown> {
   const summary: Record<string, unknown> = {};
 
   for (const [key, value] of Object.entries(args)) {
-    if (typeof value !== "string") {
+    if (typeof value === "object" && value !== null) {
+      // Objetos e listas podem carregar qualquer conteúdo: só o tamanho.
+      summary[`${key}Chars`] = JSON.stringify(value).length;
+    } else if (typeof value !== "string") {
       summary[key] = value;
     } else if (key === "path" || key === "paths" || key === "command") {
       summary[key] = auditText(value);
