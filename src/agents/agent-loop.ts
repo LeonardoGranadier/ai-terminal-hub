@@ -33,6 +33,8 @@ export type AgentEvent =
       ok: boolean;
       chars: number;
       durationMs: number;
+      // Saída devolvida ao modelo (só com ok), para a interface resumir ("84 linhas").
+      output?: string;
       error?: string;
       // Presente quando a falha foi uma recusa do usuário na aprovação.
       denied?: "file" | "command" | "commit";
@@ -248,7 +250,7 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
       try {
         const content = await registry.execute(call.name, call.args, toolContext);
         results.push({ callId: call.id, name: call.name, content: content || "(vazio)", isError: false });
-        onEvent?.({ type: "tool_end", name: call.name, args: call.args, step, ok: true, chars: content.length, durationMs: Date.now() - started });
+        onEvent?.({ type: "tool_end", name: call.name, args: call.args, step, ok: true, chars: content.length, durationMs: Date.now() - started, output: content });
       } catch (error) {
         if (error instanceof AgentCancelledError || signal?.aborted) {
           onEvent?.({ type: "tool_end", name: call.name, args: call.args, step, ok: false, chars: 0, durationMs: Date.now() - started, error: "Tarefa cancelada pelo usuário." });

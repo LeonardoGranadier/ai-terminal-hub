@@ -192,7 +192,7 @@ describe("interface da CLI (ponta a ponta)", () => {
     cli.send("mude a cor do botão para azul");
     const approval = await cli.waitFor(/Aplicar\? .*❯ $/m);
     assert.match(approval, /Agente • DeepSeek • deepseek-flash/);
-    assert.match(approval, /⏺ Lendo src\/button\.css/);
+    assert.match(approval, /● Lendo src\/button\.css/);
     assert.match(approval, /⚠ Alterar src\/button\.css/);
     assert.match(approval, /^-\s+background: red;$/m);
     assert.match(approval, /^\+\s+background: blue;$/m);
@@ -202,7 +202,7 @@ describe("interface da CLI (ponta a ponta)", () => {
     const done = await cli.waitFor(/Arquivos alterados:[\s\S]*❯ $/m);
     assert.match(done, /Pronto: o botão agora é azul/);
     assert.match(done, /• src\/button\.css/);
-    assert.match(done, /─{10,}\n agente · deepseek-flash · 3 etapas · 2 ferramentas · 3\.000 tokens de entrada \(2\.400 do cache\) \/ 60 de saída · custo estimado/);
+    assert.match(done, /─{10,}\n \[\^_\^\] agente · deepseek-flash · 3 etapas · 2 ferramentas · 3\.000 tokens de entrada \(2\.400 do cache\) \/ 60 de saída · custo estimado/);
     assert.match(readFileSync(join(root, "src", "button.css"), "utf8"), /background: blue;/);
 
     cli.send("/log");

@@ -67,6 +67,7 @@ import { checkCostLimits, describeCostLimit, formatCostLimits, formatShortUSD, p
 import { currentBranch } from "../workspace/git-head.js";
 import { asciiMode, plural, statusLine, symbols } from "./theme.js";
 import { formatWelcome } from "./welcome.js";
+import { Activity, hubiFace, toolResultDetail, type HubiMood } from "./activity.js";
 import type { CostLimits } from "../config/policy.js";
 import { spendReport } from "./spend-command.js";
 import { getModelPricing } from "../config/pricing.js";
@@ -492,9 +493,11 @@ export async function startTerminal(): Promise<void> {
   });
 
   const interrupts = new InterruptController(rl);
+  const activity = new Activity(stdout);
 
   const onInterrupt = () => {
     const outcome = interrupts.handle();
+    activity.flush();
 
     if (outcome === "task_cancelled") {
       stdout.write(chalk.yellow("\n■ Interrompendo… (Ctrl+C de novo força a saída)\n"));
@@ -648,7 +651,7 @@ export async function startTerminal(): Promise<void> {
     });
 
     return statusLine([
-      "chat",
+      `${hubiFace("done")} chat`,
       model,
       usage ? tokenSummary(usage.inputTokens ?? 0, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0) : "",
       cost ? `custo estimado ${formatUSD(cost.totalCost)}` : "",
@@ -727,6 +730,7 @@ export async function startTerminal(): Promise<void> {
         goal,
         // Texto do modelo pode trazer escapes vindos de arquivos lidos (prompt injection).
         token => {
+          activity.flush();
           stdout.write(escapeInvisible(token));
           atLineStart = token.endsWith("\n");
         },
@@ -736,10 +740,17 @@ export async function startTerminal(): Promise<void> {
             atLineStart = true;
           }
 
+          // O spinner e a ação em andamento ficam na linha até a próxima saída de verdade.
+          if (event.type === "step") {
+            activity.think();
+          } else if (event.type === "tool_end") {
+            activity.toolEnd(event.ok, event.ok ? toolResultDetail(event.name, event.output ?? "", event.durationMs) : "");
+          } else if (event.type !== "usage") {
+            activity.flush();
+          }
+
           if (event.type === "tool_start") {
-            stdout.write(chalk.gray(
-              `  ⏺ ${formatToolAction(event.name, event.args)}\n`
-            ));
+            activity.toolStart(formatToolAction(event.name, event.args));
           }
 
           if (event.type === "tool_end") {
@@ -842,6 +853,7 @@ export async function startTerminal(): Promise<void> {
           }
         },
         async request => {
+          activity.flush();
           const decision = await askApproval(interrupts, request, signal);
           atLineStart = true;
           audit.record("approval", { task: runId, ...approvalSummary(request), decision });
@@ -850,6 +862,7 @@ export async function startTerminal(): Promise<void> {
         change => journal.record(task, change),
         signal,
         async steps => {
+          activity.flush();
           const extra = await askContinue(interrupts, steps, signal);
           atLineStart = true;
           return extra;
@@ -859,6 +872,8 @@ export async function startTerminal(): Promise<void> {
           return costStop === null;
         }
       );
+
+      activity.flush();
 
       if (!result.answer.trim() && result.stopReason === "done") {
         stdout.write("(Resposta vazia)");
@@ -926,13 +941,18 @@ export async function startTerminal(): Promise<void> {
         cacheWriteTokens: result.usage.cacheWriteTokens ?? 0
       });
 
-      console.log("\n" + statusLine([
-        "agente",
+      const mood: HubiMood = result.stopReason === "done"
+        ? "done"
+        : result.stopReason === "cancelled" ? "cancelled" : "limit";
+
+      console.log(statusLine([
+        `${hubiFace(mood)} agente`,
         provider.model,
         plural(result.steps, "etapa"),
         plural(result.toolCalls, "ferramenta"),
-        tokenSummary(inputTokens, outputTokens, cachedTokens),
-        cost ? `custo estimado ${formatUSD(cost.totalCost)}${formatSaving(cost)}` : "",
+        // Cancelada antes da primeira resposta: sem consumo para mostrar.
+        inputTokens + outputTokens > 0 ? tokenSummary(inputTokens, outputTokens, cachedTokens) : "",
+        cost && inputTokens + outputTokens > 0 ? `custo estimado ${formatUSD(cost.totalCost)}${formatSaving(cost)}` : "",
         spendStatus(policy.costLimits)
       ], stdout.columns ?? 80));
 
@@ -959,6 +979,7 @@ export async function startTerminal(): Promise<void> {
 
       console.log();
     } catch (error) {
+      activity.flush();
       audit.record("task_error", { task: runId, error: auditText(describeProviderError(error, provider.name)) });
       console.error(chalk.red(
         `\nErro no agente: ${describeProviderError(error, provider.name)}\n`
@@ -994,9 +1015,10 @@ export async function startTerminal(): Promise<void> {
 
     audit.record("chat", { provider: chat.getProviderName(), model: provider.model, promptChars: input.length });
 
-    stdout.write(chalk.cyan(
-      `\n${provider.name} ${symbols.prompt} `
-    ));
+    // O nome do provedor aparece com a primeira parte da resposta; até lá, o spinner.
+    const prefix = chalk.cyan(`${provider.name} ${symbols.prompt} `);
+    stdout.write("\n");
+    activity.think();
 
     let received = false;
     let lastUsage: TokenUsage | null = null;
@@ -1006,10 +1028,18 @@ export async function startTerminal(): Promise<void> {
       const answer = await chat.send(
         input,
         token => {
+          if (!received) {
+            activity.flush();
+            stdout.write(prefix);
+          }
+
           received = true;
           stdout.write(escapeInvisible(token));
         },
-        info => printRetry(provider.name, info),
+        info => {
+          activity.flush();
+          printRetry(provider.name, info);
+        },
         signal,
         usage => {
           lastUsage = usage;
@@ -1018,11 +1048,14 @@ export async function startTerminal(): Promise<void> {
       );
 
       if (!received) {
-        stdout.write(escapeInvisible(answer) || "(Resposta vazia)");
+        activity.flush();
+        stdout.write(prefix + (escapeInvisible(answer) || "(Resposta vazia)"));
       }
 
       stdout.write("\n\n" + chatStatus(provider.model, lastUsage) + "\n\n");
     } catch (error) {
+      activity.flush();
+
       if (signal.aborted) {
         console.log(chalk.yellow(
           "\n■ Resposta interrompida (não foi salva no histórico).\n"

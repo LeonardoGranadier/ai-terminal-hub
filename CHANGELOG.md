@@ -8,6 +8,7 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 - **Abertura nova:** painel de boas-vindas com o **Hubi**, o mascote do AI Hub, em degradê de cor. À esquerda ficam o modelo, a pasta do projeto e o branch (lido do `.git/HEAD`, sem rodar o git). À direita, dicas, as conversas recentes e, com política da empresa, o gasto do dia em relação ao limite. Em terminais estreitos, o painel vira uma coluna só.
 - **Linha de status** depois de cada tarefa e de cada resposta do chat: modo, modelo, etapas, ferramentas, tokens, custo estimado e gasto do dia.
+- **Spinner com o Hubi** enquanto o modelo pensa (`⠋ [•_•] pensando… 3s`, com piscadas), no agente e no chat. As ações aparecem com `◐` enquanto rodam e viram `●` com um resumo contado na própria saída e o tempo (`● Lendo src/auth.js  84 linhas · 0.3s`). A linha de status ganha o rosto do Hubi conforme o fim da tarefa (`[^_^]`, `[-_-]`, `[•~•]`). Fora de um terminal interativo (pipe, CI), não há animação nem códigos de controle.
 - **`AI_HUB_ASCII=1`:** interface só com caracteres ASCII, automática no console antigo do Windows e com `TERM=dumb`.
 
 ## [1.1.0] - 2026-10-25
