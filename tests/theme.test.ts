@@ -124,3 +124,28 @@ describe("branch atual sem rodar o git", () => {
     assert.match(String(branch), /^x.*y$/);
   });
 });
+
+describe("branch: .git hostil não trava a abertura", () => {
+  it("FIFO no lugar do .git ou do HEAD é ignorado (sem bloquear)", async () => {
+    if (process.platform === "win32") {
+      return;
+    }
+
+    const { execFileSync } = await import("node:child_process");
+    const dir = mkdtempSync(join(tmpdir(), "ai-hub-fifo-"));
+
+    try {
+      execFileSync("mkfifo", [join(dir, ".git")]);
+      const started = Date.now();
+      assert.equal(currentBranch(dir), null);
+      assert.ok(Date.now() - started < 1000);
+
+      const repo = join(dir, "repo");
+      mkdirSync(join(repo, ".git"), { recursive: true });
+      execFileSync("mkfifo", [join(repo, ".git", "HEAD")]);
+      assert.equal(currentBranch(repo), null);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

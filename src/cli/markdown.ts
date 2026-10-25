@@ -237,6 +237,23 @@ function h(sym: Symbols, count: number): string {
   return sym.horizontal.repeat(count);
 }
 
+// Marcas combinantes, formatação e preenchimentos de largura zero; e emoji, que cada
+// terminal desenha com 1 ou 2 colunas.
+const ZERO_WIDTH = /[\p{M}\p{Cf}\u1160-\u11ff\ufe00-\ufe0f]/u;
+const EMOJI = /\p{Extended_Pictographic}/u;
+
+// A menor largura que o terminal pode dar ao texto: cada caractere de largura incerta conta o
+// mínimo (tab 1, emoji 1, combinantes 0); CJK, largo em todos os terminais, conta 2.
+export function minimumWidth(text: string): number {
+  let width = 0;
+
+  for (const char of text) {
+    width += ZERO_WIDTH.test(char) ? 0 : EMOJI.test(char) ? 1 : displayWidth(char);
+  }
+
+  return width;
+}
+
 export class MarkdownStream {
   private partial = "";
   private table: string[] = [];
@@ -306,9 +323,11 @@ export class MarkdownStream {
     this.state.fence = null;
   }
 
-  // Linhas de terminal ocupadas por uma linha crua da resposta, com a margem.
+  // Linhas de terminal ocupadas por uma linha crua da resposta, com a margem, pela largura
+  // mínima garantida: errar para menos só deixa um resto de texto cru na tela; errar para
+  // mais apagaria linhas que não são da resposta (uma aprovação, um "✗ exit 1").
   private rowsOf(text: string): number {
-    return rowsOccupied(displayWidth(this.indent + text), this.terminalColumns);
+    return rowsOccupied(minimumWidth(this.indent + text), this.terminalColumns);
   }
 
   // Apaga o texto cru visível (tabela em andamento e linha parcial) para redesenhar.

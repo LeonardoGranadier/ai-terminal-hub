@@ -1,4 +1,4 @@
-import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { escapeInvisible } from "../core/safe-text.js";
 
@@ -7,11 +7,22 @@ import { escapeInvisible } from "../core/safe-text.js";
 
 const MAX_HEAD_BYTES = 1024;
 
+// Só arquivos comuns, abertos sem bloquear: um FIFO ou dispositivo no lugar do .git (um
+// repositório de terceiros, vindo de tar ou zip) travaria a abertura da CLI.
 function readSmall(path: string): string | null {
   let fd: number | null = null;
 
   try {
-    fd = openSync(path, "r");
+    if (!statSync(path).isFile()) {
+      return null;
+    }
+
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+
+    if (!fstatSync(fd).isFile()) {
+      return null;
+    }
+
     const buffer = Buffer.alloc(MAX_HEAD_BYTES);
     const read = readSync(fd, buffer, 0, MAX_HEAD_BYTES, 0);
     return buffer.subarray(0, read).toString("utf8");

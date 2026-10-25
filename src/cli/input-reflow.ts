@@ -9,7 +9,7 @@ const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 
 // Faixas de caracteres que ocupam duas colunas (CJK, emoji) e marcas combinantes (zero).
 const WIDE = /[ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦\u{1F300}-\u{1FAFF}\u{20000}-\u{3FFFD}]/u;
-const COMBINING = /[̀-ͯ​-‏︀-️]/;
+const COMBINING = /[\u0300-\u036f\u200b-\u200f\ufe00-\ufe0f]/;
 
 export function displayWidth(text: string): number {
   let width = 0;

@@ -66,10 +66,10 @@ describe("painel de aprovação", () => {
   });
 
   it("escapes e caracteres invisíveis do modelo aparecem como texto; tabulação vira espaços", () => {
-    const view = diffRows("@@ -1,0 +1,1 @@\n+a\u001b[2Kb‮c\td", unicode);
+    const view = diffRows("@@ -1,0 +1,1 @@\n+a\u001b[2Kb\u202ec\td", unicode);
     const text = view.rows[0].text;
 
-    assert.ok(!text.includes("\u001b") && !text.includes("‮") && !text.includes("\t"), text);
+    assert.ok(!text.includes("\u001b") && !text.includes("\u202e") && !text.includes("\t"), text);
     assert.match(text, /a\\x1b\[2Kb/);
   });
 

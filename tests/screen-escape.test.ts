@@ -14,12 +14,12 @@ describe("texto não confiável na tela", () => {
     printToolCallDetail({
       id: 1, runId: "r", provider: "deepseek", model: "m", step: 1,
       tool: "x\x1b]0;PWN\x07",
-      args: { "\x1b]52;c;QUJD\x07": 1, valor: "a\u009b2Jb‮" },
+      args: { "\x1b]52;c;QUJD\x07": 1, valor: "a\u009b2Jb\u202e" },
       ok: false, error: "Argumento desconhecido", outputChars: 0, durationMs: 1, createdAt: new Date()
     } as Parameters<typeof printToolCallDetail>[0]);
 
     const output = lines.join("\n");
-    assert.ok(!/[\x1b\u009b‮]/.test(output), JSON.stringify(output));
+    assert.ok(!/[\x1b\u009b\u202e]/.test(output), JSON.stringify(output));
     assert.match(output, /x\\x1b\]0;PWN\\x07/);
     assert.match(output, /\\x1b\]52;c;QUJD\\x07/);
   });

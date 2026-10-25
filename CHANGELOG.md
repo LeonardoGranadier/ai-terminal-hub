@@ -17,6 +17,9 @@ Correções de uma revisão de segurança independente. **Recomendado atualizar.
 - **A mensagem de erro de um servidor MCP ia ao modelo sem limite** (até 8 MB, com custo e risco de injeção). Agora tem até 2.000 caracteres, e erros de qualquer ferramenta respeitam o limite das saídas.
 - **A recusa de segredos nos argumentos MCP não pegava** uma linha `DB_PASSWORD=...`, um `.env` colado ou um JSON aninhado, porque conferia o JSON serializado. Agora confere cada texto, sozinho e junto da chave.
 - **A auditoria gravava valores de argumentos MCP** com nomes como `command` ou `path` (um SQL com CPF, por exemplo), contra o que a documentação promete. O evento `tool` de ferramentas MCP agora registra só o tamanho e o SHA-256 dos argumentos.
+- **O redesenho das respostas em Markdown podia apagar linhas acima da resposta**, como uma aprovação ou um `✗ exit 1`, quando a resposta trazia caracteres cuja largura a CLI calculava maior do que o terminal desenha (marcas combinantes, alguns emoji). Agora a altura a apagar usa a largura mínima garantida: no pior caso, sobra texto cru na tela, mas nada que não seja da resposta é apagado.
+- **Um `.git` (ou `.git/HEAD`) que fosse um FIFO travava a abertura da CLI** ao ler o branch. Agora só arquivos comuns são lidos, sem bloquear.
+- **Caracteres invisíveis gravados direto no código-fonte** (em expressões e testes) foram trocados por escapes, e um teste novo impede que voltem ("Trojan Source", CVE-2021-42574).
 - **Um timeout ou Ctrl+C numa chamada MCP derrubava a CLI** (rejeição sem tratamento), sem `task_end` na auditoria. Agora a chamada falha e a tarefa continua. Como segunda barreira, uma falha assíncrona inesperada vira aviso e evento `internal_error` na auditoria, em vez de encerrar a CLI.
 
 ### Corrigido

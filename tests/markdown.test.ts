@@ -202,3 +202,35 @@ describe("Markdown no terminal", () => {
     assert.equal(terminal.screen.trimEnd(), wrapped);
   });
 });
+
+describe("redesenho do Markdown não apaga linhas que não são da resposta", () => {
+  const cp = (...codes: number[]) => String.fromCodePoint(...codes);
+
+  // Quanto o redesenho sobe (\x1b[nA) ao terminar uma linha crua de 300 "caracteres".
+  function upMoves(line: string, columns = 80): number[] {
+    const writes: string[] = [];
+    const markdown = new MarkdownStream({ isTTY: true, columns, write: text => writes.push(text) }, unicode);
+    markdown.write(line);
+    markdown.write("\n");
+    return [...writes.join("").matchAll(/\x1b\[(\d+)A/g)].map(match => Number(match[1]));
+  }
+
+  // Linhas que a linha crua ocupa de verdade num terminal (largura real de cada caractere).
+  const realUp = (columns: number) => Math.floor((columns - 1) / 80);
+
+  it("marcas combinantes (largura 0) e emoji de apresentação texto (largura 1) não fazem subir demais", () => {
+    // a + U+20DD (círculo combinante, largura 0): 300 colunas reais, 4 linhas, sobe no máximo 3.
+    for (const up of upMoves(`a${cp(0x20dd)}`.repeat(300))) {
+      assert.ok(up <= realUp(300), `subiu ${up}`);
+    }
+
+    // U+1F321 (termômetro): a maioria dos terminais desenha com 1 coluna.
+    for (const up of upMoves(cp(0x1f321).repeat(300))) {
+      assert.ok(up <= realUp(300), `subiu ${up}`);
+    }
+  });
+
+  it("CJK continua contando 2 colunas (largo em todos os terminais)", () => {
+    assert.deepEqual(upMoves("語".repeat(300)), [realUp(600)]);
+  });
+});

@@ -8,12 +8,12 @@ const INVISIBLE_CLASS = "\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u00ad\\u
   "\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff9-\\ufffb\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}";
 const INVISIBLE = new RegExp(`[${INVISIBLE_CLASS}]`, "u");
 const INVISIBLE_GLOBAL = new RegExp(`[${INVISIBLE_CLASS}]`, "gu");
-const EMOJI_BEFORE = /\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})?$/u;
+const EMOJI_BEFORE = /\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?$/u;
 
 // O ZWJ une emojis compostos (homem + ZWJ + computador) e o U+FE0F pede a forma colorida
-// (⚠️, ❤️): logo depois de um emoji, eles são parte dele e ficam.
+// (⚠, ❤): logo depois de um emoji, eles são parte dele e ficam.
 function partOfEmoji(char: string, before: string): boolean {
-  return (char === "‍" || char === "️") && EMOJI_BEFORE.test(before);
+  return (char === "\u200d" || char === "\ufe0f") && EMOJI_BEFORE.test(before);
 }
 
 // Remove os caracteres invisíveis (para textos que não precisam mostrar que eles existiam,
