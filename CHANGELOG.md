@@ -4,6 +4,21 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Servidores MCP na política da empresa** (`mcp`): o agente passa a usar ferramentas de servidores [MCP](https://modelcontextprotocol.io) locais (processo filho, sem shell) ou remotos (HTTPS). Só a política cadastra servidores, e uma política adicional só restringe.
+  - Toda chamada pede aprovação, com servidor, ferramenta e argumentos completos, salvo as ferramentas em `autoApprove`.
+  - As descrições chegam ao modelo marcadas como externas; argumentos com aparência de segredo são recusados; ferramentas cuja definição muda depois da primeira vez são bloqueadas.
+  - O servidor não consegue usar o modelo, perguntar ao usuário nem listar pastas (sampling, elicitation e roots recusados).
+  - Variáveis de ambiente vão por nome; chaves de IA nunca vão para um servidor.
+  - `/mcp` mostra os servidores, o estado e as ferramentas; a abertura lista os servidores da política.
+  - Auditoria: `mcp_tools`, `mcp_tool_changed`, `mcp_unavailable` e os servidores no `session_start`; a aprovação registra só o hash dos argumentos.
+  - Cliente próprio, sem dependência nova em produção.
+
+### Atenção
+
+- **Atualize todas as máquinas antes de usar `mcp` na política.** A versão 1.2.0 não conhece a chave e, como qualquer política com chave desconhecida, deixa de abrir.
+
 ## [1.2.0] - 2026-10-25
 
 Interface nova no terminal.

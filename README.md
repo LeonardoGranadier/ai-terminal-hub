@@ -111,6 +111,7 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 | `/usage` · `/costs` · `/stats` | Tokens (com a parte vinda do cache), custo estimado por modelo e estatísticas |
 | `/spend` | Gasto de hoje, do mês e dos últimos 7 dias em todas as conversas, por modelo e com o uso dos limites da política |
 | `/workspace` · `/files` · `/read PATH` | Inspeção manual do workspace |
+| `/mcp` | Servidores MCP da política da empresa, o estado de cada um e as ferramentas disponíveis |
 | `/exit` | Sair |
 
 ## Configuração (`.env`)
@@ -272,7 +273,16 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
   "runCommand": false,
   "auditLog": "/var/log/ai-hub/{user}.jsonl",
   "retentionDays": 30,
-  "costLimits": { "dailyUsd": 5, "monthlyUsd": 50, "taskUsd": 1 }
+  "costLimits": { "dailyUsd": 5, "monthlyUsd": 50, "taskUsd": 1 },
+  "mcp": {
+    "servers": {
+      "github": {
+        "command": "/usr/local/bin/github-mcp-server", "args": ["stdio"], "env": ["GITHUB_TOKEN"],
+        "tools": ["get_issue", "list_pull_requests"], "autoApprove": ["get_issue"]
+      },
+      "docs": { "url": "https://mcp.empresa.com/docs", "headersFromEnv": { "Authorization": "DOCS_MCP_TOKEN" } }
+    }
+  }
 }
 ```
 
@@ -287,11 +297,18 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
   - `tool`, cada ferramenta com os caminhos;
   - `approval`, o que foi aprovado ou negado: arquivo com SHA-256 de antes e depois, comando, ou arquivos e hooks do commit;
   - `command`, com o exit code;
-  - `command_changes`, `secrets_redacted`, `undo`, `chat` e `task_error`.
+  - `command_changes`, `secrets_redacted`, `undo`, `chat` e `task_error`;
+  - com MCP: os servidores no `session_start`, `mcp_tools` (as ferramentas de cada tarefa e as que ficaram de fora), `mcp_tool_changed` (definição trocada pelo servidor) e `mcp_unavailable`. A aprovação de uma ferramenta MCP registra servidor, ferramenta, tamanho e SHA-256 dos argumentos, nunca os argumentos.
 
   **Nunca entra conteúdo:** nem o pedido, nem o código, nem a resposta. Textos livres (old_text, buscas) viram só o tamanho, e erros e comandos passam pelo filtro de segredos. Se o arquivo não puder ser gravado, a CLI não abre; se a gravação falhar no meio da sessão, nenhum pedido novo vai ao provedor até a CLI ser reaberta.
 - **`retentionDays`**: prazo do histórico local. Ao abrir a CLI, apaga mensagens, cópias do `/undo` e registros do `/log` mais antigos que o prazo. A conversa expirada continua listada, sem título nem mensagens, para não perder o histórico de consumo de `/usage` e `/costs`, que só tem números. Se o usuário definir `HISTORY_RETENTION_DAYS`, vale o menor dos dois prazos.
 - **`costLimits`**: limites de gasto em US$ por usuário (cada um acompanha o seu com `/spend`), estimados pelos preços cadastrados: `dailyUsd` e `monthlyUsd` (dia e mês no horário local) e `taskUsd` (por tarefa). O limite é conferido antes de cada tarefa, de cada mensagem de chat e de cada chamada ao modelo dentro de uma tarefa. Ao ser atingido, a tarefa para e os pedidos novos são recusados até o período virar. Como a conferência acontece antes de cada chamada, a última chamada pode passar um pouco do limite. Modelos sem preço cadastrado ficam bloqueados enquanto houver limite. O gasto fica num registro próprio, só com números, que `/delete` e o prazo de retenção não apagam. Para um teto que o usuário não consiga contornar, configure também o orçamento no gateway da empresa.
+- **`mcp`**: servidores [MCP](https://modelcontextprotocol.io) cujas ferramentas o agente pode usar (GitHub, Jira, documentação interna…). Só a política cadastra servidores; o usuário não adiciona nenhum. Cada servidor é:
+  - **local** (`command` e `args`, sem shell; `env` lista os **nomes** das variáveis repassadas, nunca valores) ou **remoto** (`url` com HTTPS; `headersFromEnv` diz de qual variável vem cada cabeçalho, como o token). Chaves de IA e variáveis `AI_HUB_*` nunca podem ser repassadas;
+  - `tools`: as ferramentas permitidas (sem a chave, todas as do servidor);
+  - `autoApprove`: as que rodam sem perguntar. **Todas as outras pedem aprovação a cada chamada**, mostrando servidor, ferramenta e argumentos completos.
+
+  Os servidores sobem na primeira tarefa que precisar deles, e `/mcp` mostra o estado de cada um. As descrições das ferramentas chegam ao modelo marcadas como externas e não confiáveis. Se um servidor trocar a definição de uma ferramenta depois da primeira vez, ela é bloqueada até a CLI reabrir. Argumentos que pareçam conter segredos são recusados antes de sair da máquina. O servidor não consegue usar o modelo, perguntar nada ao usuário nem ler pastas por conta própria: esses pedidos são recusados. Imagens e áudio nos resultados não vão ao modelo. No Windows, um servidor local precisa ser um executável (por exemplo, `node` com o caminho do script): scripts `.cmd`, como o `npx`, não rodam sem shell.
 - **Chaves ausentes deixam tudo liberado.** Uma política com erro (JSON inválido, chave desconhecida, provedor inexistente) impede a CLI de abrir, para que um erro de digitação não desligue as regras.
 - **Política adicional:** a variável `AI_HUB_POLICY` aponta para uma política extra, por exemplo de um projeto. Ela é combinada com a do sistema pelo lado mais restrito: só consegue apertar as regras, nunca afrouxar.
 - **Na abertura**, a CLI mostra qual política está valendo.

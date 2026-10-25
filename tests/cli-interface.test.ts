@@ -387,12 +387,14 @@ describe("interface da CLI (ponta a ponta)", () => {
     ];
     const fixture = fileURLToPath(new URL("./fixtures/mcp-server.mjs", import.meta.url));
     const policy = join(root, "politica-mcp.json");
+    const auditDir = join(root, "auditoria-mcp");
     writeFileSync(policy, JSON.stringify({
+      auditLog: join(auditDir, "audit.jsonl"),
       mcp: { servers: { fx: { command: process.execPath, args: [fixture, "stdio"], tools: ["echo"] } } }
     }));
 
     const cli = startCli({ AI_HUB_POLICY: policy });
-    await cli.waitFor(/❯ $/m);
+    assert.match(await cli.waitFor(/❯ $/m), /MCP: fx \(veja \/mcp\)/);
 
     cli.send("repita olá pelo servidor");
     const approval = await cli.waitFor(/Chamar\? .*❯ $/m, 30_000);
@@ -415,9 +417,31 @@ describe("interface da CLI (ponta a ponta)", () => {
     const second = JSON.parse(requests[1].body) as { messages: { role: string; content: string }[] };
     assert.ok(second.messages.some(message => message.role === "tool" && message.content.includes("eco: olá do modelo")));
 
+    cli.send("/mcp");
+    const status = await cli.waitFor(/Servidores MCP[\s\S]*❯ $/m, 30_000);
+    assert.match(status, /fx {2}conectado/);
+    // O caminho longo quebra dentro da caixa, sem cortar: junta as linhas para conferir.
+    const joined = status.split("\n").map(line => line.replace(/^│ {13}|^│ |\s*│$/g, "")).join("");
+    assert.match(joined, /Origem +local: .*mcp-server\.mjs stdio/);
+    assert.match(status, /│ Ferramentas +echo +│/);
+
     cli.send("/exit");
     assert.equal(await cli.exited, 0);
     turns = [];
+
+    // Auditoria: servidores na abertura, ferramentas da tarefa e a aprovação sem os argumentos.
+    const raw = readFileSync(join(auditDir, "audit.jsonl"), "utf8");
+    const events = raw.trim().split("\n").map(line => JSON.parse(line) as Record<string, unknown>);
+    assert.deepEqual(events[0].mcpServers, ["fx"]);
+    assert.deepEqual(events.find(event => event.event === "mcp_tools")?.tools, ["mcp__fx__echo"]);
+
+    const audited = events.find(event => event.event === "approval");
+    assert.equal(audited?.kind, "mcp");
+    assert.equal(audited?.server, "fx");
+    assert.equal(audited?.tool, "echo");
+    assert.equal(audited?.decision, "approve");
+    assert.match(String(audited?.argsSha256), /^[0-9a-f]{64}$/);
+    assert.ok(!raw.includes("olá do modelo"), "os argumentos não entram na auditoria");
   });
 
   it("limite de custo: para a tarefa no meio e recusa a próxima", async () => {

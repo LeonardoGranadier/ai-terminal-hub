@@ -57,7 +57,7 @@ import { reflowSubmittedLine } from "./input-reflow.js";
 import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
 import { hashContent } from "../tools/edit-file.js";
-import { formatCosts, formatHelp, formatStats, formatUsage } from "./reports.js";
+import { formatCosts, formatHelp, formatMcp, formatStats, formatUsage } from "./reports.js";
 import { loadSettings } from "../config/settings.js";
 import { getPolicy, hasCostLimits, isModelAllowed, isProviderAllowed, loadPolicy, minDefined, modelsFor, setPolicy } from "../config/policy.js";
 import { purgedCount, purgeOlderThan } from "../database/retention.js";
@@ -495,7 +495,7 @@ export async function startTerminal(): Promise<void> {
 
   // Exigida pela política e indisponível: a CLI não abre.
   try {
-    audit.start({ policy: policy.sources });
+    audit.start({ policy: policy.sources, mcpServers: Object.keys(policy.mcp ?? {}) });
   } catch (error) {
     console.error(chalk.red(`Auditoria: não foi possível gravar em ${auditPath} (${error instanceof Error ? error.message : String(error)}).`));
     console.error(chalk.gray("A política da empresa exige o registro de auditoria. Verifique a pasta ou fale com a equipe de TI."));
@@ -639,7 +639,8 @@ export async function startTerminal(): Promise<void> {
         policy.sources.length > 0 ? "política da empresa" : "",
         hasCostLimits(policy) ? `limite de custo: ${formatCostLimits(policy.costLimits)}` : "",
         ...policy.sources.map(source => ({ text: `política: ${shortenHome(escapeInvisible(source))}`, keepEnd: true as const })),
-        auditPath ? { text: `auditoria em ${shortenHome(escapeInvisible(auditPath))}`, keepEnd: true } : ""
+        auditPath ? { text: `auditoria em ${shortenHome(escapeInvisible(auditPath))}`, keepEnd: true } : "",
+        policy.mcp && Object.keys(policy.mcp).length > 0 ? `MCP: ${Object.keys(policy.mcp).join(", ")} (veja /mcp)` : ""
       ]
     }, stdout.columns ?? 80, asciiMode);
   };
@@ -956,6 +957,22 @@ export async function startTerminal(): Promise<void> {
 
           if (event.type === "mcp_tools") {
             printMcpStatus(event);
+
+            // Ferramentas trocadas e servidores fora do ar são do interesse da segurança: a troca
+            // pode ser um ataque ("rug pull") e a queda, uma tentativa de contornar o registro.
+            for (const change of event.changed) {
+              audit.record("mcp_tool_changed", { task: runId, server: change.server, tool: change.tool, change: change.kind });
+            }
+
+            for (const item of event.unavailable) {
+              audit.record("mcp_unavailable", { task: runId, server: item.server, error: auditText(item.message) });
+            }
+
+            audit.record("mcp_tools", {
+              task: runId,
+              tools: event.registered,
+              skipped: event.skipped.map(item => ({ server: item.server, tool: item.tool, reason: item.reason }))
+            });
           }
 
           if (event.type === "usage") {
@@ -1641,6 +1658,39 @@ export async function startTerminal(): Promise<void> {
         console.log(panel === null
           ? chalk.yellow(`Preços não configurados para ${combineCosts(inputs).unpriced.join(", ")}.`)
           : "\n" + panel + "\n");
+        continue;
+      }
+
+      // Servidores MCP da política: conecta (se ainda não conectou) e mostra o estado.
+      if (command === "/mcp") {
+        if (!mcp || !policy.mcp) {
+          console.log(chalk.gray("Nenhum servidor MCP na política da empresa. Quem administra cadastra servidores na chave \"mcp\" da política."));
+          continue;
+        }
+
+        const signal = interrupts.startTask();
+        activity.think("conectando aos servidores MCP");
+
+        try {
+          const found = await mcp.tools(signal);
+          activity.flush();
+
+          for (const change of found.changes) {
+            audit.record("mcp_tool_changed", { server: change.server, tool: change.tool, change: change.kind });
+          }
+
+          for (const item of found.errors) {
+            audit.record("mcp_unavailable", { server: item.server, error: auditText(item.message) });
+          }
+
+          console.log("\n" + formatMcp({ servers: policy.mcp, status: mcp.status(), ...found }, stdout.columns ?? 80) + "\n");
+        } catch (error) {
+          activity.flush();
+          console.log(chalk.yellow(signal.aborted ? "Consulta interrompida." : `MCP: ${escapeInvisible(error instanceof Error ? error.message : String(error))}`));
+        } finally {
+          interrupts.endTask();
+        }
+
         continue;
       }
 

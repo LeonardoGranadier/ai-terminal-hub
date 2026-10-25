@@ -5,6 +5,9 @@ import type { GlobalStats, ModelStats, ProviderStats } from "../database/stats.j
 import type { UsageSummary } from "../database/usage.js";
 import { formatPanel, type PanelRow } from "./approval-view.js";
 import { HELP_INTRO, HELP_SECTIONS } from "./commands.js";
+import type { McpServerPolicy } from "../config/policy.js";
+import type { McpChange, McpServerStatus, McpTool } from "../mcp/manager.js";
+import { escapeInvisible } from "../core/safe-text.js";
 
 // Telas dos comandos de ajuda e consumo (/help, /stats, /usage, /costs) no mesmo painel das
 // aprovações. Só formatação: os dados chegam prontos de quem chama.
@@ -130,4 +133,48 @@ export function formatCosts(sessionId: number, inputs: CostInput[], incomplete: 
   }
 
   return formatPanel({ title: `Custos da conversa #${sessionId}`, rows }, columns);
+}
+
+export interface McpOverview {
+  servers: Record<string, McpServerPolicy>;
+  status: McpServerStatus[];
+  tools: McpTool[];
+  errors: { server: string; message: string }[];
+  changes: McpChange[];
+}
+
+// /mcp: cada servidor da política, de onde vem, o estado e as ferramentas disponíveis.
+export function formatMcp(overview: McpOverview, columns: number): string {
+  const rows: PanelRow[] = [note("Servidores definidos pela política da empresa. Cada chamada pede aprovação, salvo as marcadas como sem pergunta.")];
+
+  for (const status of overview.status) {
+    const server = overview.servers[status.name];
+    const tools = overview.tools.filter(tool => tool.server === status.name);
+    const error = overview.errors.find(item => item.server === status.name);
+    const changed = overview.changes.filter(item => item.server === status.name && item.kind === "changed");
+    const origin = server.command
+      ? `local: ${[server.command, ...server.args].join(" ")}`
+      : `remoto: ${server.url}`;
+    const state = error ? chalk.red("indisponível") : chalk.green("conectado");
+
+    rows.push(blank, { text: `${escapeInvisible(status.name)}  ${state}`, paint: chalk.bold, span: true });
+    rows.push({ gutter: "Origem", gutterPaint: chalk.gray, text: escapeInvisible(origin), paint: chalk.gray });
+
+    if (error) {
+      rows.push({ gutter: "Erro", gutterPaint: chalk.gray, text: escapeInvisible(error.message), paint: chalk.red });
+      continue;
+    }
+
+    rows.push({
+      gutter: "Ferramentas",
+      gutterPaint: chalk.gray,
+      text: tools.length > 0 ? tools.map(tool => escapeInvisible(tool.name) + (tool.autoApprove ? " (sem pergunta)" : "")).join(", ") : "nenhuma"
+    });
+
+    for (const item of changed) {
+      rows.push({ gutter: "Bloqueada", gutterPaint: chalk.gray, text: `${escapeInvisible(item.tool)}: a definição mudou desde a primeira vez`, paint: chalk.red });
+    }
+  }
+
+  return formatPanel({ title: "Servidores MCP", rows }, columns);
 }

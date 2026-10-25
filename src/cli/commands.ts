@@ -57,7 +57,8 @@ export const HELP_SECTIONS: { title: string; commands: [string, string][] }[] = 
     commands: [
       ["/workspace", "Mostrar projeto atual"],
       ["/files", "Listar arquivos do projeto"],
-      ["/read PATH", "Ler um arquivo do projeto"]
+      ["/read PATH", "Ler um arquivo do projeto"],
+      ["/mcp", "Servidores MCP da política e suas ferramentas"]
     ]
   },
   {

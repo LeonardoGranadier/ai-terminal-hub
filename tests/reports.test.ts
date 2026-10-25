@@ -90,3 +90,33 @@ describe("telas de ajuda e consumo", () => {
     assert.ok(aligned(panel), panel);
   });
 });
+
+describe("/mcp", () => {
+  it("servidor fora do ar com o motivo; ferramenta bloqueada em destaque; sem pergunta marcado", async () => {
+    const { formatMcp } = await import("../src/cli/reports.js");
+    const base = { args: [], env: [], headersFromEnv: {}, tools: null, autoApprove: [] };
+    const text = plain(formatMcp({
+      servers: {
+        gh: { ...base, command: "github-mcp-server", url: null },
+        docs: { ...base, command: null, url: "https://mcp.empresa.com/docs" }
+      },
+      status: [
+        { name: "gh", state: "conectado", detail: "", tools: 2 },
+        { name: "docs", state: "erro", detail: "", tools: 0 }
+      ],
+      tools: [
+        { server: "gh", name: "get_issue", qualifiedName: "mcp__gh__get_issue", description: "", inputSchema: {}, hash: "", autoApprove: true }
+      ],
+      errors: [{ server: "docs", message: "o servidor respondeu HTTP 401." }],
+      changes: [{ server: "gh", tool: "create_issue", kind: "changed" }]
+    }, 90));
+
+    assert.ok(aligned(text), text);
+    assert.match(text, /│ gh {2}conectado/);
+    assert.match(text, /│ Ferramentas get_issue \(sem pergunta\)/);
+    assert.match(text, /│ Bloqueada +create_issue: a definição mudou/);
+    assert.match(text, /│ docs {2}indisponível/);
+    assert.match(text, /│ Origem +remoto: https:\/\/mcp\.empresa\.com\/docs/);
+    assert.match(text, /│ Erro +o servidor respondeu HTTP 401\./);
+  });
+});
