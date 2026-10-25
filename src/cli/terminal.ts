@@ -31,7 +31,6 @@ import {
 import {
   calculateCost,
   combineCosts,
-  formatCacheShare,
   formatUSD
 } from "../core/costs.js";
 
@@ -58,7 +57,7 @@ import { reflowSubmittedLine } from "./input-reflow.js";
 import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
 import { hashContent } from "../tools/edit-file.js";
-import { helpText } from "./commands.js";
+import { formatCosts, formatHelp, formatStats, formatUsage } from "./reports.js";
 import { loadSettings } from "../config/settings.js";
 import { getPolicy, hasCostLimits, isModelAllowed, isProviderAllowed, loadPolicy, minDefined, modelsFor, setPolicy } from "../config/policy.js";
 import { purgedCount, purgeOlderThan } from "../database/retention.js";
@@ -415,7 +414,7 @@ async function askContinue(
 }
 
 function showHelp(): void {
-  console.log(chalk.yellow(helpText()));
+  console.log("\n" + formatHelp(stdout.columns ?? 80) + "\n");
 }
 
 export async function startTerminal(): Promise<void> {
@@ -1440,68 +1439,9 @@ export async function startTerminal(): Promise<void> {
       }
       
       if (command === "/stats") {
-        const global = getGlobalStats();
-        const providers = getProviderStats();
-        const models = getModelStats();
-
-        const formatNumber = (value: number): string =>
-          value.toLocaleString("pt-BR");
-
-        console.log(chalk.cyan(
-          "\n╔══════════════════════════════════════╗"
-        ));
-        console.log(chalk.cyan(
-          "║       AI TERMINAL HUB — STATS        ║"
-        ));
-        console.log(chalk.cyan(
-          "╚══════════════════════════════════════╝\n"
-        ));
-
-        console.log(chalk.bold("RESUMO GERAL\n"));
-
-        console.log(`Sessões:             ${formatNumber(global.sessions)}`);
-        console.log(`Requisições medidas: ${formatNumber(global.requests)}`);
-        console.log(`Tokens de entrada:   ${formatNumber(global.input_tokens)}`);
-        console.log(`Tokens de saída:     ${formatNumber(global.output_tokens)}`);
-
-        console.log(chalk.green(
-          `Total de tokens:     ${formatNumber(global.total_tokens)}`
-        ));
-
-        console.log(chalk.bold("\nCONSUMO POR PROVEDOR\n"));
-
-        if (providers.length === 0) {
-          console.log("Nenhum consumo registrado.");
-        }
-
-        for (const provider of providers) {
-          console.log(chalk.yellow(provider.provider));
-          console.log(`  Requisições: ${formatNumber(provider.requests)}`);
-          console.log(`  Tokens:      ${formatNumber(provider.total_tokens)}`);
-          console.log();
-        }
-
-        console.log(chalk.bold("CONSUMO POR MODELO\n"));
-
-        for (const model of models) {
-          console.log(
-            `${model.provider} / ${model.model}`
-          );
-
-          console.log(
-            `  Requisições: ${formatNumber(model.requests)}`
-          );
-
-          console.log(
-            `  Tokens:      ${formatNumber(model.total_tokens)}`
-          );
-
-          console.log();
-        }
-
+        console.log("\n" + formatStats(getGlobalStats(), getProviderStats(), getModelStats(), stdout.columns ?? 80) + "\n");
         continue;
       }
-
 
       if (command === "/usage") {
         const sessionId = chat.getSessionId();
@@ -1513,53 +1453,15 @@ export async function startTerminal(): Promise<void> {
           continue;
         }
 
-        const usage = getSessionUsage(sessionId);
         const provider = chat.getProvider();
-
-        console.log(chalk.cyan(
-          "\n╔══════════════════════════════════════╗"
-        ));
-        console.log(chalk.cyan(
-          "║       AI HUB — CONSUMO DE TOKENS     ║"
-        ));
-        console.log(chalk.cyan(
-          "╚══════════════════════════════════════╝\n"
-        ));
-
-        console.log(`Sessão: #${sessionId}`);
-        console.log(`Provedor: ${provider.name}`);
-        console.log(`Modelo: ${provider.model}\n`);
-
-        console.log(`Requisições registradas: ${usage.requests}`);
-        console.log(`Com métricas disponíveis: ${usage.measured_requests}`);
-        console.log(`Tokens de entrada: ${usage.input_tokens}`);
-
-        if (usage.cached_input_tokens > 0) {
-          console.log(chalk.gray(
-            `  lidos do cache: ${usage.cached_input_tokens} ` +
-            `(${Math.round((usage.cached_input_tokens / usage.input_tokens) * 100)}% da entrada)`
-          ));
-        }
-
-        if (usage.cache_write_tokens > 0) {
-          console.log(chalk.gray(`  gravados em cache: ${usage.cache_write_tokens}`));
-        }
-
-        console.log(`Tokens de saída: ${usage.output_tokens}`);
-        console.log(chalk.green(
-          `Total de tokens: ${usage.total_tokens}`
-        ));
-
-        if (usage.measured_requests < usage.requests) {
-          console.log(chalk.yellow(
-            "\nAlgumas requisições não possuem métricas completas."
-          ));
-        }
-
-        console.log();
+        console.log("\n" + formatUsage(
+          sessionId,
+          `${provider.name} ${provider.model}`,
+          getSessionUsage(sessionId),
+          stdout.columns ?? 80
+        ) + "\n");
         continue;
       }
-
 
       if (command === "/costs") {
         const sessionId = chat.getSessionId();
@@ -1581,8 +1483,7 @@ export async function startTerminal(): Promise<void> {
         }
 
         // Cada modelo com o seu preço: a sessão pode ter trocado de modelo no meio.
-        const byModel = getSessionUsageByModel(sessionId);
-        const inputs = byModel.map(group => ({
+        const inputs = getSessionUsageByModel(sessionId).map(group => ({
           provider: group.provider,
           model: group.model,
           inputTokens: group.input_tokens,
@@ -1590,70 +1491,11 @@ export async function startTerminal(): Promise<void> {
           cachedInputTokens: group.cached_input_tokens,
           cacheWriteTokens: group.cache_write_tokens
         }));
-        const { cost: costs, unpriced } = combineCosts(inputs);
+        const panel = formatCosts(sessionId, inputs, usage.measured_requests < usage.requests, stdout.columns ?? 80);
 
-        if (!costs) {
-          console.log(chalk.yellow(
-            `Preços não configurados para ${unpriced.join(", ")}.`
-          ));
-          continue;
-        }
-
-        console.log(chalk.cyan(
-          "\nAI TERMINAL HUB — CUSTOS\n"
-        ));
-
-        console.log(`Sessão: #${sessionId}\n`);
-
-        for (const input of inputs) {
-          const cost = calculateCost(input);
-
-          console.log(
-            `${input.provider}/${input.model}: ` +
-            `${input.inputTokens} entrada${formatCacheShare(input.cachedInputTokens, input.inputTokens)} / ` +
-            `${input.outputTokens} saída • ` +
-            (cost ? formatUSD(cost.totalCost) : chalk.yellow("sem preço configurado"))
-          );
-        }
-
-        console.log();
-
-        console.log(
-          `Custo de entrada: ${formatUSD(costs.inputCost)}`
-        );
-
-        console.log(
-          `Custo de saída: ${formatUSD(costs.outputCost)}`
-        );
-
-        console.log(chalk.green(
-          `Total estimado: ${formatUSD(costs.totalCost)}`
-        ));
-
-        if (costs.costWithoutCache - costs.totalCost > 0) {
-          console.log(chalk.gray(
-            `Sem cache seria: ${formatUSD(costs.costWithoutCache)} ` +
-            `(economia de ${Math.round((1 - costs.totalCost / costs.costWithoutCache) * 100)}%)`
-          ));
-        }
-
-        console.log(chalk.gray(
-          "\nEstimativa baseada nos preços configurados."
-        ));
-
-        if (unpriced.length > 0) {
-          console.log(chalk.yellow(
-            `Fora do total, sem preço configurado: ${unpriced.join(", ")}.`
-          ));
-        }
-
-        if (usage.measured_requests < usage.requests) {
-          console.log(chalk.yellow(
-            "Atenção: existem registros sem métricas completas."
-          ));
-        }
-
-        console.log();
+        console.log(panel === null
+          ? chalk.yellow(`Preços não configurados para ${combineCosts(inputs).unpriced.join(", ")}.`)
+          : "\n" + panel + "\n");
         continue;
       }
 

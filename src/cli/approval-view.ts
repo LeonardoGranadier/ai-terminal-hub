@@ -8,12 +8,16 @@ import { symbols as defaultSymbols, type Symbols } from "./theme.js";
 // no fim de uma linha não fique escondido de quem aprova.
 
 export interface PanelRow {
-  // Número da linha (diff) ou vazio.
+  // Coluna da esquerda: número da linha (diff), nome do comando (/help) ou vazio.
   gutter?: string;
+  // Cor da coluna da esquerda (padrão: apagada, como os números de linha).
+  gutterPaint?: (text: string) => string;
   // "+", "−" ou " " (diff); vazio nas demais.
   marker?: string;
   text: string;
   paint?: (text: string) => string;
+  // Ocupa a largura toda, sem a coluna da esquerda nem o marcador (títulos e tabelas).
+  span?: boolean;
 }
 
 export interface Panel {
@@ -50,7 +54,7 @@ export function formatPanel(panel: Panel, columns: number, sym: Symbols = defaul
   const lead = (gutterWidth > 0 ? gutterWidth + 1 : 0) + (hasMarker ? 2 : 0);
 
   const titleWidth = displayWidth(panel.title) + (panel.badge ? displayWidth(panel.badge) + 3 : 0) + 3;
-  const contentWidth = Math.max(0, ...panel.rows.map(row => displayWidth(row.text)));
+  const contentWidth = Math.max(0, ...panel.rows.map(row => displayWidth(row.text) - (row.span ? lead : 0)));
   const inner = Math.max(
     Math.min(Math.max(lead + contentWidth, titleWidth), Math.max(columns - 4, lead + MIN_TEXT)),
     lead + 1
@@ -64,9 +68,19 @@ export function formatPanel(panel: Panel, columns: number, sym: Symbols = defaul
 
   const lines = panel.rows.flatMap(row => {
     const paint = row.paint ?? ((text: string) => text);
+
+    if (row.span) {
+      return wrapByWidth(row.text, inner).map(piece =>
+        `${border(sym.vertical)} ${paint(piece)}${" ".repeat(Math.max(inner - displayWidth(piece), 0))} ${border(sym.vertical)}`
+      );
+    }
+
     return wrapByWidth(row.text, textWidth).map((piece, index) => {
+      const gutterText = index === 0 ? row.gutter ?? "" : "";
       const gutter = gutterWidth > 0
-        ? chalk.dim((index === 0 ? row.gutter ?? "" : "").padStart(gutterWidth)) + " "
+        ? row.gutterPaint
+          ? row.gutterPaint(gutterText) + " ".repeat(gutterWidth - displayWidth(gutterText) + 1)
+          : chalk.dim(gutterText.padStart(gutterWidth)) + " "
         : "";
       const marker = hasMarker ? paint(index === 0 ? row.marker || " " : " ") + " " : "";
       const padding = " ".repeat(Math.max(textWidth - displayWidth(piece), 0));

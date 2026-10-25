@@ -10,6 +10,7 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 - **Linha de status** depois de cada tarefa e de cada resposta do chat: modo, modelo, etapas, ferramentas, tokens, custo estimado e gasto do dia.
 - **Spinner com o Hubi** enquanto o modelo pensa (`⠋ [•_•] pensando… 3s`, com piscadas), no agente e no chat. As ações aparecem com `◐` enquanto rodam e viram `●` com um resumo contado na própria saída e o tempo (`● Lendo src/auth.js  84 linhas · 0.3s`). A linha de status ganha o rosto do Hubi conforme o fim da tarefa (`[^_^]`, `[-_-]`, `[•~•]`). Fora de um terminal interativo (pipe, CI), não há animação nem códigos de controle.
 - **Aprovações em painéis:** o diff aparece numa caixa com números de linha e a contagem `+1 −1`, com a pergunta logo abaixo. Comandos e commits ganham caixas no mesmo estilo, e o `/undo` mostra o que vai restaurar da mesma forma. Nada é cortado numa aprovação: linhas longas quebram dentro da caixa.
+- **`/help`, `/stats`, `/usage`, `/costs` e `/spend` em painéis:** a ajuda agrupa os comandos por assunto, os números ficam em tabelas alinhadas, e o `/spend` mostra uma barra de uso para cada limite da política (`███░░░░░░░ 25% de US$ 1.00`).
 - **`AI_HUB_ASCII=1`:** interface só com caracteres ASCII, automática no console antigo do Windows e com `TERM=dumb`.
 
 ### Corrigido

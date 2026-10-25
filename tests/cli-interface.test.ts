@@ -400,7 +400,7 @@ describe("interface da CLI (ponta a ponta)", () => {
     assert.equal(requests.length, 1);
 
     cli.send("/spend");
-    assert.match(await cli.waitFor(/Últimos 7 dias[\s\S]*❯ $/m), /Hoje:\s+US\$ \d+\.\d{4} · limite diário[^\n]*\(\d+%\)/);
+    assert.match(await cli.waitFor(/Últimos 7 dias[\s\S]*❯ $/m), /│ Hoje\s+US\$ \d+\.\d{4}\s+│\n│\s+[█░]{10} \d+% de US\$ [\d.e-]+ \(limite diário\)/);
 
     cli.send("/exit");
     assert.equal(await cli.exited, 0);

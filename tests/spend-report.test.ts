@@ -161,9 +161,9 @@ describe("relatório de gastos", () => {
 
     // O mês começa antes dos últimos 7 dias: a consulta parte do dia 1.
     assert.equal(cutoff, new Date(2026, 9, 1).toISOString().replace("T", " ").slice(0, 19));
-    assert.match(text, /Hoje:\s+US\$ 0\.2500 · limite diário US\$ 1\.0000 \(25%\)/);
-    assert.match(text, /Este mês:\s+US\$ 1\.7500 · limite mensal US\$ 10\.0000 \(17%\)/);
-    assert.match(text, /Por tarefa: limite de US\$ 0\.5000/);
+    assert.match(text, /│ Hoje\s+US\$ 0\.2500\s+│\n│\s+███░{7} 25% de US\$ 1\.00 \(limite diário\)/);
+    assert.match(text, /│ Este mês\s+US\$ 1\.7500\s+│\n│\s+██░{8} 17% de US\$ 10\.00 \(limite mensal\)/);
+    assert.match(text, /│ Por tarefa limite de US\$ 0\.50/);
     assert.match(text, /openai\/gpt\s+1/);
     assert.match(text, /2026-10-19/);
     assert.ok(!text.includes("2026-10-18"));
@@ -176,7 +176,8 @@ describe("relatório de gastos", () => {
       return [{ at: new Date(2026, 9, 30), provider: "p", model: "m", inputTokens: 1, outputTokens: 1, costUsd: 2 }];
     }, new Date(2026, 10, 2, 12));
     assert.equal(cutoff, new Date(2026, 9, 27).toISOString().replace("T", " ").slice(0, 19));
-    assert.match(early, /Este mês:\s+US\$ 0\.0000/);
+    assert.match(early, /│ Este mês\s+US\$ 0\.0000/);
+    assert.ok(!early.includes("limite"), "sem limites, sem barras");
     assert.match(early, /Nenhuma chamada ao modelo registrada neste mês/);
     assert.match(early, /2026-10-30\s+1/);
   });
