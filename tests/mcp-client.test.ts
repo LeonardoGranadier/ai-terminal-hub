@@ -311,3 +311,34 @@ describe("pasta de trabalho dos servidores MCP", () => {
     }
   });
 });
+
+describe("servidores MCP no Windows", () => {
+  it("npx e npm (com ou sem .cmd) rodam pelo Node, sem shell; outros .cmd/.bat são recusados com orientação", async () => {
+    const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { serverExecutable } = await import("../src/mcp/transport.js");
+    const dir = mkdtempSync(join(tmpdir(), "ai-hub-win-"));
+
+    try {
+      const node = join(dir, "node.exe");
+      const cli = join(dir, "node_modules", "npm", "bin", "npx-cli.js");
+      mkdirSync(join(dir, "node_modules", "npm", "bin"), { recursive: true });
+      writeFileSync(cli, "");
+
+      for (const command of ["npx", "npx.cmd", "C:\\\\Program Files\\\\nodejs\\\\NPX.CMD"]) {
+        assert.deepEqual(serverExecutable(command, ["-y", "mcp-server-docs"], "win32", node), {
+          file: node, args: [cli, "-y", "mcp-server-docs"]
+        }, command);
+      }
+
+      assert.throws(() => serverExecutable("C:\\\\tools\\\\uvx.cmd", ["srv"], "win32", node), /scripts \.cmd e \.bat não rodam sem shell/);
+      assert.throws(() => serverExecutable("servidor.BAT", [], "win32", node), /\.cmd e \.bat/);
+
+      // Fora do Windows, nada muda.
+      assert.deepEqual(serverExecutable("npx", ["-y", "x"], "linux", node), { file: "npx", args: ["-y", "x"] });
+      assert.deepEqual(serverExecutable("C:\\\\srv\\\\server.exe", ["a"], "win32", node), { file: "C:\\\\srv\\\\server.exe", args: ["a"] });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

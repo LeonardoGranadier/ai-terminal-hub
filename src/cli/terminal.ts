@@ -541,7 +541,12 @@ export async function startTerminal(): Promise<void> {
     output: inputBox.wrapOutput(stdout)
   });
 
-  const interrupts = new InterruptController(rl);
+  // Com a entrada por pipe, linhas que chegam com a CLI ocupada esperam a vez (e aparecem
+  // depois da pergunta que responderam); num terminal interativo, não.
+  const interrupts = new InterruptController(rl, Date.now, stdin.isTTY ? {} : {
+    queueLines: true,
+    echo: (prompt, line) => stdout.write(`${prompt}${escapeInvisible(line)}\n`)
+  });
   const activity = new Activity(stdout);
 
   // O que estava digitado quando a pergunta foi interrompida: o readline limpa a linha ao cancelar.

@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { buildCommandEnv } from "../tools/run-command.js";
+import { buildCommandEnv, resolveExecutable, type Executable } from "../tools/run-command.js";
 import { redactSecrets } from "../core/secret-scan.js";
 
 // Transportes MCP: um servidor local (processo filho, mensagens JSON por linha no stdin e no
@@ -93,6 +93,35 @@ process.once("exit", () => {
   }
 });
 
+// O que rodar para o servidor. No Windows, o Node não executa scripts .cmd/.bat sem shell (e
+// com shell os argumentos passariam pelo cmd.exe): npx e npm rodam pelo próprio Node, como no
+// run_command; outros scripts são recusados com a orientação.
+export function serverExecutable(
+  command: string,
+  args: string[],
+  platform: NodeJS.Platform = process.platform,
+  execPath = process.execPath
+): Executable {
+  if (platform !== "win32") {
+    return { file: command, args };
+  }
+
+  const name = command.split(/[\\/]/).pop()?.toLowerCase() ?? "";
+  const npm = /^(npm|npx)(\.cmd)?$/.exec(name);
+
+  if (npm) {
+    return resolveExecutable(npm[1], args, "", platform, execPath);
+  }
+
+  if (/\.(cmd|bat)$/.test(name)) {
+    throw new McpTransportError(
+      `${command}: scripts .cmd e .bat não rodam sem shell no Windows. Na política, aponte para o executável do servidor (por exemplo, node com o caminho do script).`
+    );
+  }
+
+  return { file: command, args };
+}
+
 export class StdioTransport implements McpTransport {
   private child: ChildProcessWithoutNullStreams | null = null;
   private stderr = "";
@@ -107,9 +136,17 @@ export class StdioTransport implements McpTransport {
   }
 
   start(onMessage: (message: JsonRpcMessage) => void, onClose: (error?: Error) => void): Promise<void> {
+    let executable: Executable;
+
+    try {
+      executable = serverExecutable(this.options.command, this.options.args);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+
     return new Promise((resolve, reject) => {
       // Sem shell: o comando e os argumentos vão como estão na política.
-      const child = spawn(this.options.command, this.options.args, {
+      const child = spawn(executable.file, executable.args, {
         cwd: this.options.cwd,
         env: serverEnv(this.options.env, this.options.source),
         stdio: ["pipe", "pipe", "pipe"],

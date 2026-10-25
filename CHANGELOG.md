@@ -4,6 +4,15 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Realce de sintaxe nos blocos de código das respostas** (palavras-chave, textos, números e comentários) para JavaScript/TypeScript, Python, shell, SQL, JSON, CSS e a família de C, Java, Go, Rust e parecidos. É próprio, sem dependência nova, e só acrescenta cores: o texto que aparece é o mesmo.
+- **Servidores MCP com `npx` ou `npm` no Windows:** a CLI os roda pelo próprio Node, sem shell. Outros scripts `.cmd` e `.bat` são recusados com a orientação de apontar para o executável.
+
+### Corrigido
+
+- **Com a entrada por pipe** (scripts), linhas que chegavam com o agente ocupado se perdiam. Agora esperam a vez, em ordem, e aparecem depois da pergunta que responderam. Num terminal interativo nada muda: uma linha digitada antes da hora não responde uma aprovação que a pessoa ainda não viu.
+
 ## [1.4.2] - 2026-10-25
 
 Reforços de segurança e robustez, principalmente para quem usa servidores MCP. **Recomendado atualizar.**

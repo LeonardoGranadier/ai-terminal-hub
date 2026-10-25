@@ -527,6 +527,25 @@ describe("interface da CLI (ponta a ponta)", () => {
     assert.equal(await cli.exited, 0);
   });
 
+  it("entrada por pipe: um comando enviado com o agente ocupado espera a vez, em vez de se perder", async () => {
+    turns = [
+      { tool: { name: "list_files", args: {} } },
+      { text: "Listei os arquivos." }
+    ];
+
+    const cli = startCli();
+    await cli.waitFor(/❯ $/m);
+    cli.send("liste os arquivos");
+    cli.send("/mode chat");
+
+    const output = await cli.waitFor(/Modo: chat[\s\S]*❯ $/m);
+    assert.match(output, /Listei os arquivos\.[\s\S]*❯ \/mode chat\nModo: chat/);
+
+    cli.send("/exit");
+    assert.equal(await cli.exited, 0);
+    turns = [];
+  });
+
   it("limite de custo: para a tarefa no meio e recusa a próxima", async () => {
     requests.length = 0;
     turns = [

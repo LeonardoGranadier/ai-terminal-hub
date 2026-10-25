@@ -2,6 +2,7 @@ import chalk from "chalk";
 import { escapeInvisible } from "../core/safe-text.js";
 import { displayWidth, rowsOccupied } from "./input-reflow.js";
 import { asciiMode, symbolsFor, wrapStyled, type Symbols } from "./theme.js";
+import { highlightLine, languageOf, type HighlightState, type Language } from "./highlight.js";
 
 export { wrapStyled };
 
@@ -175,6 +176,9 @@ export function renderTable(rows: string[], columns: number, sym: Symbols = symb
 
 interface BlockState {
   fence: string | null;
+  // Linguagem do bloco de código aberto (para o realce) e o estado entre as linhas.
+  language?: Language | null;
+  highlight?: HighlightState;
 }
 
 // Uma linha fora de tabela, já escapada.
@@ -187,11 +191,14 @@ export function renderLine(line: string, state: BlockState, columns: number, sym
       return chalk.gray(`  ${sym.bottomLeft}${h(sym, 3)}`);
     }
 
-    return chalk.gray(`  ${sym.vertical} `) + chalk.hex("#e5c07b")(line);
+    state.highlight ??= { inBlockComment: false };
+    return chalk.gray(`  ${sym.vertical} `) + highlightLine(line, state.language ?? null, state.highlight);
   }
 
   if (fence) {
     state.fence = fence[1];
+    state.language = languageOf(fence[2]);
+    state.highlight = { inBlockComment: false };
     return chalk.gray(`  ${sym.topLeft}${h(sym, 1)} ${fence[2] || "código"}`);
   }
 

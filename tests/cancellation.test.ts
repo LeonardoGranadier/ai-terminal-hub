@@ -240,3 +240,34 @@ describe("cancelamento em comandos e novas tentativas", () => {
     assert.ok(Date.now() - started < 2_000);
   });
 });
+
+describe("entrada por pipe (não interativa)", () => {
+  it("linhas que chegam com a CLI ocupada ficam na fila e são lidas em ordem, inclusive depois do fim da entrada", async () => {
+    const rl = fakeReadline();
+    const echoed: string[] = [];
+    const interrupts = new InterruptController(rl, Date.now, { queueLines: true, echo: (prompt, line) => echoed.push(prompt + line) });
+
+    // Sem pergunta pendente, o readline emite "line": é o que se perdia.
+    rl.emit("line", "/mode chat");
+    rl.emit("line", "segunda");
+    rl.close();
+
+    assert.equal(interrupts.exitRequested, false, "ainda há linhas na fila");
+    assert.equal(await interrupts.ask("❯ "), "/mode chat");
+    assert.equal(await interrupts.ask("Aplicar? "), "segunda");
+    assert.deepEqual(echoed, ["❯ /mode chat", "Aplicar? segunda"]);
+
+    assert.equal(interrupts.exitRequested, true, "fila vazia e entrada fechada: sai");
+    assert.equal(await interrupts.ask("❯ "), null);
+  });
+
+  it("num terminal interativo, nada fica na fila (uma linha digitada antes não responde uma aprovação)", async () => {
+    const rl = fakeReadline();
+    const interrupts = new InterruptController(rl);
+
+    rl.emit("line", "s");
+    const pending = interrupts.ask("Aplicar? ");
+    interrupts.handle();
+    assert.equal(await pending, null);
+  });
+});
