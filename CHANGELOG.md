@@ -4,6 +4,15 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+### Segurança
+
+Reforços a partir das suspeitas que a revisão de segurança deixou em aberto.
+
+- **Servidor MCP local que inunda pedidos sem ler o stdin** fazia as respostas da CLI acumularem na memória sem limite. Agora a fila de escrita para cada servidor tem até 1 MB; acima disso, o servidor é encerrado como "não está lendo o que recebe". O nome do método repetido na resposta "não suportado" também é encurtado.
+- **Um servidor MCP que terminasse no meio de uma escrita derrubava a CLI** (erro `EPIPE` sem tratamento no stdin dele). Agora isso encerra só a conexão com o servidor.
+- **Processos criados por um servidor MCP sobreviviam a ele** (o `npx`, por exemplo, deixa o servidor real como neto). Agora cada servidor roda no próprio grupo de processos (Linux e macOS) e o encerramento atinge o grupo inteiro; no Windows, a árvore, pelo `taskkill`. Isso vale também quando a CLI sai à força (segundo Ctrl+C).
+- **Cores na saída de comandos podiam esconder parte de uma linha** (texto oculto ou cor de fundo igual à do texto). Agora só ficam as cores de texto e os estilos que não escondem nada.
+
 ## [1.4.1] - 2026-10-25
 
 Correções de segurança. **Recomendado atualizar**, principalmente quem usa as versões 1.2.0 a 1.4.0.

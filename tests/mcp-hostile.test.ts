@@ -134,3 +134,30 @@ describe("tipos dos argumentos das ferramentas MCP", () => {
     assert.throws(() => validateArgs(schema, { count: 1.5 }), /count deve ser do tipo integer/);
   });
 });
+
+describe("servidor MCP local hostil", () => {
+  it("inunda pedidos sem ler o stdin: a fila de escrita tem limite e o servidor é encerrado", async () => {
+    const { fileURLToPath } = await import("node:url");
+    const fixture = fileURLToPath(new URL("./fixtures/mcp-flood-server.mjs", import.meta.url));
+    const manager = new McpManager({
+      inunda: { command: process.execPath, args: [fixture], env: [], url: null, headersFromEnv: {}, tools: null, autoApprove: [] }
+    }, { cwd: tmpdir(), clientVersion: "teste" });
+
+    try {
+      await manager.tools();
+      const before = process.memoryUsage().rss;
+      const started = Date.now();
+
+      // Espera o cliente desistir do servidor (ou o tempo do teste acabar).
+      while (manager.status()[0].state === "conectado" && Date.now() - started < 10_000) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+
+      assert.equal(manager.status()[0].state, "erro");
+      assert.match(manager.status()[0].detail, /não está lendo/);
+      assert.ok(process.memoryUsage().rss - before < 200 * 1024 * 1024, "a memória não cresce sem limite");
+    } finally {
+      await manager.closeAll();
+    }
+  });
+});

@@ -1,5 +1,6 @@
 // Servidor MCP de referência para os testes, feito com o SDK oficial (devDependency).
 // Com "stdio" como argumento, atende pelo stdin/stdout; senão, só exporta buildServer().
+import { spawn } from "node:child_process";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -38,6 +39,12 @@ export function buildServer() {
       });
     });
     return { content: [{ type: "text", text: "terminou" }] };
+  });
+
+  // Cria um processo neto que não termina sozinho (como o que o npx deixa) e devolve o PID.
+  server.registerTool("grandchild", { description: "Cria um processo neto." }, async () => {
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    return { content: [{ type: "text", text: String(child.pid) }] };
   });
 
   server.registerTool("cwd", { description: "Mostra a pasta de trabalho do servidor." }, async () => ({

@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { buildCommandEnv } from "../tools/run-command.js";
 import { redactSecrets } from "../core/secret-scan.js";
 
@@ -18,6 +18,9 @@ export interface McpTransport {
 }
 
 export const MAX_MESSAGE_BYTES = 8 * 1024 * 1024;
+// Fila de escrita para um servidor local: um servidor que não lê o que recebe (e inunda o
+// cliente de pedidos) faria as respostas acumularem na memória sem limite.
+export const MAX_PENDING_WRITE_BYTES = 1024 * 1024;
 const STDERR_TAIL = 4000;
 
 export class McpTransportError extends Error {
@@ -58,9 +61,43 @@ export function serverEnv(names: string[], source: NodeJS.ProcessEnv = process.e
   return env;
 }
 
+// Encerra o servidor e tudo o que ele criou (um `npx` deixa o servidor real como neto): no
+// Linux e no macOS, o grupo de processos inteiro; no Windows, a árvore, pelo taskkill.
+function killTree(pid: number, signal: NodeJS.Signals, sync = false): void {
+  if (process.platform === "win32") {
+    const args = ["/pid", String(pid), "/T", "/F"];
+
+    if (sync) {
+      spawnSync("taskkill", args, { stdio: "ignore", windowsHide: true });
+    } else {
+      spawn("taskkill", args, { stdio: "ignore", windowsHide: true }).on("error", () => {});
+    }
+
+    return;
+  }
+
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // O grupo já terminou.
+  }
+}
+
+// Servidores vivos, para encerrar na saída da CLI, inclusive a forçada (segundo Ctrl+C), em
+// que o fechamento normal não chega a rodar.
+const running = new Set<number>();
+
+process.once("exit", () => {
+  for (const pid of running) {
+    killTree(pid, "SIGKILL", true);
+  }
+});
+
 export class StdioTransport implements McpTransport {
   private child: ChildProcessWithoutNullStreams | null = null;
   private stderr = "";
+  // Encerra a conexão com o motivo (definido em start).
+  private fail: (error: Error) => void = () => {};
 
   constructor(private readonly options: StdioOptions) {}
 
@@ -77,7 +114,10 @@ export class StdioTransport implements McpTransport {
         env: serverEnv(this.options.env, this.options.source),
         stdio: ["pipe", "pipe", "pipe"],
         shell: false,
-        windowsHide: true
+        windowsHide: true,
+        // Grupo de processos próprio (Linux e macOS), para encerrar também os netos. Também
+        // tira o servidor do Ctrl+C do terminal, que é tratado pela CLI.
+        detached: process.platform !== "win32"
       });
 
       this.child = child;
@@ -92,8 +132,18 @@ export class StdioTransport implements McpTransport {
         }
       };
 
+      this.fail = error => {
+        finish(error);
+        this.kill();
+      };
+
       child.once("spawn", () => {
         started = true;
+
+        if (child.pid !== undefined) {
+          running.add(child.pid);
+        }
+
         resolve();
       });
 
@@ -107,6 +157,12 @@ export class StdioTransport implements McpTransport {
         }
 
         finish(new McpTransportError(message));
+      });
+
+      // Escrever para um servidor que já terminou dá EPIPE no stdin; sem este tratamento, o erro
+      // derrubaria a CLI. Vira o fim da conexão, como o próprio término do servidor.
+      child.stdin.on("error", error => {
+        finish(new McpTransportError(`não foi possível escrever para o servidor: ${error.message}`));
       });
 
       child.stdout.setEncoding("utf8");
@@ -144,6 +200,10 @@ export class StdioTransport implements McpTransport {
       });
 
       child.once("close", code => {
+        if (child.pid !== undefined) {
+          running.delete(child.pid);
+        }
+
         const detail = this.diagnostics;
         finish(new McpTransportError(`o servidor terminou (código ${code ?? "?"})${detail ? `: ${detail}` : ""}.`));
       });
@@ -157,22 +217,34 @@ export class StdioTransport implements McpTransport {
       throw new McpTransportError("o servidor não está rodando.");
     }
 
+    if (child.stdin.writableLength > MAX_PENDING_WRITE_BYTES) {
+      const error = new McpTransportError("o servidor não está lendo o que recebe (fila de escrita cheia); a conexão foi encerrada.");
+      this.fail(error);
+      throw error;
+    }
+
     await new Promise<void>((resolve, reject) => {
       child.stdin.write(`${JSON.stringify(message)}\n`, error => (error ? reject(error) : resolve()));
     });
   }
 
   private kill(): void {
-    const child = this.child;
+    const pid = this.child?.pid;
 
-    if (child && child.exitCode === null) {
-      child.kill("SIGTERM");
-      setTimeout(() => {
-        if (child.exitCode === null) {
-          child.kill("SIGKILL");
-        }
-      }, 2000).unref();
+    if (pid === undefined) {
+      return;
     }
+
+    // Mesmo que o servidor já tenha saído, os netos podem continuar no grupo.
+    killTree(pid, "SIGTERM");
+
+    // O reforço só com o servidor ainda rodando: depois que o grupo acaba, o número dele pode
+    // ser reaproveitado pelo sistema, e o sinal atingiria outro programa.
+    setTimeout(() => {
+      if (running.has(pid)) {
+        killTree(pid, "SIGKILL");
+      }
+    }, 2000).unref();
   }
 
   async close(): Promise<void> {

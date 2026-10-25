@@ -118,7 +118,8 @@ export class McpClient {
     if (method !== null && id !== undefined && id !== null) {
       const reply = method === "ping"
         ? { jsonrpc: "2.0", id, result: {} }
-        : { jsonrpc: "2.0", id, error: { code: METHOD_NOT_FOUND, message: `Não suportado pelo AI Hub: ${method}` } };
+        // O nome do método é escolhido pelo servidor: vai de volta encurtado.
+        : { jsonrpc: "2.0", id, error: { code: METHOD_NOT_FOUND, message: `Não suportado pelo AI Hub: ${method.slice(0, 100)}` } };
 
       this.transport.send(reply).catch(() => {});
       return;

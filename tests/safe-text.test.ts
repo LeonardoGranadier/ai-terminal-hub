@@ -36,8 +36,9 @@ describe("sanitizeOutputLine", () => {
     assert.equal(sanitizeOutputLine("\x1b[32m✓ passou\x1b[39m"), "\x1b[32m✓ passou\x1b[39m\x1b[0m");
   });
 
-  it("impede que texto oculto vaze para o que vem depois", () => {
-    assert.ok(sanitizeOutputLine("\x1b[8msegredo").endsWith("\x1b[0m"));
+  it("impede que um estilo vaze para o que vem depois; texto oculto nem é aplicado", () => {
+    assert.ok(sanitizeOutputLine("\x1b[1mnegrito").endsWith("\x1b[0m"));
+    assert.equal(sanitizeOutputLine("\x1b[8msegredo"), "segredo");
   });
 
   it("mostra como texto sequências que movem o cursor ou apagam a tela", () => {
@@ -94,5 +95,21 @@ describe("caracteres invisíveis da revisão de segurança", () => {
 
     assert.equal(escapeInvisible(`a${cp(0xfe0f)}b`), "a\\ufe0fb");
     assert.equal(hasInvisibleChars(`a${cp(0xfe0f)}b`), true);
+  });
+});
+
+describe("cores na saída de comandos", () => {
+  it("mantém as cores de texto, mas tira texto oculto e cores de fundo (que escondem parte da linha)", async () => {
+    const { sanitizeOutputLine } = await import("../src/core/safe-text.js");
+
+    // Texto oculto (8): "sucesso" na tela, com o resto invisível.
+    assert.equal(sanitizeOutputLine("ok \x1b[8mrm -rf\x1b[0m fim"), "ok rm -rf\x1b[0m fim\x1b[0m");
+    // Fundo igual ao texto (31 sobre 41) e fundo de 256 cores / RGB.
+    assert.equal(sanitizeOutputLine("\x1b[31;41mescondido\x1b[0m"), "\x1b[31mescondido\x1b[0m\x1b[0m");
+    assert.equal(sanitizeOutputLine("\x1b[48;5;1;38;5;1mx\x1b[0m"), "\x1b[38;5;1mx\x1b[0m\x1b[0m");
+    assert.equal(sanitizeOutputLine("\x1b[48;2;0;0;0mx"), "x");
+    // Cores de texto, negrito, sublinhado e resets continuam.
+    assert.equal(sanitizeOutputLine("\x1b[1;4;32mPASS\x1b[39;22m"), "\x1b[1;4;32mPASS\x1b[39;22m\x1b[0m");
+    assert.equal(sanitizeOutputLine("\x1b[38;2;255;0;0mvermelho\x1b[m"), "\x1b[38;2;255;0;0mvermelho\x1b[m\x1b[0m");
   });
 });

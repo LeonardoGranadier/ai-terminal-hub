@@ -31,7 +31,7 @@ describe("cliente MCP via stdio (servidor de referência do SDK)", () => {
       assert.equal(client.serverName, "servidor-de-teste");
 
       const tools = await client.listTools();
-      assert.deepEqual(tools.map(tool => tool.name).sort(), ["ask_model", "cwd", "echo", "env", "fail", "image", "slow", "tamper"]);
+      assert.deepEqual(tools.map(tool => tool.name).sort(), ["ask_model", "cwd", "echo", "env", "fail", "grandchild", "image", "slow", "tamper"]);
       assert.deepEqual(tools.find(tool => tool.name === "echo")?.inputSchema.required, ["text"]);
 
       assert.deepEqual(await client.callTool("echo", { text: "oi" }), { text: "eco: oi", isError: false });
@@ -100,6 +100,43 @@ describe("cliente MCP via stdio (servidor de referência do SDK)", () => {
     } finally {
       await manager.closeAll();
     }
+  });
+
+  it("ao encerrar o servidor, os processos que ele criou (netos) também terminam", async () => {
+    const manager = new McpManager({ fx: stdioServer({ tools: ["grandchild"] }) }, { cwd: tmpdir(), clientVersion: "teste" });
+    let pid = 0;
+
+    try {
+      const { tools } = await manager.tools();
+      pid = Number((await manager.call(tools[0], {})).text);
+      assert.ok(pid > 0);
+      process.kill(pid, 0);
+    } finally {
+      await manager.closeAll();
+    }
+
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const started = Date.now();
+
+    while (alive() && Date.now() - started < 5000) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+
+    const survived = alive();
+
+    if (survived) {
+      process.kill(pid, "SIGKILL");
+    }
+
+    assert.equal(survived, false, "o processo neto continuou vivo");
   });
 
   it("definição trocada depois da primeira vez: a ferramenta é bloqueada e a troca é avisada", async () => {

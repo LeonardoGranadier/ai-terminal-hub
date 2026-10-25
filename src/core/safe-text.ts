@@ -52,7 +52,44 @@ export function escapeInvisible(text: string): string {
 }
 
 // Cores (SGR: ESC[...m) são as únicas sequências mantidas na saída de comandos.
-const SGR = /\x1b\[[0-9;]*m/g;
+const SGR = /\x1b\[([0-9;]*)m/g;
+
+// Estilos que não escondem texto: resets, negrito, itálico, sublinhado, piscar, inverso,
+// tachado e cores de texto. Saem o texto oculto (8), as cores de fundo e o que não for
+// conhecido: com eles, um script mostraria "ok" e esconderia o resto da linha. (Cor de texto
+// igual ao fundo do terminal não é detectável: esse limite fica.)
+const KEPT_SGR = new Set([0, 1, 2, 3, 4, 5, 6, 7, 9, 21, 22, 23, 24, 25, 27, 28, 29, 39, 49]);
+
+function safeSgr(params: string): string | null {
+  if (params === "") {
+    return ""; // ESC[m: reset
+  }
+
+  const codes = params.split(";").map(Number);
+  const kept: number[] = [];
+
+  for (let index = 0; index < codes.length; index++) {
+    const code = codes[index];
+
+    // Cor estendida: 38/48;5;n ou 38/48;2;r;g;b. Só a de texto (38) fica.
+    if (code === 38 || code === 48) {
+      const size = codes[index + 1] === 5 ? 3 : codes[index + 1] === 2 ? 5 : 1;
+
+      if (code === 38 && size > 1) {
+        kept.push(...codes.slice(index, index + size));
+      }
+
+      index += size - 1;
+      continue;
+    }
+
+    if (KEPT_SGR.has(code) || (code >= 30 && code <= 37) || (code >= 90 && code <= 97)) {
+      kept.push(code);
+    }
+  }
+
+  return kept.length > 0 ? kept.join(";") : null;
+}
 
 // Uma linha da saída de um comando, para exibir depois de um prefixo nosso:
 // - "\r" isolado (barras de progresso) mantém só o que o terminal mostraria por último;
@@ -66,9 +103,14 @@ export function sanitizeOutputLine(line: string): string {
   let colored = false;
 
   for (const match of visible.matchAll(SGR)) {
-    result += escapeInvisible(visible.slice(last, match.index)) + match[0];
+    const params = safeSgr(match[1]);
+    result += escapeInvisible(visible.slice(last, match.index));
     last = match.index + match[0].length;
-    colored = true;
+
+    if (params !== null) {
+      result += `\x1b[${params}m`;
+      colored = true;
+    }
   }
 
   result += escapeInvisible(visible.slice(last));

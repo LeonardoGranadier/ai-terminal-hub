@@ -120,7 +120,8 @@ Leia esta seção antes de aprovar o uso.
 7. **O histórico local não é criptografado pela ferramenta.** Ele depende das permissões da pasta do usuário e da criptografia de disco da máquina.
 8. **AWS Bedrock e Google Vertex não são suportados.** Gateways compatíveis com a API da OpenAI ou da Anthropic funcionam via `baseUrls`.
 9. **Um servidor MCP local roda sem sandbox, com os privilégios do usuário.** Ele sobe numa pasta vazia e só do usuário (`mcp-servidores`, na pasta de configuração da CLI), nunca no projeto aberto, para que `npx`, caminhos relativos ou `python -m` não executem código do repositório (`cli-interface.test.ts`). Ele é um programa como qualquer outro: cadastrar um servidor na política equivale a instalá-lo nas máquinas. O que a ferramenta controla é o que o agente pede a ele (com aprovação) e o que ele recebe de ambiente, não o que ele faz por conta própria. Prefira servidores remotos internos, mantidos pela empresa.
-10. **O resultado de uma ferramenta MCP vai ao modelo.** Ele passa pelo filtro de segredos e pelo limite de tamanho, como as demais ferramentas, mas o conteúdo é o que o servidor devolveu. O efeito de uma ferramenta MCP (criar uma issue, alterar um registro) fica fora do workspace, e o `/undo` não o desfaz.
+10. **Cores na saída de comandos:** a CLI tira o texto oculto e as cores de fundo, mas mantém as cores de texto. Um script ainda pode imprimir texto da mesma cor do fundo do seu terminal, o que não dá para detectar. O que vai ao modelo é a saída como o comando a produziu.
+11. **O resultado de uma ferramenta MCP vai ao modelo.** Ele passa pelo filtro de segredos e pelo limite de tamanho, como as demais ferramentas, mas o conteúdo é o que o servidor devolveu. O efeito de uma ferramenta MCP (criar uma issue, alterar um registro) fica fora do workspace, e o `/undo` não o desfaz.
 
 ## 7. Recomendações de implantação
 
