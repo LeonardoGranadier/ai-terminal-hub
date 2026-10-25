@@ -65,7 +65,8 @@ import { estimateSpend, recordSpend, spentSince } from "../database/spend.js";
 import { checkCostLimits, describeCostLimit, formatCostLimits, formatShortUSD, periodStarts } from "../core/cost-limits.js";
 import { currentBranch } from "../workspace/git-head.js";
 import { asciiMode, plural, statusLine, symbols } from "./theme.js";
-import { formatWelcome } from "./welcome.js";
+import { formatSplash } from "./splash.js";
+import { InputBox } from "./input-box.js";
 import { diffBadge, diffRows, formatPanel, type PanelRow } from "./approval-view.js";
 import { Activity, hubiFace, toolResultDetail, type HubiMood } from "./activity.js";
 import { MarkdownStream } from "./markdown.js";
@@ -480,15 +481,20 @@ export async function startTerminal(): Promise<void> {
     ))
   });
 
+  const inputBox = new InputBox(stdout, symbols, asciiMode);
   const rl = createInterface({
     input: stdin,
-    output: stdout
+    output: inputBox.wrapOutput(stdout)
   });
 
   const interrupts = new InterruptController(rl);
   const activity = new Activity(stdout);
 
+  // O que estava digitado quando a pergunta foi interrompida: o readline limpa a linha ao cancelar.
+  let interruptedLine = "";
+
   const onInterrupt = () => {
+    interruptedLine = rl.line;
     const outcome = interrupts.handle();
     activity.flush();
 
@@ -542,20 +548,15 @@ export async function startTerminal(): Promise<void> {
 
   const resumed = chat.getSessionId();
 
-  console.log();
-  console.log(formatWelcome({
-    title: headerTitle,
-    greeting: resumed !== null ? `Olá de novo!${asciiMode ? "" : " 👋"}` : "Bem-vindo ao AI Hub!",
-    model: `${chat.getProvider().name} ${chat.getProvider().model}${effortLabel(chat.getProvider(), ` ${symbols.separator} `)}`,
-    workspace: shortenHome(escapeInvisible(workspace.root)),
-    branch: currentBranch(workspace.root),
-    recent: listSessionsWithCount().slice(0, 3).map(session => ({
-      id: session.id,
-      title: (session.id === resumed ? "(atual) " : "") + escapeInvisible(session.title)
-    })),
-    spend: spendStatus(policy.costLimits),
-    policy: policy.sources.length > 0
-  }, stdout.columns ?? 80));
+  const branch = currentBranch(workspace.root);
+
+  console.log(formatSplash({
+    version: appVersion(),
+    note: [
+      resumed !== null ? `conversa #${resumed} retomada` : "",
+      policy.sources.length > 0 ? "política da empresa" : ""
+    ].filter(Boolean).join(` ${symbols.separator} `)
+  }, stdout.columns ?? 80, asciiMode));
   console.log();
 
   if (policy.sources.length > 0) {
@@ -1075,20 +1076,40 @@ export async function startTerminal(): Promise<void> {
         break;
       }
 
-      const prompt = mode === "chat"
-        ? `${chalk.gray("chat")} ${chalk.green.bold(symbols.prompt)} `
-        : `${chalk.green.bold(symbols.prompt)} `;
+      // Com cores num terminal interativo, a caixa de entrada; senão, o prompt simples.
+      const boxed = inputBox.enabled;
+      const prompt = boxed
+        ? inputBox.open({
+          mode,
+          model: `${chat.getProvider().name} ${chat.getProvider().model}`,
+          version: appVersion(),
+          workspace: shortenHome(escapeInvisible(workspace.root)),
+          branch,
+          spend: spendStatus(policy.costLimits)
+        })
+        : mode === "chat"
+          ? `${chalk.gray("chat")} ${chalk.green.bold(symbols.prompt)} `
+          : `${chalk.green.bold(symbols.prompt)} `;
 
       const line = await interrupts.ask(prompt);
 
       if (line === null) {
+        if (boxed) {
+          inputBox.dismiss(prompt, interruptedLine);
+          interruptedLine = "";
+        }
+
         if (!interrupts.exitRequested) {
           console.log(chalk.gray("\n(Ctrl+C de novo para sair, ou /exit)"));
         }
         continue;
       }
 
-      reflowSubmittedLine(stdout, prompt, line);
+      if (boxed) {
+        inputBox.submit(prompt, line, mode);
+      } else {
+        reflowSubmittedLine(stdout, prompt, line);
+      }
 
       const input = line.trim();
 

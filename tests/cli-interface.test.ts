@@ -183,11 +183,11 @@ describe("interface da CLI (ponta a ponta)", () => {
     const cli = startCli();
 
     const banner = await cli.waitFor(/❯ $/m);
-    assert.match(banner, /╭─ AI Hub \d+\.\d+\.\d+ ─+╮/);
-    assert.match(banner, /Bem-vindo ao AI Hub!/);
-    assert.match(banner, /│ DeepSeek deepseek-flash\s+│ /);
-    assert.match(banner, /Nenhuma ainda/);
-    assert.match(banner, /╰─+╯/);
+    assert.match(banner, /██▄▄██ +██ +██▄▄██/, "logo AI HUB");
+    assert.match(banner, /v\d+\.\d+\.\d+\n/);
+    assert.match(banner, /\/new +nova conversa/);
+    // Fora de um terminal interativo, sem a caixa de entrada: o prompt simples.
+    assert.match(banner, /\n❯ $/);
 
     cli.send("mude a cor do botão para azul");
     const approval = await cli.waitFor(/Aplicar\? .*❯ $/m);

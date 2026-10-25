@@ -6,7 +6,8 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ### Alterado
 
-- **Abertura nova:** painel de boas-vindas com o **Hubi**, o mascote do AI Hub, em degradê de cor. À esquerda ficam o modelo, a pasta do projeto e o branch (lido do `.git/HEAD`, sem rodar o git). À direita, dicas, as conversas recentes e, com política da empresa, o gasto do dia em relação ao limite. Em terminais estreitos, o painel vira uma coluna só.
+- **Abertura nova:** o logo "AI HUB" em pixels, em dois tons (ciano e violeta), com a versão e os comandos principais, tudo centralizado. Embaixo, a conversa retomada e o aviso de política da empresa, quando houver.
+- **Caixa de entrada:** o prompt ganhou uma caixa com fundo colorido e, acima dela, uma barra com versão, pasta do projeto, branch (lido do `.git/HEAD`, sem rodar o git), gasto do dia, modelo e um selo `AGENTE` ou `CHAT`. Depois do Enter, a caixa some e a mensagem enviada fica no histórico marcada com `▌`. Fora de um terminal interativo com cores (pipe, `NO_COLOR`, modo ASCII), continua o prompt simples.
 - **Linha de status** depois de cada tarefa e de cada resposta do chat: modo, modelo, etapas, ferramentas, tokens, custo estimado e gasto do dia.
 - **Spinner com o Hubi** enquanto o modelo pensa (`⠋ [•_•] pensando… 3s`, com piscadas), no agente e no chat. As ações aparecem com `◐` enquanto rodam e viram `●` com um resumo contado na própria saída e o tempo (`● Lendo src/auth.js  84 linhas · 0.3s`). A linha de status ganha o rosto do Hubi conforme o fim da tarefa (`[^_^]`, `[-_-]`, `[•~•]`). Fora de um terminal interativo (pipe, CI), não há animação nem códigos de controle.
 - **Aprovações em painéis:** o diff aparece numa caixa com números de linha e a contagem `+1 −1`, com a pergunta logo abaixo. Comandos e commits ganham caixas no mesmo estilo, e o `/undo` mostra o que vai restaurar da mesma forma. Nada é cortado numa aprovação: linhas longas quebram dentro da caixa.

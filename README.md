@@ -5,14 +5,14 @@ Coding Agent de terminal, em TypeScript/Node.js, que funciona com vários proved
 Abra um projeto, rode `ai-hub` e peça em linguagem natural. O agente investiga o código, propõe alterações com diff e executa testes. **Toda edição e todo comando passam pela sua aprovação.**
 
 ```text
-❯ qual a cor de fundo do botão de login?
+▌ qual a cor de fundo do botão de login?
   ● Listando arquivos  12 arquivos
   ● Lendo src/button.css  9 linhas
 A cor de fundo é vermelha (`red`) em `src/button.css:3`.
 ──────────────────────────────────────────────────────────────────
  [^_^] agente · deepseek-flash · 3 etapas · 2 ferramentas · …
 
-❯ agora mude para verde
+▌ agora mude para verde
   ● Propondo alteração em src/button.css
 
 ╭─ Alterar src/button.css ──────────── +1 −1 ╮
@@ -28,7 +28,7 @@ Arquivos alterados:
 Revise com git diff. Para desfazer esta tarefa: /undo
 ```
 
-Ao abrir, a CLI mostra um painel de boas-vindas com o Hubi, o mascote do AI Hub, o modelo, a pasta e as conversas recentes. Enquanto o modelo pensa, o Hubi aparece num spinner (`⠋ [•_•] pensando…`). As respostas em Markdown aparecem formatadas: títulos, negrito, código, listas e tabelas com bordas.
+Ao abrir, a CLI mostra o logo e os comandos principais, e o prompt fica numa caixa com a pasta, o modelo, o gasto do dia e o modo (`AGENTE` ou `CHAT`). Enquanto o modelo pensa, o Hubi, o mascote do AI Hub, aparece num spinner (`⠋ [•_•] pensando…`). As respostas em Markdown aparecem formatadas: títulos, negrito, código, listas e tabelas com bordas.
 
 ## Requisitos
 
