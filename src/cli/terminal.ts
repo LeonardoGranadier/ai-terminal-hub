@@ -9,7 +9,7 @@ import { supportsTools, type TokenUsage } from "../providers/types.js";
 import { describeProviderError } from "../providers/errors.js";
 import type { RetryInfo } from "../core/retry.js";
 import { CodingAgent } from "../agents/coding-agent.js";
-import type { AgentRunResult } from "../agents/agent-loop.js";
+import type { AgentEvent, AgentRunResult } from "../agents/agent-loop.js";
 import type {
   ApprovalDecision,
   ApprovalRequest
@@ -71,6 +71,7 @@ import { InputBox } from "./input-box.js";
 import { diffBadge, diffRows, formatPanel, type PanelRow } from "./approval-view.js";
 import { Activity, hubiFace, toolResultDetail, type HubiMood } from "./activity.js";
 import { MarkdownStream } from "./markdown.js";
+import { McpManager } from "../mcp/manager.js";
 import type { CostLimits } from "../config/policy.js";
 import { spendReport } from "./spend-command.js";
 import { getModelPricing } from "../config/pricing.js";
@@ -281,6 +282,12 @@ function approvalSummary(request: ApprovalRequest): Record<string, unknown> {
     return { kind: "commit", files: request.plan.files, hooks: request.plan.hooks, messageChars: request.plan.message.length };
   }
 
+  if (request.kind === "mcp") {
+    // Sem os argumentos: só o tamanho e o hash, para comparar com o que o servidor registrar.
+    const args = JSON.stringify(request.args);
+    return { kind: "mcp", server: request.server, tool: request.tool, argsChars: args.length, argsSha256: hashContent(args) };
+  }
+
   return { kind: "command", command: auditText(request.command) };
 }
 
@@ -318,6 +325,19 @@ async function askApproval(
     ];
 
     console.log("\n" + formatPanel({ title: "Criar commit", rows }, columns));
+  } else if (request.kind === "mcp") {
+    // Os argumentos completos: é o que sai da máquina para o servidor.
+    const args = JSON.stringify(request.args, null, 2) ?? "{}";
+    const rows: PanelRow[] = [
+      { gutter: "Servidor", gutterPaint: chalk.gray, text: escapeInvisible(request.server), paint: chalk.bold },
+      { gutter: "Ferramenta", gutterPaint: chalk.gray, text: escapeInvisible(request.tool), paint: chalk.bold },
+      { text: "" },
+      ...escapeInvisible(args).split("\n").map(line => ({ text: line, paint: chalk.cyan, span: true })),
+      { text: "" },
+      { text: "Ferramenta externa: os argumentos acima vão para o servidor MCP, e o efeito fica fora do workspace (o /undo não desfaz).", paint: chalk.yellow, span: true }
+    ];
+
+    console.log("\n" + formatPanel({ title: "Chamar ferramenta externa (MCP)", rows }, columns));
   } else {
     const rows: PanelRow[] = [
       { text: `$ ${escapeInvisible(request.command)}`, paint: chalk.bold },
@@ -335,7 +355,9 @@ async function askApproval(
     ? "Aplicar"
     : request.kind === "commit"
       ? "Commitar"
-      : "Executar";
+      : request.kind === "mcp"
+        ? "Chamar"
+        : "Executar";
   const reply = await interrupts.ask(
     `  ${chalk.yellow.bold(`${action}?`)}  ${chalk.green("[s]")} sim, uma vez  ${chalk.red("[n]")} negar  ${chalk.gray("[c]")} cancelar tarefa ${symbols.prompt} `,
     signal
@@ -360,6 +382,26 @@ async function askApproval(
 }
 
 // Esforço de raciocínio, só para modelos do Claude que o aceitam.
+// O que ficou de fora das ferramentas MCP nesta tarefa. As que entraram não geram linha:
+// aparecem quando o agente as usar.
+function printMcpStatus(event: Extract<AgentEvent, { type: "mcp_tools" }>): void {
+  for (const item of event.unavailable) {
+    console.log(chalk.yellow(`  ⚠ MCP ${escapeInvisible(item.server)} indisponível: ${escapeInvisible(item.message)}`));
+  }
+
+  for (const item of event.changed) {
+    console.log(chalk.red(
+      item.kind === "changed"
+        ? `  ⚠ MCP ${escapeInvisible(item.server)}: a ferramenta ${escapeInvisible(item.tool)} mudou de definição desde a primeira vez e foi bloqueada até a CLI reabrir.`
+        : `  ⚠ MCP ${escapeInvisible(item.server)}: a ferramenta ${escapeInvisible(item.tool)} sumiu do servidor.`
+    ));
+  }
+
+  for (const item of event.skipped) {
+    console.log(chalk.yellow(`  ⚠ MCP ${escapeInvisible(item.server)}: ${escapeInvisible(item.tool)} ficou de fora (${escapeInvisible(item.reason)}).`));
+  }
+}
+
 // Margem das respostas do modelo, para separá-las do resto da saída.
 const RESPONSE_INDENT = "  ";
 
@@ -571,6 +613,11 @@ export async function startTerminal(): Promise<void> {
     ));
   }
 
+  // Servidores MCP da política: sobem na primeira tarefa do agente que precisar deles.
+  const mcp = policy.mcp && Object.keys(policy.mcp).length > 0
+    ? new McpManager(policy.mcp, { cwd: workspace.root, clientVersion: appVersion() })
+    : null;
+
   let mode: "agent" | "chat" = "agent";
   let toolLogWarned = false;
   let spendWarned = false;
@@ -747,7 +794,7 @@ export async function startTerminal(): Promise<void> {
       return;
     }
 
-    const agent = new CodingAgent(provider, workspace, chat.getHistory());
+    const agent = new CodingAgent(provider, workspace, chat.getHistory(), mcp);
     const task = journal.begin(goal);
     const signal = interrupts.startTask();
     const runId = randomUUID();
@@ -844,7 +891,9 @@ export async function startTerminal(): Promise<void> {
                 ? "Comando negado"
                 : event.denied === "commit"
                   ? "Commit negado"
-                  : escapeInvisible(event.error ?? "");
+                  : event.denied === "mcp"
+                    ? "Chamada negada"
+                    : escapeInvisible(event.error ?? "");
 
             stdout.write(chalk.yellow(
               `    ✗ ${text}\n`
@@ -903,6 +952,10 @@ export async function startTerminal(): Promise<void> {
 
           if (event.type === "retry") {
             printRetry(provider.name, event);
+          }
+
+          if (event.type === "mcp_tools") {
+            printMcpStatus(event);
           }
 
           if (event.type === "usage") {
@@ -1819,6 +1872,7 @@ export async function startTerminal(): Promise<void> {
     }
   } finally {
     process.off("SIGINT", onInterrupt);
+    await mcp?.closeAll();
     stdout.off("resize", onResize);
     rl.close();
   }

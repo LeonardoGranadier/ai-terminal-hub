@@ -52,7 +52,9 @@ export type ApprovalRequest =
   | { kind: "file"; change: PendingChange }
   // details: o que o comando vai de fato executar (scripts do package.json, binário usado).
   | { kind: "command"; command: string; cwd: string; timeoutMs: number; details: string[] }
-  | { kind: "commit"; plan: CommitPlan };
+  | { kind: "commit"; plan: CommitPlan }
+  // Ferramenta de um servidor MCP da política: o efeito fica fora do workspace.
+  | { kind: "mcp"; server: string; tool: string; args: Record<string, unknown> };
 
 export type ApprovalHandler = (request: ApprovalRequest) => Promise<ApprovalDecision>;
 
@@ -83,7 +85,7 @@ export class AgentCancelledError extends Error {
 export class ToolDeniedError extends Error {
   constructor(
     message: string,
-    readonly kind: "file" | "command" | "commit"
+    readonly kind: "file" | "command" | "commit" | "mcp"
   ) {
     super(message);
     this.name = "ToolDeniedError";

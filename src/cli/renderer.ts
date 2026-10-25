@@ -114,8 +114,11 @@ function describeToolAction(
     case "git_log":
       return `Consultando ${name.replace("_", " ")}`;
 
-    default:
-      return `Executando ${name}`;
+    default: {
+      // Ferramenta MCP: mcp__servidor__ferramenta.
+      const mcp = /^mcp__([a-z0-9-]+)__(.+)$/.exec(name);
+      return mcp ? `Chamando ${mcp[2]} (MCP ${mcp[1]})` : `Executando ${name}`;
+    }
   }
 }
 

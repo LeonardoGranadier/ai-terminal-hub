@@ -42,7 +42,9 @@ export interface JsonSchemaProperty {
 
 export interface ToolInputSchema {
   type: "object";
-  properties: Record<string, JsonSchemaProperty>;
+  // Ferramentas MCP trazem schemas mais ricos (listas, objetos, enum), já reduzidos a um
+  // subconjunto que todos os provedores aceitam.
+  properties: Record<string, JsonSchemaProperty | Record<string, unknown>>;
   required?: string[];
 }
 

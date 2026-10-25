@@ -379,6 +379,47 @@ describe("interface da CLI (ponta a ponta)", () => {
     turns = [];
   });
 
+  it("ferramenta MCP da política: aparece para o modelo, pede aprovação e devolve o resultado", async () => {
+    requests.length = 0;
+    turns = [
+      { tool: { name: "mcp__fx__echo", args: { text: "olá do modelo" } } },
+      { text: "Pronto: o servidor respondeu." }
+    ];
+    const fixture = fileURLToPath(new URL("./fixtures/mcp-server.mjs", import.meta.url));
+    const policy = join(root, "politica-mcp.json");
+    writeFileSync(policy, JSON.stringify({
+      mcp: { servers: { fx: { command: process.execPath, args: [fixture, "stdio"], tools: ["echo"] } } }
+    }));
+
+    const cli = startCli({ AI_HUB_POLICY: policy });
+    await cli.waitFor(/❯ $/m);
+
+    cli.send("repita olá pelo servidor");
+    const approval = await cli.waitFor(/Chamar\? .*❯ $/m, 30_000);
+    assert.match(approval, /● Chamando echo \(MCP fx\)/);
+    assert.match(approval, /Chamar ferramenta externa \(MCP\)/);
+    assert.match(approval, /│ Servidor +fx/);
+    assert.match(approval, /"text": "olá do modelo"/);
+    assert.match(approval, /o \/undo não desfaz/);
+
+    // O modelo recebeu a ferramenta com a descrição marcada como externa.
+    const first = JSON.parse(requests[0].body) as { tools: { function: { name: string; description: string } }[]; messages: { role: string; content: string }[] };
+    const echo = first.tools.find(item => item.function.name === "mcp__fx__echo");
+    assert.ok(echo, "ferramenta MCP enviada ao modelo");
+    assert.match(echo.function.description, /^\[Ferramenta externa do servidor MCP "fx"/);
+    assert.ok(!first.tools.some(item => item.function.name === "mcp__fx__env"), "fora da lista da política");
+    assert.match(first.messages[0].content, /mcp__servidor__nome vêm de servidores MCP externos/);
+
+    cli.send("s");
+    await cli.waitFor(/servidor respondeu[\s\S]*❯ $/m, 30_000);
+    const second = JSON.parse(requests[1].body) as { messages: { role: string; content: string }[] };
+    assert.ok(second.messages.some(message => message.role === "tool" && message.content.includes("eco: olá do modelo")));
+
+    cli.send("/exit");
+    assert.equal(await cli.exited, 0);
+    turns = [];
+  });
+
   it("limite de custo: para a tarefa no meio e recusa a próxima", async () => {
     requests.length = 0;
     turns = [

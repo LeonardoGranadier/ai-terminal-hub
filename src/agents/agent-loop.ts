@@ -37,7 +37,7 @@ export type AgentEvent =
       output?: string;
       error?: string;
       // Presente quando a falha foi uma recusa do usuário na aprovação.
-      denied?: "file" | "command" | "commit";
+      denied?: "file" | "command" | "commit" | "mcp";
     }
   | { type: "command_end"; result: CommandResult }
   | { type: "secrets_redacted"; tool: string; count: number; kinds: string[] }
@@ -45,7 +45,16 @@ export type AgentEvent =
   | { type: "compacted"; results: number; args: number; savedChars: number }
   // Consumo de uma chamada ao modelo, logo que ela termina (para o registro de gastos).
   | { type: "usage"; usage: TokenUsage }
-  | { type: "retry"; attempt: number; maxAttempts: number; delayMs: number; error: unknown };
+  | { type: "retry"; attempt: number; maxAttempts: number; delayMs: number; error: unknown }
+  // Ferramentas MCP desta tarefa: quantas entraram e o que ficou de fora (servidor
+  // indisponível, definição trocada, schema incompatível ou limite).
+  | {
+      type: "mcp_tools";
+      registered: string[];
+      unavailable: { server: string; message: string }[];
+      changed: { server: string; tool: string; kind: "changed" | "removed" }[];
+      skipped: { server: string; tool: string; reason: string }[];
+    };
 
 export type AgentStopReason = "done" | "limit_reached" | "cancelled" | "cost_limit";
 

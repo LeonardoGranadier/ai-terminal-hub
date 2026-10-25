@@ -5,6 +5,12 @@ const INVISIBLE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028\u
 const INVISIBLE_GLOBAL = new RegExp(INVISIBLE.source, "g");
 const EMOJI_BEFORE = /\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?$/u;
 
+// Remove os caracteres invisíveis (para textos que não precisam mostrar que eles existiam,
+// como a descrição de uma ferramenta externa enviada ao modelo).
+export function stripInvisible(text: string): string {
+  return text.replace(INVISIBLE_GLOBAL, "");
+}
+
 export function hasInvisibleChars(text: string): boolean {
   return INVISIBLE.test(text);
 }
