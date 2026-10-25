@@ -297,7 +297,7 @@ ai-hub spend-report /var/log/ai-hub/ --from 2026-10-01 --to 2026-10-31
 ai-hub spend-report /var/log/ai-hub/ --csv > gastos.csv       # usuário, dia e modelo, para planilhas
 ```
 
-O relatório mostra o total e os valores por usuário, por dia e por modelo. Ele lê os eventos `model_call`, que existem a partir da versão que trouxe este comando: registros mais antigos não têm o custo de cada chamada. As datas seguem o horário local de quem gera o relatório, e o custo é a estimativa pelos preços cadastrados, não a fatura do provedor. Linhas fora do formato são ignoradas e contadas. Arquivos rotacionados com outra extensão (por exemplo `.jsonl.1`) precisam ser indicados um a um.
+O relatório mostra o total e os valores por usuário, por dia e por modelo. Ele lê os eventos `model_call`, que existem a partir da versão 1.1.0: registros mais antigos não têm o custo de cada chamada. As datas seguem o horário local de quem gera o relatório, e o custo é a estimativa pelos preços cadastrados, não a fatura do provedor. Linhas fora do formato são ignoradas e contadas. Arquivos rotacionados com outra extensão (por exemplo `.jsonl.1`) precisam ser indicados um a um.
 
 **Limite:** a política é uma proteção local. Quem tem controle total da máquina pode rodar uma cópia alterada da CLI. Para garantir o bloqueio, combine a política com controles de rede: a empresa só emite chaves válidas no gateway e bloqueia os endereços diretos dos provedores no firewall ou proxy.
 

@@ -4,6 +4,10 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+## [1.1.0] - 2026-10-25
+
+Controle de gastos para empresas.
+
 ### Adicionado
 
 - **Limites de custo na política** (`costLimits`): `dailyUsd`, `monthlyUsd` e `taskUsd`.
@@ -21,6 +25,7 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ### Atenção
 
+- **Atualize todas as máquinas antes de usar `costLimits`.** A versão 1.0.0 não conhece essa chave e, como qualquer política com chave desconhecida, deixa de abrir.
 - A auditoria passa a ter uma linha `model_call` a cada chamada ao modelo, várias por tarefa. Confira o espaço e a rotação do arquivo, e os filtros do coletor que esperam uma lista fechada de eventos.
 
 ## [1.0.0] - 2026-10-23
@@ -87,5 +92,6 @@ Primeira versão para uso em empresas.
 - **Container** (`Dockerfile`) com usuário sem privilégios, aceitando qualquer uid (`--user`) e a política montada como somente leitura.
 - **CI no GitHub Actions:** Linux a cada push; macOS e Windows em pull requests e sob demanda.
 
-[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.0.0...HEAD
+[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/releases/tag/v1.0.0
