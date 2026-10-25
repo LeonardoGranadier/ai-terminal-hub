@@ -4,6 +4,10 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+## [1.4.3] - 2026-10-25
+
+Correções de uma segunda revisão de segurança, realce de sintaxe e melhorias na entrada por pipe e no MCP do Windows. **Recomendado atualizar.**
+
 ### Adicionado
 
 - **Realce de sintaxe nos blocos de código das respostas** (palavras-chave, textos, números e comentários) para JavaScript/TypeScript, Python, shell, SQL, JSON, CSS e a família de C, Java, Go, Rust e parecidos. É próprio, sem dependência nova, e só acrescenta cores: o texto que aparece é o mesmo.
@@ -214,7 +218,8 @@ Primeira versão para uso em empresas.
 - **Container** (`Dockerfile`) com usuário sem privilégios, aceitando qualquer uid (`--user`) e a política montada como somente leitura.
 - **CI no GitHub Actions:** Linux a cada push; macOS e Windows em pull requests e sob demanda.
 
-[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.2...HEAD
+[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.3...HEAD
+[1.4.3]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.3.0...v1.4.0
