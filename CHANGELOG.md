@@ -4,6 +4,10 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+## [1.3.0] - 2026-10-25
+
+Ferramentas de servidores MCP no agente, controladas pela política da empresa.
+
 ### Adicionado
 
 - **Servidores MCP na política da empresa** (`mcp`): o agente passa a usar ferramentas de servidores [MCP](https://modelcontextprotocol.io) locais (processo filho, sem shell) ou remotos (HTTPS). Só a política cadastra servidores, e uma política adicional só restringe.
@@ -128,7 +132,8 @@ Primeira versão para uso em empresas.
 - **Container** (`Dockerfile`) com usuário sem privilégios, aceitando qualquer uid (`--user`) e a política montada como somente leitura.
 - **CI no GitHub Actions:** Linux a cada push; macOS e Windows em pull requests e sob demanda.
 
-[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.2.0...HEAD
+[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/releases/tag/v1.0.0
