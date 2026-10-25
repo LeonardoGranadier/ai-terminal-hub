@@ -4,6 +4,10 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+## [1.4.0] - 2026-10-25
+
+Distribuição para empresas: release com pacote, hashes, SBOM e imagem, e validação da política.
+
 ### Adicionado
 
 - **`ai-hub policy-check [arquivo]`:** valida uma política e mostra o que ela libera, sem abrir a CLI, com código de saída 1 quando ela impediria a abertura. Sem arquivo, mostra a política em vigor na máquina.
@@ -147,7 +151,8 @@ Primeira versão para uso em empresas.
 - **Container** (`Dockerfile`) com usuário sem privilégios, aceitando qualquer uid (`--user`) e a política montada como somente leitura.
 - **CI no GitHub Actions:** Linux a cada push; macOS e Windows em pull requests e sob demanda.
 
-[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.3.0...HEAD
+[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.0.0...v1.1.0
