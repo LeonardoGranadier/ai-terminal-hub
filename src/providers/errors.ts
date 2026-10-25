@@ -1,3 +1,5 @@
+import { escapeInvisible } from "../core/safe-text.js";
+
 // Normaliza erros dos SDKs (OpenAI, Anthropic, Gemini) em mensagens curtas e sem segredos.
 
 const retryableStatus = new Set([408, 409, 425, 429, 500, 502, 503, 504, 529]);
@@ -98,7 +100,8 @@ export function describeProviderError(error: unknown, provider: string): string 
   const wait = quota ? retryAfterMs(error) : null;
   const hint = wait !== null && wait > MAX_RETRY_WAIT_MS ? ` A API pede para tentar de novo em ${formatWait(wait)}.` : "";
 
-  return `${provider}: ${label}${suffix}.${hint}${detail ? ` ${truncate(detail, 300)}` : ""}`;
+  // O corpo do erro vem do provedor ou do gateway (às vezes repetindo trechos do pedido).
+  return `${provider}: ${label}${suffix}.${hint}${detail ? ` ${escapeInvisible(truncate(detail, 300))}` : ""}`;
 }
 
 function formatWait(ms: number): string {

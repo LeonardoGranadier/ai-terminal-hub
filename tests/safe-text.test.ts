@@ -60,3 +60,39 @@ describe("formatToolAction", () => {
     );
   });
 });
+
+describe("caracteres invisíveis da revisão de segurança", () => {
+  const cp = (...codes: number[]) => String.fromCodePoint(...codes);
+  // "Tags" Unicode: o texto "SECRET" escondido, invisível na tela.
+  const tags = (text: string) => [...text].map(char => cp(0xe0000 + char.charCodeAt(0))).join("");
+
+  it("tags, seletores de variação, hífen suave e preenchimentos aparecem escapados", async () => {
+    const { escapeInvisible, hasInvisibleChars, stripInvisible } = await import("../src/core/safe-text.js");
+    const hidden = `Corrigir bug${tags("SECRET")}`;
+
+    assert.equal(escapeInvisible(hidden), "Corrigir bug\\u{e0053}\\u{e0045}\\u{e0043}\\u{e0052}\\u{e0045}\\u{e0054}");
+    assert.equal(hasInvisibleChars(hidden), true);
+    assert.equal(stripInvisible(hidden), "Corrigir bug");
+
+    for (const code of [0x00ad, 0x034f, 0x061c, 0x115f, 0x1160, 0x180e, 0x3164, 0xffa0, 0xfe00, 0xe0100, 0x1d173, 0xfff9]) {
+      const text = `a${cp(code)}b`;
+      assert.equal(hasInvisibleChars(text), true, code.toString(16));
+      assert.ok(!escapeInvisible(text).includes(cp(code)), code.toString(16));
+    }
+  });
+
+  it("emoji continua emoji: U+FE0F e ZWJ logo depois de um emoji ficam; soltos, aparecem escapados", async () => {
+    const { escapeInvisible, hasInvisibleChars } = await import("../src/core/safe-text.js");
+    const warning = cp(0x26a0, 0xfe0f);
+    const heart = cp(0x2764, 0xfe0f);
+    const developer = cp(0x1f468, 0x200d, 0x1f4bb);
+
+    for (const emoji of [warning, heart, developer]) {
+      assert.equal(escapeInvisible(`ok ${emoji}`), `ok ${emoji}`);
+      assert.equal(hasInvisibleChars(`ok ${emoji}`), false);
+    }
+
+    assert.equal(escapeInvisible(`a${cp(0xfe0f)}b`), "a\\ufe0fb");
+    assert.equal(hasInvisibleChars(`a${cp(0xfe0f)}b`), true);
+  });
+});

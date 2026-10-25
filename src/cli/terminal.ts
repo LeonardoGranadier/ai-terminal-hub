@@ -232,11 +232,11 @@ async function undoLastTask(
   });
 
   for (const path of report.reverted) {
-    console.log(chalk.green(`  ✓ ${path} revertido`));
+    console.log(chalk.green(`  ✓ ${escapeInvisible(path)} revertido`));
   }
 
   for (const skipped of report.skipped) {
-    console.log(chalk.red(`  ✗ ${skipped.path}: ${skipped.reason}`));
+    console.log(chalk.red(`  ✗ ${escapeInvisible(skipped.path)}: ${escapeInvisible(skipped.reason)}`));
   }
 
   if (journal.size() > 0) {
@@ -1030,7 +1030,7 @@ export async function startTerminal(): Promise<void> {
         console.log(chalk.green("Arquivos alterados:"));
 
         for (const file of result.changedFiles) {
-          console.log(chalk.green(`  • ${file}`));
+          console.log(chalk.green(`  • ${escapeInvisible(file)}`));
         }
       }
 
@@ -1417,11 +1417,12 @@ export async function startTerminal(): Promise<void> {
             filePath
           );
 
+          // O arquivo pode ser de terceiros: sequências de terminal nele aparecem como texto.
           console.log(chalk.cyan(
-            `\n── ${filePath} ──\n`
+            `\n── ${escapeInvisible(filePath)} ──\n`
           ));
 
-          console.log(content);
+          console.log(escapeInvisible(content));
           console.log();
         } catch (error) {
           console.log(chalk.red(
@@ -1528,7 +1529,7 @@ export async function startTerminal(): Promise<void> {
 
           console.log(
             `${marker} #${session.id} | ` +
-            `${session.title} | ` +
+            `${escapeInvisible(session.title)} | ` +
             `${session.provider} | ` +
             `${session.message_count} mensagens`
           );
@@ -1551,7 +1552,7 @@ export async function startTerminal(): Promise<void> {
 
           console.log(
             session
-              ? `#${session.id} • ${session.title}`
+              ? `#${session.id} • ${escapeInvisible(session.title)}`
               : "Sessão não encontrada."
           );
         }
@@ -1788,7 +1789,7 @@ export async function startTerminal(): Promise<void> {
           await interrupts.ask(
             chalk.yellow(
               `Excluir permanentemente #${id} ` +
-              `"${session.title}"? (s/N) `
+              `"${escapeInvisible(session.title)}"? (s/N) `
             )
           ) ?? ""
         ).trim().toLowerCase();

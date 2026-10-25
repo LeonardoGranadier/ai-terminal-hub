@@ -64,7 +64,8 @@ export function printFileList(files: string[]): void {
     console.log("Nenhum arquivo encontrado.");
   } else {
     for (const file of files) {
-      console.log(`  ${file}`);
+      // Nomes de arquivo podem conter sequências de terminal (chegam por tar, zip ou git).
+      console.log(`  ${escapeInvisible(file)}`);
     }
   }
 
@@ -185,7 +186,7 @@ export function printToolCallList(calls: StoredToolCall[]): void {
 }
 
 export function printToolCallDetail(call: StoredToolCall): void {
-  console.log(chalk.bold(`\nCHAMADA #${call.id} · ${call.tool}\n`));
+  console.log(chalk.bold(`\nCHAMADA #${call.id} · ${escapeInvisible(call.tool)}\n`));
   console.log(chalk.gray(`  ${formatTime(call.createdAt)} · ${call.provider} · ${call.model} · etapa ${call.step}`));
   console.log(chalk.gray(`  ${call.durationMs} ms · saída: ${call.outputChars} caracteres`));
   console.log(call.ok ? chalk.green("  Status: ok") : chalk.red(`  Status: erro — ${escapeInvisible(call.error ?? "")}`));
@@ -196,12 +197,13 @@ export function printToolCallDetail(call: StoredToolCall): void {
 
     // Strings com quebra de linha (old_text, new_text, content) são mostradas em bloco.
     if (typeof value === "string" && value.includes("\n")) {
-      console.log(chalk.cyan(`  ${key}:`));
+      console.log(chalk.cyan(`  ${escapeInvisible(key)}:`));
       for (const line of text.split("\n")) {
         console.log(chalk.gray("  │ ") + escapeInvisible(line));
       }
     } else {
-      console.log(`${chalk.cyan(`  ${key}:`)} ${JSON.stringify(value)}`);
+      // Nomes e valores vêm do modelo; JSON.stringify não escapa CSI de 8 bits nem bidi.
+      console.log(`${chalk.cyan(`  ${escapeInvisible(key)}:`)} ${escapeInvisible(JSON.stringify(value) ?? "")}`);
     }
   }
 

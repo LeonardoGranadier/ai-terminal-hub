@@ -1,18 +1,36 @@
 // Caracteres que alteram o que o terminal mostra sem aparecer como texto: controles C0/C1
-// (inclui ESC, que inicia sequências ANSI capazes de apagar ou reescrever linhas),
-// espaços de largura zero e marcas de direção bidi (texto exibido invertido).
-const INVISIBLE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
-const INVISIBLE_GLOBAL = new RegExp(INVISIBLE.source, "g");
-const EMOJI_BEFORE = /\p{Extended_Pictographic}(?:\ufe0f|\p{Emoji_Modifier})?$/u;
+// (inclui ESC, que inicia sequências ANSI capazes de apagar ou reescrever linhas), espaços e
+// marcas de largura zero, marcas de direção bidi (texto exibido invertido), seletores de
+// variação, preenchimentos invisíveis (hangul, hífen suave) e as "tags" Unicode
+// (U+E0000–E007F), que carregam texto inteiro sem nada aparecer na tela.
+const INVISIBLE_CLASS = "\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5" +
+  "\\u180b-\\u180f\\u200b-\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\u3164" +
+  "\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff9-\\ufffb\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}";
+const INVISIBLE = new RegExp(`[${INVISIBLE_CLASS}]`, "u");
+const INVISIBLE_GLOBAL = new RegExp(`[${INVISIBLE_CLASS}]`, "gu");
+const EMOJI_BEFORE = /\p{Extended_Pictographic}(?:️|\p{Emoji_Modifier})?$/u;
+
+// O ZWJ une emojis compostos (homem + ZWJ + computador) e o U+FE0F pede a forma colorida
+// (⚠️, ❤️): logo depois de um emoji, eles são parte dele e ficam.
+function partOfEmoji(char: string, before: string): boolean {
+  return (char === "‍" || char === "️") && EMOJI_BEFORE.test(before);
+}
 
 // Remove os caracteres invisíveis (para textos que não precisam mostrar que eles existiam,
 // como a descrição de uma ferramenta externa enviada ao modelo).
 export function stripInvisible(text: string): string {
-  return text.replace(INVISIBLE_GLOBAL, "");
+  return text.replace(INVISIBLE_GLOBAL, (char, offset: number, whole: string) =>
+    partOfEmoji(char, whole.slice(Math.max(0, offset - 3), offset)) ? char : "");
 }
 
 export function hasInvisibleChars(text: string): boolean {
-  return INVISIBLE.test(text);
+  return INVISIBLE.test(stripEmojiParts(text));
+}
+
+// O texto sem os ZWJ e U+FE0F que pertencem a emojis, para a checagem acima.
+function stripEmojiParts(text: string): string {
+  return text.replace(/[\u200d\ufe0f]/g, (char, offset: number, whole: string) =>
+    partOfEmoji(char, whole.slice(Math.max(0, offset - 3), offset)) ? "" : char);
 }
 
 // Troca cada caractere invisível por um escape legível (ex.: ESC vira "\x1b"), para que
@@ -20,15 +38,16 @@ export function hasInvisibleChars(text: string): boolean {
 // Tab e quebra de linha são preservados; CRLF vira LF (só o \r isolado reescreve a linha).
 export function escapeInvisible(text: string): string {
   return text.replace(/\r\n/g, "\n").replace(INVISIBLE_GLOBAL, (char, offset: number, whole: string) => {
-    // O ZWJ também une emojis compostos (ex.: homem + ZWJ + computador); depois de um emoji, ele é mantido.
-    if (char === "\u200d" && EMOJI_BEFORE.test(whole.slice(Math.max(0, offset - 3), offset))) {
+    if (partOfEmoji(char, whole.slice(Math.max(0, offset - 3), offset))) {
       return char;
     }
 
     const code = char.codePointAt(0) ?? 0;
     return code < 0x100
       ? `\\x${code.toString(16).padStart(2, "0")}`
-      : `\\u${code.toString(16).padStart(4, "0")}`;
+      : code > 0xffff
+        ? `\\u{${code.toString(16)}}`
+        : `\\u${code.toString(16).padStart(4, "0")}`;
   });
 }
 
