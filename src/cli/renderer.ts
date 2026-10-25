@@ -4,17 +4,8 @@ import { stdout } from "node:process";
 import type { CommandResult } from "../tools/run-command.js";
 import { escapeInvisible, sanitizeOutputLine } from "../core/safe-text.js";
 import type { StoredToolCall } from "../database/tool-log.js";
-
-const LOGO = [
-  "   █████╗ ██╗    ██╗  ██╗██╗   ██╗██████╗",
-  "  ██╔══██╗██║    ██║  ██║██║   ██║██╔══██╗",
-  "  ███████║██║    ███████║██║   ██║██████╔╝",
-  "  ██╔══██║██║    ██╔══██║██║   ██║██╔══██╗",
-  "  ██║  ██║██║    ██║  ██║╚██████╔╝██████╔╝",
-  "  ╚═╝  ╚═╝╚═╝    ╚═╝  ╚═╝ ╚═════╝ ╚═════╝"
-];
-
-const LOGO_WIDTH = Math.max(...LOGO.map(line => line.length));
+import { box, symbols, truncateStart } from "./theme.js";
+import { displayWidth } from "./input-reflow.js";
 
 // Mostra a pasta pessoal como "~", como no prompt do shell.
 export function shortenHome(path: string, home = homedir()): string {
@@ -25,27 +16,28 @@ export function shortenHome(path: string, home = homedir()): string {
   return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
 
-export function printBanner(workspaceRoot: string, details: string[]): void {
-  const columns = stdout.columns ?? 80;
-
-  console.log();
-
-  // Em terminais estreitos o logo quebraria; usa o nome em texto.
-  if (columns > LOGO_WIDTH) {
-    console.log(chalk.cyan(LOGO.join("\n")));
-  } else {
-    console.log(chalk.cyan.bold("  AI HUB"));
-  }
-
-  console.log();
-  console.log(
-    `${chalk.bold("Coding Agent")} ${chalk.gray("·")} Workspace: ${chalk.cyan(shortenHome(workspaceRoot))}`
+// Cabeçalho da abertura: uma caixa com o título e uma linha por grupo de informações
+// (a primeira em destaque). Cada grupo é unido com o separador do tema.
+export function formatHeader(title: string, lines: string[][], columns = stdout.columns ?? 80): string {
+  return box(
+    lines.map(parts => parts.filter(Boolean).join(` ${symbols.separator} `)),
+    {
+      title,
+      columns,
+      paint: (line, index) => index === 0 ? chalk.cyan(line) : chalk.gray(line)
+    }
   );
+}
 
-  if (details.length > 0) {
-    console.log(chalk.gray(details.join(" · ")));
-  }
+// Pasta do projeto e branch na primeira linha do cabeçalho: o caminho cede espaço pelo começo.
+export function workspaceLine(root: string, branch: string | null, columns = stdout.columns ?? 80): string[] {
+  const reserved = 4 + (branch ? displayWidth(branch) + 3 : 0);
+  return [truncateStart(shortenHome(escapeInvisible(root)), Math.max(columns - reserved, 12)), branch ?? ""];
+}
 
+export function printBanner(title: string, lines: string[][]): void {
+  console.log();
+  console.log(formatHeader(title, lines));
   console.log();
 }
 

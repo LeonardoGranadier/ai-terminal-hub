@@ -63,7 +63,11 @@ import { loadSettings } from "../config/settings.js";
 import { getPolicy, hasCostLimits, isModelAllowed, isProviderAllowed, loadPolicy, minDefined, modelsFor, setPolicy } from "../config/policy.js";
 import { purgedCount, purgeOlderThan } from "../database/retention.js";
 import { estimateSpend, recordSpend, spentSince } from "../database/spend.js";
-import { checkCostLimits, describeCostLimit, formatCostLimits } from "../core/cost-limits.js";
+import { checkCostLimits, describeCostLimit, formatCostLimits, formatShortUSD, periodStarts } from "../core/cost-limits.js";
+import { currentBranch } from "../workspace/git-head.js";
+import { asciiMode, plural, statusLine, symbols } from "./theme.js";
+import { formatWelcome } from "./welcome.js";
+import type { CostLimits } from "../config/policy.js";
 import { spendReport } from "./spend-command.js";
 import { getModelPricing } from "../config/pricing.js";
 import { appVersion, userEnvPath } from "../config/paths.js";
@@ -84,6 +88,8 @@ import {
   printDiff,
   printBanner,
   printError,
+  shortenHome,
+  workspaceLine,
   printFileList
 } from "./renderer.js";
 
@@ -206,7 +212,7 @@ async function undoLastTask(
   }
 
   const answer = (await interrupts.ask(chalk.yellow(
-    "Confirmar? [s] sim  [n] não ❯ "
+    `Confirmar? [s] sim  [n] não ${symbols.prompt} `
   )) ?? "").trim().toLowerCase();
 
   if (answer !== "s" && answer !== "sim") {
@@ -342,7 +348,7 @@ async function askApproval(
       ? "Commitar"
       : "Executar";
   const reply = await interrupts.ask(chalk.yellow(
-    `\n${action}? [s] sim, uma vez  [n] negar  [c] cancelar tarefa ❯ `
+    `\n${action}? [s] sim, uma vez  [n] negar  [c] cancelar tarefa ${symbols.prompt} `
   ), signal);
 
   // Ctrl+C durante a aprovação cancela a tarefa.
@@ -364,6 +370,31 @@ async function askApproval(
 }
 
 // Esforço de raciocínio, só para modelos do Claude que o aceitam.
+// "3.000 entrada (2.400 do cache) / 60 saída".
+function tokenSummary(input: number, output: number, cached: number): string {
+  const format = (value: number) => value.toLocaleString("pt-BR");
+  return `${format(input)} tokens de entrada${cached > 0 ? ` (${format(cached)} do cache)` : ""} / ${format(output)} de saída`;
+}
+
+// "hoje US$ 0.12 de US$ 5.00" (ou do mês, sem limite diário); vazio sem limite de custo.
+function spendStatus(limits: CostLimits): string {
+  try {
+    const periods = periodStarts();
+
+    if (limits.dailyUsd !== undefined) {
+      return `hoje ${formatShortUSD(spentSince(periods.day))} de ${formatShortUSD(limits.dailyUsd)}`;
+    }
+
+    if (limits.monthlyUsd !== undefined) {
+      return `no mês ${formatShortUSD(spentSince(periods.month))} de ${formatShortUSD(limits.monthlyUsd)}`;
+    }
+  } catch {
+    // Sem o registro de gastos, a linha de status fica sem o valor.
+  }
+
+  return "";
+}
+
 function effortLabel(provider: { name: string; model: string }, separator: string): string {
   return provider.name === "Claude" && supportsEffort(provider.model)
     ? `${separator}esforço ${getClaudeEffort()}`
@@ -378,7 +409,7 @@ async function askContinue(
 ): Promise<number> {
   const extra = loadSettings().maxAgentSteps;
   const reply = await interrupts.ask(chalk.yellow(
-    `\n⚠ Limite de ${steps} etapas atingido. Continuar por mais ${extra}? [s] sim  [n] parar ❯ `
+    `\n⚠ Limite de ${steps} etapas atingido. Continuar por mais ${extra}? [s] sim  [n] parar ${symbols.prompt} `
   ), signal);
 
   if (reply === null) {
@@ -478,12 +509,13 @@ export async function startTerminal(): Promise<void> {
   rl.on("SIGINT", onInterrupt);
   process.on("SIGINT", onInterrupt);
 
+  const headerTitle = `AI Hub ${appVersion()}`;
   const available = providerNames.filter(
     name => Boolean(process.env[keys[name]]?.trim()) && isProviderAllowed(name)
   );
 
   if (available.length === 0) {
-    printBanner(workspace.root, []);
+    printBanner(headerTitle, [workspaceLine(workspace.root, currentBranch(workspace.root))]);
     console.log(chalk.red(
       `Nenhuma API configurada. Preencha a chave de pelo menos um provedor em ${userEnvPath()}`
     ));
@@ -500,7 +532,6 @@ export async function startTerminal(): Promise<void> {
 
   // Recupera automaticamente a última conversa salva.
   const last = getLastSession();
-  let conversation = "nova conversa";
 
   if (last && available.includes(last.provider) && isModelAllowed(last.provider, last.model)) {
     const provider = createProvider(last.provider);
@@ -511,15 +542,25 @@ export async function startTerminal(): Promise<void> {
       provider,
       last.provider
     );
-
-    conversation = `conversa #${last.id}`;
   }
 
-  printBanner(workspace.root, [
-    `${chat.getProvider().name} · ${chat.getProvider().model}${effortLabel(chat.getProvider(), " · ")}`,
-    conversation,
-    "/help"
-  ]);
+  const resumed = chat.getSessionId();
+
+  console.log();
+  console.log(formatWelcome({
+    title: headerTitle,
+    greeting: resumed !== null ? `Olá de novo!${asciiMode ? "" : " 👋"}` : "Bem-vindo ao AI Hub!",
+    model: `${chat.getProvider().name} ${chat.getProvider().model}${effortLabel(chat.getProvider(), ` ${symbols.separator} `)}`,
+    workspace: shortenHome(escapeInvisible(workspace.root)),
+    branch: currentBranch(workspace.root),
+    recent: listSessionsWithCount().slice(0, 3).map(session => ({
+      id: session.id,
+      title: (session.id === resumed ? "(atual) " : "") + escapeInvisible(session.title)
+    })),
+    spend: spendStatus(policy.costLimits),
+    policy: policy.sources.length > 0
+  }, stdout.columns ?? 80));
+  console.log();
 
   if (policy.sources.length > 0) {
     console.log(chalk.gray(
@@ -593,6 +634,26 @@ export async function startTerminal(): Promise<void> {
     }
 
     return null;
+  };
+
+  // Linha de status depois de uma resposta do chat (sem métricas, só o modelo).
+  const chatStatus = (model: string, usage: TokenUsage | null): string => {
+    const cost = usage && calculateCost({
+      provider: chat.getProviderName(),
+      model,
+      inputTokens: usage.inputTokens ?? 0,
+      outputTokens: usage.outputTokens ?? 0,
+      cachedInputTokens: usage.cachedInputTokens ?? 0,
+      cacheWriteTokens: usage.cacheWriteTokens ?? 0
+    });
+
+    return statusLine([
+      "chat",
+      model,
+      usage ? tokenSummary(usage.inputTokens ?? 0, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0) : "",
+      cost ? `custo estimado ${formatUSD(cost.totalCost)}` : "",
+      spendStatus(policy.costLimits)
+    ], stdout.columns ?? 80);
   };
 
   // Executa uma tarefa do Coding Agent (alterações e comandos exigem aprovação)
@@ -865,11 +926,15 @@ export async function startTerminal(): Promise<void> {
         cacheWriteTokens: result.usage.cacheWriteTokens ?? 0
       });
 
-      console.log(chalk.gray(
-        `${result.steps} etapa(s) • ${result.toolCalls} ferramenta(s) • ` +
-        `${inputTokens} tokens entrada${cachedTokens > 0 ? ` (${cachedTokens} do cache)` : ""} / ${outputTokens} saída` +
-        (cost ? ` • custo estimado ${formatUSD(cost.totalCost)}${formatSaving(cost)}` : "")
-      ));
+      console.log("\n" + statusLine([
+        "agente",
+        provider.model,
+        plural(result.steps, "etapa"),
+        plural(result.toolCalls, "ferramenta"),
+        tokenSummary(inputTokens, outputTokens, cachedTokens),
+        cost ? `custo estimado ${formatUSD(cost.totalCost)}${formatSaving(cost)}` : "",
+        spendStatus(policy.costLimits)
+      ], stdout.columns ?? 80));
 
       audit.record("task_end", {
         task: runId,
@@ -930,10 +995,11 @@ export async function startTerminal(): Promise<void> {
     audit.record("chat", { provider: chat.getProviderName(), model: provider.model, promptChars: input.length });
 
     stdout.write(chalk.cyan(
-      `\n${provider.name} ❯ `
+      `\n${provider.name} ${symbols.prompt} `
     ));
 
     let received = false;
+    let lastUsage: TokenUsage | null = null;
     const signal = interrupts.startTask();
 
     try {
@@ -945,14 +1011,17 @@ export async function startTerminal(): Promise<void> {
         },
         info => printRetry(provider.name, info),
         signal,
-        usage => trackSpend(chat.getProviderName(), provider.model, usage)
+        usage => {
+          lastUsage = usage;
+          trackSpend(chat.getProviderName(), provider.model, usage);
+        }
       );
 
       if (!received) {
         stdout.write(escapeInvisible(answer) || "(Resposta vazia)");
       }
 
-      stdout.write("\n\n");
+      stdout.write("\n\n" + chatStatus(provider.model, lastUsage) + "\n\n");
     } catch (error) {
       if (signal.aborted) {
         console.log(chalk.yellow(
@@ -971,13 +1040,13 @@ export async function startTerminal(): Promise<void> {
   try {
     while (true) {
       if (interrupts.exitRequested) {
-        console.log(chalk.cyan("\nAté mais! 👋"));
+        console.log(chalk.cyan(`\nAté mais!${asciiMode ? "" : " 👋"}`));
         break;
       }
 
       const prompt = mode === "chat"
-        ? `${chalk.gray("chat")} ${chalk.green.bold("❯")} `
-        : `${chalk.green.bold("❯")} `;
+        ? `${chalk.gray("chat")} ${chalk.green.bold(symbols.prompt)} `
+        : `${chalk.green.bold(symbols.prompt)} `;
 
       const line = await interrupts.ask(prompt);
 
@@ -1001,7 +1070,7 @@ export async function startTerminal(): Promise<void> {
 
       // Sair do programa
       if (command === "/exit" || command === "/quit") {
-        console.log(chalk.cyan("\nAté mais! 👋"));
+        console.log(chalk.cyan(`\nAté mais!${asciiMode ? "" : " 👋"}`));
         break;
       }
 

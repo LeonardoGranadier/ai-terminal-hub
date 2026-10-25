@@ -183,8 +183,11 @@ describe("interface da CLI (ponta a ponta)", () => {
     const cli = startCli();
 
     const banner = await cli.waitFor(/❯ $/m);
-    assert.match(banner, /Coding Agent/);
-    assert.match(banner, /DeepSeek · deepseek-flash/);
+    assert.match(banner, /╭─ AI Hub \d+\.\d+\.\d+ ─+╮/);
+    assert.match(banner, /Bem-vindo ao AI Hub!/);
+    assert.match(banner, /│ DeepSeek deepseek-flash\s+│ /);
+    assert.match(banner, /Nenhuma ainda/);
+    assert.match(banner, /╰─+╯/);
 
     cli.send("mude a cor do botão para azul");
     const approval = await cli.waitFor(/Aplicar\? .*❯ $/m);
@@ -199,7 +202,7 @@ describe("interface da CLI (ponta a ponta)", () => {
     const done = await cli.waitFor(/Arquivos alterados:[\s\S]*❯ $/m);
     assert.match(done, /Pronto: o botão agora é azul/);
     assert.match(done, /• src\/button\.css/);
-    assert.match(done, /3 etapa\(s\) • 2 ferramenta\(s\) • 3000 tokens entrada \(2400 do cache\) \/ 60 saída • custo estimado/);
+    assert.match(done, /─{10,}\n agente · deepseek-flash · 3 etapas · 2 ferramentas · 3\.000 tokens de entrada \(2\.400 do cache\) \/ 60 de saída · custo estimado/);
     assert.match(readFileSync(join(root, "src", "button.css"), "utf8"), /background: blue;/);
 
     cli.send("/log");

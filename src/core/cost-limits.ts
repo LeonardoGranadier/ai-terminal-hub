@@ -66,7 +66,11 @@ export function checkCostLimits(
 
 // Centavos para valores comuns; limites menores que isso não podem aparecer como "0.00".
 function usd(value: number): string {
-  return value >= 0.01 ? value.toFixed(2) : String(Number(value.toPrecision(2)));
+  return value >= 0.01 || value === 0 ? value.toFixed(2) : String(Number(value.toPrecision(2)));
+}
+
+export function formatShortUSD(value: number): string {
+  return `US$ ${usd(value)}`;
 }
 
 export function describeCostLimit(hit: CostLimitHit): string {

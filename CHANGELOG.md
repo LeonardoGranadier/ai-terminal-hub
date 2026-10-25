@@ -4,6 +4,12 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+### Alterado
+
+- **Abertura nova:** painel de boas-vindas com o **Hubi**, o mascote do AI Hub, em degradê de cor. À esquerda ficam o modelo, a pasta do projeto e o branch (lido do `.git/HEAD`, sem rodar o git). À direita, dicas, as conversas recentes e, com política da empresa, o gasto do dia em relação ao limite. Em terminais estreitos, o painel vira uma coluna só.
+- **Linha de status** depois de cada tarefa e de cada resposta do chat: modo, modelo, etapas, ferramentas, tokens, custo estimado e gasto do dia.
+- **`AI_HUB_ASCII=1`:** interface só com caracteres ASCII, automática no console antigo do Windows e com `TERM=dumb`.
+
 ## [1.1.0] - 2026-10-25
 
 Controle de gastos para empresas.
