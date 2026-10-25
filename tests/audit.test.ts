@@ -90,3 +90,18 @@ describe("auditoria", () => {
     ]), /em conflito/);
   });
 });
+
+describe("auditoria de ferramentas MCP", () => {
+  it("só tamanho e hash dos argumentos, mesmo com parâmetros chamados command ou path", async () => {
+    const { auditCallArgs } = await import("../src/core/audit.js");
+    const args = { command: "SELECT nome, cpf FROM clientes WHERE cpf = '123.456.789-00'", path: "/rh/salarios.xlsx", valor: 15230.75 };
+    const audited = auditCallArgs("mcp__db__query", args);
+
+    assert.deepEqual(Object.keys(audited), ["argsChars", "argsSha256"]);
+    assert.ok(!JSON.stringify(audited).includes("cpf") && !JSON.stringify(audited).includes("15230"));
+    assert.match(String(audited.argsSha256), /^[0-9a-f]{64}$/);
+
+    // Ferramentas internas continuam como antes: caminhos ficam, textos viram tamanho.
+    assert.deepEqual(auditCallArgs("read_file", { path: "src/a.ts" }), { path: "src/a.ts" });
+  });
+});

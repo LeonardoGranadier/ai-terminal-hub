@@ -442,6 +442,9 @@ describe("interface da CLI (ponta a ponta)", () => {
     assert.equal(audited?.decision, "approve");
     assert.match(String(audited?.argsSha256), /^[0-9a-f]{64}$/);
     assert.ok(!raw.includes("olá do modelo"), "os argumentos não entram na auditoria");
+
+    const toolEvent = events.find(event => event.event === "tool" && event.tool === "mcp__fx__echo");
+    assert.deepEqual(Object.keys(toolEvent?.args as object), ["argsChars", "argsSha256"]);
   });
 
   it("servidor MCP local roda numa pasta neutra, nunca no projeto aberto", async () => {

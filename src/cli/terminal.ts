@@ -77,7 +77,7 @@ import type { CostLimits } from "../config/policy.js";
 import { spendReport } from "./spend-command.js";
 import { getModelPricing } from "../config/pricing.js";
 import { appVersion, userEnvPath } from "../config/paths.js";
-import { AuditLog, auditText, auditToolArgs, expandAuditPath } from "../core/audit.js";
+import { AuditLog, auditCallArgs, auditText, expandAuditPath } from "../core/audit.js";
 import { dbPath, migratedFrom } from "../database/connection.js";
 import {
   EFFORT_LEVELS,
@@ -875,7 +875,7 @@ export async function startTerminal(): Promise<void> {
             audit.record("tool", {
               task: runId,
               tool: event.name,
-              args: auditToolArgs(event.args),
+              args: auditCallArgs(event.name, event.args),
               ok: event.ok,
               ...(event.denied ? { denied: event.denied } : {}),
               ...(event.error && !event.denied ? { error: auditText(event.error) } : {}),

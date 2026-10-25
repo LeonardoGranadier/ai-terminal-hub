@@ -190,33 +190,75 @@ export interface HttpOptions {
 
 const SESSION_HEADER = "mcp-session-id";
 
-// Lê o corpo com limite de tamanho.
-async function readLimited(response: Response): Promise<string> {
+// Lê o corpo com limite de tamanho e entrega cada mensagem assim que chega (SSE ou JSON). Para
+// de ler quando `done` diz que a mensagem esperada já veio: um servidor que mantém o stream
+// aberto depois da resposta não prende o cliente.
+async function readMessages(
+  response: Response,
+  onMessage: (message: JsonRpcMessage) => void,
+  done: (message: JsonRpcMessage) => boolean
+): Promise<void> {
   const reader = response.body?.getReader();
 
   if (!reader) {
-    return "";
+    return;
   }
 
+  const sse = (response.headers.get("content-type") ?? "").includes("text/event-stream");
   const decoder = new TextDecoder();
-  let text = "";
+  let buffer = "";
   let bytes = 0;
 
+  const deliver = (messages: JsonRpcMessage[]): boolean => {
+    for (const message of messages) {
+      onMessage(message);
+
+      if (done(message)) {
+        return true;
+      }
+    }
+
+    return false;
+  };
+
   while (true) {
-    const { done, value } = await reader.read();
+    const { done: ended, value } = await reader.read();
 
-    if (done) {
-      return text + decoder.decode();
+    if (!ended) {
+      bytes += value.byteLength;
+
+      if (bytes > MAX_MESSAGE_BYTES) {
+        await reader.cancel();
+        throw new McpTransportError("o servidor mandou uma resposta maior que o limite.");
+      }
+
+      buffer += decoder.decode(value, { stream: true });
+    } else {
+      buffer += decoder.decode();
     }
 
-    bytes += value.byteLength;
+    if (sse) {
+      // Eventos completos terminam numa linha em branco; o resto espera o próximo pedaço.
+      const normalized = buffer.replace(/\r\n?/g, "\n");
+      const cut = ended ? normalized.length : normalized.lastIndexOf("\n\n") + 2;
 
-    if (bytes > MAX_MESSAGE_BYTES) {
-      await reader.cancel();
-      throw new McpTransportError("o servidor mandou uma resposta maior que o limite.");
+      if (cut > 1) {
+        buffer = normalized.slice(cut);
+
+        if (deliver(parseSse(normalized.slice(0, cut)))) {
+          await reader.cancel();
+          return;
+        }
+      }
     }
 
-    text += decoder.decode(value, { stream: true });
+    if (ended) {
+      if (!sse && buffer.trim()) {
+        deliver(parseMessages(buffer));
+      }
+
+      return;
+    }
   }
 }
 
@@ -296,6 +338,7 @@ export class HttpTransport implements McpTransport {
     }
 
     if (response.status === 202 || response.status === 204) {
+      await response.body?.cancel();
       return;
     }
 
@@ -304,11 +347,20 @@ export class HttpTransport implements McpTransport {
       throw new McpTransportError(`o servidor respondeu HTTP ${response.status}.`);
     }
 
-    const type = response.headers.get("content-type") ?? "";
-    const body = await readLimited(response);
-    const messages = type.includes("text/event-stream") ? parseSse(body) : body.trim() ? parseMessages(body) : [];
+    // Avisos e respostas nossas não esperam nada de volta: o corpo, se houver, é descartado
+    // (um servidor poderia mantê-lo aberto para sempre).
+    const isRequest = typeof message.method === "string" && message.id !== undefined;
 
-    messages.forEach(item => this.onMessage?.(item));
+    if (!isRequest) {
+      await response.body?.cancel();
+      return;
+    }
+
+    await readMessages(
+      response,
+      item => this.onMessage?.(item),
+      item => item.id === message.id && item.method === undefined
+    );
   }
 
   async close(): Promise<void> {

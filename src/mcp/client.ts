@@ -9,6 +9,7 @@ export const PROTOCOL_VERSION = "2025-11-25";
 export const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
 const MAX_TOOL_PAGES = 10;
+const MAX_ERROR_CHARS = 2000;
 const METHOD_NOT_FOUND = -32601;
 
 export interface McpToolDefinition {
@@ -102,7 +103,9 @@ export class McpClient {
 
       if (message.error && typeof message.error === "object") {
         const error = message.error as Record<string, unknown>;
-        pending.reject(new McpError(`o servidor recusou: ${String(error.message ?? "erro sem descrição")}`));
+        // A mensagem vai ao modelo e à tela: tamanho limitado, como as saídas de ferramentas.
+        const text = String(error.message ?? "erro sem descrição");
+        pending.reject(new McpError(`o servidor recusou: ${text.length > MAX_ERROR_CHARS ? `${text.slice(0, MAX_ERROR_CHARS)}…` : text}`));
       } else {
         const result = message.result;
         pending.resolve(typeof result === "object" && result !== null ? result as Record<string, unknown> : {});
@@ -208,8 +211,10 @@ export class McpClient {
     });
   }
 
-  private async notify(method: string, params: Record<string, unknown> = {}): Promise<void> {
-    await this.transport.send({ jsonrpc: "2.0", method, params });
+  // Avisos também têm tempo limite: um servidor não pode prender a conexão por eles.
+  private async notify(method: string, params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<void> {
+    const timeout = AbortSignal.timeout(this.options.requestTimeoutMs);
+    await this.transport.send({ jsonrpc: "2.0", method, params }, signal ? AbortSignal.any([signal, timeout]) : timeout);
   }
 
   async connect(signal?: AbortSignal): Promise<void> {
@@ -236,7 +241,7 @@ export class McpClient {
     const info = result.serverInfo as Record<string, unknown> | undefined;
     this.serverName = typeof info?.name === "string" ? info.name : "";
 
-    await this.notify("notifications/initialized");
+    await this.notify("notifications/initialized", {}, signal);
   }
 
   async listTools(signal?: AbortSignal): Promise<McpToolDefinition[]> {

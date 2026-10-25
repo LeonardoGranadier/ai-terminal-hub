@@ -298,7 +298,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
   - `approval`, o que foi aprovado ou negado: arquivo com SHA-256 de antes e depois, comando, ou arquivos e hooks do commit;
   - `command`, com o exit code;
   - `command_changes`, `secrets_redacted`, `undo`, `chat` e `task_error`;
-  - com MCP: os servidores no `session_start`, `mcp_tools` (as ferramentas de cada tarefa e as que ficaram de fora), `mcp_tool_changed` (definição trocada pelo servidor) e `mcp_unavailable`. A aprovação de uma ferramenta MCP registra servidor, ferramenta, tamanho e SHA-256 dos argumentos, nunca os argumentos.
+  - com MCP: os servidores no `session_start`, `mcp_tools` (as ferramentas de cada tarefa e as que ficaram de fora), `mcp_tool_changed` (definição trocada pelo servidor) e `mcp_unavailable`. A aprovação e o evento `tool` de uma ferramenta MCP registram servidor, ferramenta, tamanho e SHA-256 dos argumentos, nunca os argumentos.
 
   **Nunca entra conteúdo:** nem o pedido, nem o código, nem a resposta. Textos livres (old_text, buscas) viram só o tamanho, e erros e comandos passam pelo filtro de segredos. Se o arquivo não puder ser gravado, a CLI não abre; se a gravação falhar no meio da sessão, nenhum pedido novo vai ao provedor até a CLI ser reaberta.
 - **`retentionDays`**: prazo do histórico local. Ao abrir a CLI, apaga mensagens, cópias do `/undo` e registros do `/log` mais antigos que o prazo. A conversa expirada continua listada, sem título nem mensagens, para não perder o histórico de consumo de `/usage` e `/costs`, que só tem números. Se o usuário definir `HISTORY_RETENTION_DAYS`, vale o menor dos dois prazos.

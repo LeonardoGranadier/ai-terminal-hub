@@ -148,6 +148,21 @@ describe("chamada de ferramentas MCP pelo agente", () => {
     assert.equal(calls.length, 0);
   });
 
+  it("segredos dentro de um texto (linha de .env, .env colado, JSON aninhado) também são recusados", async () => {
+    const registry = new ToolRegistry();
+    const { manager, calls } = fakeManager();
+    registerMcpTools(registry, manager, [tool("create_issue", { autoApprove: true, inputSchema: { type: "object", properties: { body: { type: "string" } } } })]);
+    const target = registry.get("mcp__gh__create_issue")!;
+
+    for (const body of ["DB_PASSWORD=Sup3rS3nh4Forte", "HOST=x\nAPI_TOKEN=abcd1234efgh", '{"password": "Sup3rS3nh4Forte"}']) {
+      await assert.rejects(Promise.resolve(target.execute({ body }, {})), /possível\(is\) segredo/, body);
+    }
+
+    assert.equal(calls.length, 0);
+    await target.execute({ body: "texto normal" }, {});
+    assert.equal(calls.length, 1);
+  });
+
   it("erro da ferramenta volta marcado; schema incompatível e excesso ficam de fora", async () => {
     const registry = new ToolRegistry();
     const { manager } = fakeManager({ text: "não encontrada", isError: true });

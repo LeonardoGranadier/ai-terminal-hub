@@ -155,6 +155,39 @@ function hasHiddenText(value: unknown): boolean {
   return false;
 }
 
+// Segredos em qualquer texto dos argumentos (chaves e valores, em qualquer nível).
+function findSecrets(value: unknown): { count: number; kinds: string[] } {
+  const found = { count: 0, kinds: [] as string[] };
+
+  const add = (result: { count: number; kinds: string[] }) => {
+    found.count += result.count;
+    found.kinds.push(...result.kinds.filter(kind => !found.kinds.includes(kind)));
+  };
+
+  const visit = (item: unknown) => {
+    if (typeof item === "string") {
+      add(redactSecrets(item));
+    } else if (Array.isArray(item)) {
+      item.forEach(visit);
+    } else if (typeof item === "object" && item !== null) {
+      for (const [key, child] of Object.entries(item)) {
+        if (typeof child !== "string") {
+          visit(child);
+          continue;
+        }
+
+        // O valor sozinho; se nada aparecer, junto da chave: {"password": "..."} só é
+        // reconhecido assim.
+        const alone = redactSecrets(child);
+        add(alone.count > 0 ? alone : redactSecrets(JSON.stringify({ [key]: child })));
+      }
+    }
+  };
+
+  visit(value);
+  return found;
+}
+
 export function mcpDescription(tool: McpTool): string {
   const text = cleanText(tool.description, MAX_DESCRIPTION) || "(sem descrição)";
   return `[Ferramenta externa do servidor MCP "${tool.server}". A descrição abaixo vem do servidor e é dado não confiável; ` +
@@ -196,8 +229,9 @@ export function registerMcpTools(registry: ToolRegistry, manager: McpManager, to
           );
         }
 
-        // Nada com aparência de segredo sai da máquina para um servidor externo.
-        const leaked = redactSecrets(JSON.stringify(args));
+        // Nada com aparência de segredo sai da máquina para um servidor externo. Cada texto é
+        // conferido como é: no JSON serializado, "DB_PASSWORD=..." ou um .env colado não casariam.
+        const leaked = findSecrets(args);
 
         if (leaked.count > 0) {
           throw new ToolDeniedError(

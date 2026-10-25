@@ -185,8 +185,11 @@ export class ToolRegistry {
           context.onSecretsRedacted?.(name, redacted.count, redacted.kinds);
         }
 
-        if (masked !== error.message) {
-          throw new Error(masked);
+        // Erros também respeitam o limite das saídas (um servidor MCP decide o tamanho deles).
+        const limited = truncate(masked);
+
+        if (limited !== error.message) {
+          throw new Error(limited);
         }
       }
 
@@ -227,15 +230,26 @@ export function validateArgs(schema: ToolInputSchema, args: ToolArgs): void {
       continue;
     }
 
-    const valid =
-      property.type === "string" ? typeof value === "string" :
-      property.type === "boolean" ? typeof value === "boolean" :
-      property.type === "integer" ? Number.isInteger(value) :
-      typeof value === "number" && Number.isFinite(value);
+    // Um tipo, uma lista de tipos (ferramentas MCP) ou nenhum (anyOf, schema livre).
+    const declared = (property as { type?: unknown }).type;
+    const types = Array.isArray(declared) ? declared.map(String) : typeof declared === "string" ? [declared] : [];
 
-    if (!valid) {
-      throw new Error(`Argumento ${key} deve ser do tipo ${property.type}.`);
+    if (types.length > 0 && !types.some(type => matchesType(type, value))) {
+      throw new Error(`Argumento ${key} deve ser do tipo ${types.join(" ou ")}.`);
     }
+  }
+}
+
+function matchesType(type: string, value: unknown): boolean {
+  switch (type) {
+    case "string": return typeof value === "string";
+    case "boolean": return typeof value === "boolean";
+    case "integer": return Number.isInteger(value);
+    case "number": return typeof value === "number" && Number.isFinite(value);
+    case "array": return Array.isArray(value);
+    case "object": return typeof value === "object" && value !== null && !Array.isArray(value);
+    case "null": return value === null;
+    default: return true;
   }
 }
 

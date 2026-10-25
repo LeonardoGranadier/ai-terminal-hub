@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { hostname, homedir, userInfo } from "node:os";
 import { dirname, resolve } from "node:path";
@@ -95,6 +95,18 @@ export class AuditLog {
 
     appendFileSync(this.path as string, `${line}\n`, { encoding: "utf8", mode: 0o600 });
   }
+}
+
+// Argumentos de uma chamada de ferramenta para a auditoria. Ferramentas MCP têm parâmetros
+// de qualquer nome (um "command" pode ser um SQL com dados pessoais): delas, só o tamanho e o
+// hash, como no evento de aprovação.
+export function auditCallArgs(tool: string, args: Record<string, unknown>): Record<string, unknown> {
+  if (tool.startsWith("mcp__")) {
+    const text = JSON.stringify(args) ?? "{}";
+    return { argsChars: text.length, argsSha256: createHash("sha256").update(text).digest("hex") };
+  }
+
+  return auditToolArgs(args);
 }
 
 // Argumentos das ferramentas sem conteúdo: caminhos ficam, textos viram tamanho.

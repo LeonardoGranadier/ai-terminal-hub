@@ -13,7 +13,15 @@ Correções de uma revisão de segurança independente. **Recomendado atualizar.
 - **Sequências de terminal de arquivos e do modelo chegavam ao terminal em alguns pontos:** o conteúdo do `/read`, os nomes de arquivo no `/files`, em "Arquivos alterados" e no resultado do `/undo`, os títulos de conversa, o nome da ferramenta e as chaves dos argumentos no `/log ID`, e o corpo de erros do provedor ou do gateway. Um arquivo de um repositório de terceiros podia, conforme o terminal, gravar na área de transferência (OSC 52), mudar o título da janela ou limpar a tela. Agora tudo aparece escapado, como no resto da interface.
 - **Caracteres invisíveis que passavam pelo filtro:** as "tags" Unicode (U+E0000–E007F), que carregam um texto inteiro sem nada aparecer, os seletores de variação, o hífen suave, a marca árabe, os separadores mongóis e os preenchimentos hangul. Eles agora aparecem escapados e contam como invisíveis na checagem de comandos. Emoji como ⚠️ continuam normais.
 - **Argumentos de ferramentas MCP com caracteres invisíveis** são recusados antes da aprovação: o painel não mostraria o que iria para o servidor. Os valores de `enum` dos schemas passam pela mesma limpeza das descrições.
+- **Servidor MCP remoto podia travar a conexão para sempre**, respondendo a um aviso com um stream SSE sem fim, sem respeitar o tempo limite nem o Ctrl+C. Agora o corpo da resposta a avisos é descartado, os avisos têm tempo limite e a leitura de um pedido para assim que a resposta dele chega, mesmo que o servidor mantenha o stream aberto.
+- **A mensagem de erro de um servidor MCP ia ao modelo sem limite** (até 8 MB, com custo e risco de injeção). Agora tem até 2.000 caracteres, e erros de qualquer ferramenta respeitam o limite das saídas.
+- **A recusa de segredos nos argumentos MCP não pegava** uma linha `DB_PASSWORD=...`, um `.env` colado ou um JSON aninhado, porque conferia o JSON serializado. Agora confere cada texto, sozinho e junto da chave.
+- **A auditoria gravava valores de argumentos MCP** com nomes como `command` ou `path` (um SQL com CPF, por exemplo), contra o que a documentação promete. O evento `tool` de ferramentas MCP agora registra só o tamanho e o SHA-256 dos argumentos.
 - **Um timeout ou Ctrl+C numa chamada MCP derrubava a CLI** (rejeição sem tratamento), sem `task_end` na auditoria. Agora a chamada falha e a tarefa continua. Como segunda barreira, uma falha assíncrona inesperada vira aviso e evento `internal_error` na auditoria, em vez de encerrar a CLI.
+
+### Corrigido
+
+- Ferramentas MCP com parâmetros do tipo lista, objeto ou com mais de um tipo eram registradas, mas toda chamada a elas falhava na validação dos argumentos.
 
 ## [1.4.0] - 2026-10-25
 
