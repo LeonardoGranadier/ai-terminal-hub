@@ -235,3 +235,35 @@ describe("arquivos sensíveis", () => {
     assert.equal(evaluateCommand("git show HEAD:src/a.ts").allowed, true);
   });
 });
+
+describe("terceira revisão: logins das nuvens", () => {
+  it("pastas de login da AWS, do Google e de chaves ficam bloqueadas, mesmo com o ai-hub na pasta pessoal", () => {
+    for (const path of [
+      ".aws/sso/cache/abc123.json", ".aws/cli/cache/def.json", "/home/u/.config/gcloud/application_default_credentials.json",
+      "C:\\Users\\u\\AppData\\Roaming\\gcloud\\legacy_credentials\\a\\adc.json", ".azure/msal_token_cache.json",
+      ".kube/config.yaml", ".ssh/known_hosts.json", ".AWS./sso/cache/x.json"
+    ]) {
+      assert.equal(isSensitiveFile(path), true, path);
+    }
+
+    for (const path of ["src/gcloud/deploy.ts", "infra/aws/main.ts", "docs/ssh.md"]) {
+      assert.equal(isSensitiveFile(path), false, path);
+    }
+
+    assert.equal(evaluateCommand("git show HEAD:.aws/sso/cache/x.json").allowed, false);
+  });
+
+  it("credenciais da AWS em ini e tokens do Google em JSON são omitidos", () => {
+    const ini = "[default]\naws_access_key_id = AKIA-curta\naws_secret_access_key = " + "wJalrXUtnFEMI/K7MDENG/bPxRfiCY" + "EXAMPLEKEY" +
+      "\naws_session_token = " + "IQoJb3JpZ2luX2VjE" + "x".repeat(20);
+    const json = JSON.stringify({
+      refresh_token: "1//0" + "g".repeat(40),
+      Credentials: { SecretAccessKey: "abcdefgh" + "1".repeat(20), SessionToken: "IQoJ" + "y".repeat(30) }
+    });
+
+    for (const text of [ini, json]) {
+      const { text: safe } = redactSecrets(text);
+      assert.ok(!/wJalr|IQoJ|1\/\/0g|abcdefgh/.test(safe), safe);
+    }
+  });
+});

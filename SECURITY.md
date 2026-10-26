@@ -39,7 +39,7 @@ A chave de API vai apenas no cabeçalho de autenticação da requisição ao pro
 
 ### O que nunca é lido nem enviado
 
-- **Arquivos sensíveis, pelo nome:** `.env*`, `.npmrc`, `.git-credentials`, `.netrc`, `.pgpass`, `.htpasswd`, chaves SSH, `credentials.json`, `secrets.*`, contas de serviço e certificados (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`). Os nomes são reconhecidos sem diferenciar maiúsculas e minúsculas e com pontos ou espaços no fim, como o macOS e o Windows os tratam (`secret-scan.test.ts`).
+- **Arquivos sensíveis, pelo nome:** `.env*`, `.npmrc`, `.git-credentials`, `.netrc`, `.pgpass`, `.htpasswd`, chaves SSH, `credentials.json`, `secrets.*`, contas de serviço e certificados (`*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.jks`). Também tudo dentro das pastas de login das nuvens e de chaves (`.aws`, `.config/gcloud`, `.azure`, `.ssh`, `.gnupg`, `.kube`), onde o cache do SSO da AWS e o login do Google são `.json` comuns. Os nomes são reconhecidos sem diferenciar maiúsculas e minúsculas e com pontos ou espaços no fim, como o macOS e o Windows os tratam (`secret-scan.test.ts`).
 - **Conteúdo desses arquivos mesmo se versionados no Git:** eles são excluídos de `git diff`, `git log -p`, `git show` e `git ls-files`. O modelo recebe só o **nome** dos que estão versionados, para poder alertar o usuário (`secret-scan.test.ts`).
 - **Pastas fora do projeto:** caminhos absolutos, `..` e links simbólicos que saem do projeto são recusados. Quando o projeto é uma subpasta de um repositório maior, os comandos Git ficam restritos a ela (`git-safety.test.ts`).
 - **Arquivos fora do padrão:** só extensões de texto conhecidas são lidas, até `MAX_FILE_BYTES` (padrão de 100 KB).

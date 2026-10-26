@@ -48,14 +48,22 @@ export class VertexProvider implements AIProvider, ToolCallingProvider {
       client: () => {
         const { projectId, region, baseUrl } = vertexSettings();
 
-        // Projeto e região explícitos: o SDK não usa GEMINI_API_KEY nem GOOGLE_API_KEY.
-        return new GoogleGenAI({
-          vertexai: true,
-          project: projectId,
-          location: region,
-          httpOptions: { baseUrl },
-          ...options.gemini
-        });
+        // Projeto e região explícitos: o SDK não usa GEMINI_API_KEY nem GOOGLE_API_KEY. Ele avisa
+        // isso com console.debug, que sairia no meio da tela; a construção é síncrona.
+        const debug = console.debug;
+        console.debug = () => {};
+
+        try {
+          return new GoogleGenAI({
+            vertexai: true,
+            project: projectId,
+            location: region,
+            httpOptions: { baseUrl },
+            ...options.gemini
+          });
+        } finally {
+          console.debug = debug;
+        }
       }
     });
   }

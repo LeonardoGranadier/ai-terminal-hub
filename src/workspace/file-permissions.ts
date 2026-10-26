@@ -27,11 +27,25 @@ const blockedPatterns = [
   /\.(pem|key|p12|pfx|jks|keystore)$/
 ];
 
+// Pastas de login das nuvens e de chaves. Com o ai-hub aberto na pasta pessoal, o cache do
+// SSO da AWS (.aws/sso/cache/*.json) e o login do Google (.config/gcloud/*.json) seriam .json
+// comuns, com tokens dentro.
+const blockedDirs = new Set([".aws", ".azure", ".ssh", ".gnupg", ".kube"]);
+
+function inBlockedDir(filePath: string): boolean {
+  const segments = filePath.split(/[\\/]+/).map(segment => segment.toLowerCase().replace(/[. ]+$/, ""));
+
+  return segments.some((segment, index) =>
+    blockedDirs.has(segment) || (segment === "gcloud" && [".config", "roaming"].includes(segments[index - 1]))
+  );
+}
+
 const sensitiveGlobs = [
   ".env", ".env.*", ".envrc", ".npmrc", ".git-credentials", ".netrc", ".pgpass", ".htpasswd",
   "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "credentials", "credentials.json",
   "secret.*", "secrets.*", "service*account*.json", "client*secret*.json",
-  "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore"
+  "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore",
+  ".aws/**", ".azure/**", ".ssh/**", ".gnupg/**", ".kube/**", ".config/gcloud/**"
 ];
 
 // Mesmos arquivos como pathspecs de exclusão do git, para que diffs e logs não mostrem
@@ -68,7 +82,8 @@ export function maxFileBytes(): number {
 export function isSensitiveFile(filePath: string): boolean {
   // Pontos e espaços no fim são ignorados pelo Windows: "id_rsa." abre "id_rsa".
   const name = basename(filePath).toLowerCase().replace(/[. ]+$/, "");
-  return blockedNames.has(name) || name.startsWith(".env.") || blockedPatterns.some(pattern => pattern.test(name));
+  return blockedNames.has(name) || name.startsWith(".env.") || blockedPatterns.some(pattern => pattern.test(name)) ||
+    inBlockedDir(filePath);
 }
 
 export function isAllowedExtension(filePath: string): boolean {

@@ -20,7 +20,8 @@ const patterns: SecretPattern[] = [
   { kind: "chave AWS", regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
   // Chave de API do Bedrock: longa ("ABSK...") ou de curto prazo ("bedrock-api-key-...").
   { kind: "chave Bedrock", regex: /\b(?:ABSK[A-Za-z0-9+/=]{40,}|bedrock-api-key-[A-Za-z0-9+/=._-]{20,})/g },
-  { kind: "token Google", regex: /\bya29\.[A-Za-z0-9._-]{20,}/g },
+  // Token de acesso ("ya29.") e de renovação ("1//0") do login do Google.
+  { kind: "token Google", regex: /\b(?:ya29\.[A-Za-z0-9._-]{20,}|1\/\/0[A-Za-z0-9_-]{30,})/g },
   { kind: "token GitHub", regex: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})/g },
   { kind: "token npm", regex: /\bnpm_[A-Za-z0-9]{36}\b/g },
   { kind: "token Slack", regex: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
@@ -36,10 +37,16 @@ const patterns: SecretPattern[] = [
     regex: /^([+\- ]?\s*(?:\S+:\d+:\s*|\d+\s+)?(?:export\s+)?[A-Z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|APIKEY|PRIVATE_KEY|ACCESS_KEY)[A-Z0-9_]*\s*=\s*)(["']?)(?![0-9.]+(?:["'\s]|$)|(?:true|false)(?:["'\s]|$))([^\s"'$]{4,})/gm,
     valueGroup: 3
   },
+  // Arquivo de credenciais da AWS (formato ini, minúsculas): aws_secret_access_key = valor
+  {
+    kind: "variável sensível",
+    regex: /(\baws_(?:secret_access_key|session_token|security_token)\s*=\s*)(\S{8,})/gi,
+    valueGroup: 2
+  },
   // Atribuição em código/config com valor entre aspas: "password": "valor", apiKey = 'valor'
   {
     kind: "valor sensível",
-    regex: /((?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key)["']?\s*[:=]\s*)(["'`])([^\s"'`]{8,})(\2)/gi,
+    regex: /((?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|session[_-]?token|secret[_-]?access[_-]?key|client[_-]?secret|private[_-]?key)["']?\s*[:=]\s*)(["'`])([^\s"'`]{8,})(\2)/gi,
     valueGroup: 3
   }
 ];

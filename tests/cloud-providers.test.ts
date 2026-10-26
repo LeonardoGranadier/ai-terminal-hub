@@ -165,7 +165,15 @@ describe("Vertex AI", () => {
     provider.model = "gemini-3.8-flash";
 
     const usage: unknown[] = [];
-    const answer = await provider.chat([{ role: "user", content: "oi" }], undefined, value => usage.push(value));
+    const printed: unknown[] = [];
+    const debug = console.debug;
+    console.debug = (...args: unknown[]) => printed.push(args);
+    const answer = await provider.chat([{ role: "user", content: "oi" }], undefined, value => usage.push(value)).finally(() => {
+      console.debug = debug;
+    });
+
+    // O aviso do SDK sobre ignorar a GEMINI_API_KEY não aparece no meio da tela.
+    assert.deepEqual(printed, []);
 
     assert.equal(answer, "olá do gemini");
     const [request] = received;

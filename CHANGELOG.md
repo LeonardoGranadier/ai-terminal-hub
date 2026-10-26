@@ -10,6 +10,15 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 - **Chave `cloud` na política**, para a empresa fixar a região do Bedrock e o projeto e a região do Vertex (residência de dados). O `policy-check` mostra esses valores.
 - Credenciais da AWS, chaves do Bedrock e tokens do Google entram no filtro de segredos, e `AWS_BEARER_TOKEN_BEDROCK` não pode ser repassada a servidores MCP.
 
+### Segurança (terceira revisão)
+
+- **Pastas de login das nuvens e de chaves bloqueadas** (`.aws`, `.config/gcloud`, `.azure`, `.ssh`, `.gnupg`, `.kube`): com o `ai-hub` aberto na pasta pessoal, o agente conseguia ler o cache do SSO da AWS e o login do Google, que são `.json` comuns com tokens. Também ficam fora do `git_diff` e dos comandos `git` aprovados.
+- O filtro de segredos reconhece o arquivo de credenciais da AWS (`aws_secret_access_key = ...`), os tokens de renovação do Google (`1//0...`) e os campos `refresh_token`, `SessionToken` e `SecretAccessKey` em JSON.
+
+### Corrigido
+
+- Gemini pelo Vertex com `GEMINI_API_KEY` no `.env`: o SDK do Google imprimia, a cada pedido, um aviso em inglês no meio da tela.
+
 ### Alterado
 
 - **`@anthropic-ai/sdk` de 0.71 para 0.133**, exigido pelos SDKs do Bedrock e do Vertex. Versões novas instaladas só com publicação de pelo menos duas semanas.
