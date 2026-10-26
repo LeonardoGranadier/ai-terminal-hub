@@ -4,6 +4,8 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+## [1.5.0] - 2026-10-26
+
 ### Adicionado
 
 - **Claude pelo Amazon Bedrock e Claude e Gemini pelo Google Vertex AI** (provedores `bedrock` e `vertex`), com o login corporativo da nuvem em vez de chave de API: a cadeia padrão de credenciais da AWS (SSO, perfil, papel da máquina, chave do Bedrock) e as credenciais padrão do Google (`gcloud auth application-default login`, conta de serviço, identidade da máquina). Configuração: `BEDROCK_REGION`, `VERTEX_PROJECT_ID` e `VERTEX_REGION`. Usa os SDKs oficiais da Anthropic para as duas nuvens; o da AWS só é carregado quando o Bedrock é usado. Testado com servidores falsos locais; o teste com conta real ainda está pendente.
@@ -241,7 +243,8 @@ Primeira versão para uso em empresas.
 - **Container** (`Dockerfile`) com usuário sem privilégios, aceitando qualquer uid (`--user`) e a política montada como somente leitura.
 - **CI no GitHub Actions:** Linux a cada push; macOS e Windows em pull requests e sob demanda.
 
-[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.3...HEAD
+[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.3...v1.5.0
 [1.4.3]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.0...v1.4.1
