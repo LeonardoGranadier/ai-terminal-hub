@@ -34,11 +34,13 @@ try {
 
 config({ path: [userEnvPath(), legacyEnvPath], quiet: true });
 
-// node:sqlite ainda é experimental e avisaria no meio da abertura da CLI.
-// Só esse aviso é omitido; os demais seguem para o stderr como de costume.
+// node:sqlite ainda é experimental e avisaria no meio da abertura da CLI. O login do Google
+// (Vertex) avisa, fora do Google Cloud, que não achou o servidor de metadados da máquina; a
+// falta de credencial já aparece no erro do pedido. Só esses avisos são omitidos; os demais
+// seguem para o stderr como de costume.
 process.removeAllListeners("warning");
 process.on("warning", warning => {
-  if (warning.name === "ExperimentalWarning" && /SQLite/i.test(warning.message)) {
+  if ((warning.name === "ExperimentalWarning" && /SQLite/i.test(warning.message)) || warning.name === "MetadataLookupWarning") {
     return;
   }
 

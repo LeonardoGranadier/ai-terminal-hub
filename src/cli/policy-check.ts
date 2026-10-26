@@ -35,6 +35,17 @@ export function describePolicy(policy: Policy): string {
     lines.push(`  endereço ${provider}: ${url}`);
   }
 
+  const fromUser = "a do .env do usuário";
+  const { bedrock, vertex } = policy.cloud;
+
+  if (bedrock) {
+    lines.push(`  bedrock: região ${bedrock.region ?? fromUser}`);
+  }
+
+  if (vertex) {
+    lines.push(`  vertex: projeto ${vertex.projectId ?? fromUser}, região ${vertex.region ?? "a do .env do usuário (padrão global)"}`);
+  }
+
   lines.push(
     `Comandos:         ${policy.runCommand ? "permitidos, com aprovação" : "desligados (runCommand: false)"}`,
     `Auditoria:        ${policy.auditLog ?? "desligada"}`,

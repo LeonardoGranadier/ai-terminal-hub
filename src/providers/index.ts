@@ -7,6 +7,8 @@ import { AnthropicProvider } from "./anthropic.js";
 import { GeminiProvider } from "./gemini.js";
 import { GrokProvider } from "./grok.js";
 import { DeepSeekProvider } from "./deepseek.js";
+import { BedrockProvider } from "./bedrock.js";
+import { VertexProvider } from "./vertex.js";
 
 function buildProvider(name: ProviderName): AIProvider {
   switch (name) {
@@ -24,6 +26,12 @@ function buildProvider(name: ProviderName): AIProvider {
 
     case "deepseek":
       return new DeepSeekProvider();
+
+    case "bedrock":
+      return new BedrockProvider();
+
+    case "vertex":
+      return new VertexProvider();
   }
 }
 

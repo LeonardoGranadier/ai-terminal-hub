@@ -118,7 +118,7 @@ Leia esta seção antes de aprovar o uso.
 5. **O código lido vai ao provedor.** Os trechos que o modelo lê saem da máquina, e essa é a natureza da ferramenta. A escolha do provedor e do contrato (retenção zero de dados, região) é decisão da empresa, aplicada pela política.
 6. **Prompt injection não é eliminado, só contido.** Um modelo influenciado pode propor ações ruins ou dar respostas enganosas. O que impede o dano é a aprovação humana, a lista de comandos e os bloqueios de arquivos. Um usuário que aprova sem ler anula a proteção.
 7. **O histórico local não é criptografado pela ferramenta.** Ele depende das permissões da pasta do usuário e da criptografia de disco da máquina.
-8. **AWS Bedrock e Google Vertex não são suportados.** Gateways compatíveis com a API da OpenAI ou da Anthropic funcionam via `baseUrls`.
+8. **AWS Bedrock e Google Vertex AI ainda não foram validados com conta real.** Os provedores `bedrock` e `vertex` usam o login da nuvem (credenciais padrão da AWS e do Google) e foram testados com servidores falsos locais, que conferem endereço, assinatura e formato dos pedidos. Faça um teste com a conta da empresa antes de distribuir. Gateways compatíveis com a API da OpenAI ou da Anthropic funcionam via `baseUrls`.
 9. **Um servidor MCP local roda sem sandbox, com os privilégios do usuário.** Ele sobe numa pasta vazia e só do usuário (`mcp-servidores`, na pasta de configuração da CLI), nunca no projeto aberto, para que `npx`, caminhos relativos ou `python -m` não executem código do repositório (`cli-interface.test.ts`). Ele é um programa como qualquer outro: cadastrar um servidor na política equivale a instalá-lo nas máquinas. O que a ferramenta controla é o que o agente pede a ele (com aprovação) e o que ele recebe de ambiente, não o que ele faz por conta própria. Prefira servidores remotos internos, mantidos pela empresa.
 10. **Cores na saída de comandos:** a CLI tira o texto oculto e as cores de fundo, mas mantém as cores de texto. Um script ainda pode imprimir texto da mesma cor do fundo do seu terminal, o que não dá para detectar. O que vai ao modelo é a saída como o comando a produziu.
 11. **O resultado de uma ferramenta MCP vai ao modelo.** Ele passa pelo filtro de segredos e pelo limite de tamanho, como as demais ferramentas, mas o conteúdo é o que o servidor devolveu. O efeito de uma ferramenta MCP (criar uma issue, alterar um registro) fica fora do workspace, e o `/undo` não o desfaz.
@@ -136,7 +136,7 @@ Leia esta seção antes de aprovar o uso.
 
 ## 8. Dependências
 
-As dependências de execução são poucas: os SDKs oficiais da OpenAI, da Anthropic e do Google, `chalk` e `dotenv`. O cliente MCP é próprio, sem dependência nova; o SDK oficial do MCP é só dependência de desenvolvimento, usado para subir servidores de referência nos testes. O SQLite é o embutido no Node.js (22.5 ou superior). Rode `npm audit --omit=dev` a cada atualização.
+As dependências de execução são poucas: os SDKs oficiais da OpenAI, da Anthropic (inclusive os do Bedrock e do Vertex) e do Google, `chalk` e `dotenv`. O SDK do Bedrock traz o SDK da AWS para a cadeia de credenciais (cerca de 150 pacotes, todos da AWS, Apache-2.0); ele só é carregado quando o Bedrock é usado. O cliente MCP é próprio, sem dependência nova; o SDK oficial do MCP é só dependência de desenvolvimento, usado para subir servidores de referência nos testes. O SQLite é o embutido no Node.js (22.5 ou superior). Rode `npm audit --omit=dev` a cada atualização.
 
 ## 9. Como reportar uma vulnerabilidade
 

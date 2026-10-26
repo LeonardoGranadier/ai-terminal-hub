@@ -27,6 +27,13 @@ export interface Policy {
   // Servidores MCP que o agente pode usar, por nome; null: MCP desligado. Só a política
   // cadastra servidores: o usuário não adiciona nenhum.
   mcp: Record<string, McpServerPolicy> | null;
+  // Região do Bedrock e projeto/região do Vertex fixados pela empresa (residência de dados).
+  cloud: CloudPolicy;
+}
+
+export interface CloudPolicy {
+  bedrock?: { region?: string };
+  vertex?: { projectId?: string; region?: string };
 }
 
 // Um servidor MCP: local (command, processo filho) ou remoto (url, HTTPS).
@@ -53,7 +60,7 @@ export interface CostLimits {
 const costLimitKeys = ["dailyUsd", "monthlyUsd", "taskUsd"] as const;
 
 export const NO_POLICY: Policy = {
-  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, auditLog: null, retentionDays: null, costLimits: {}, mcp: null
+  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, auditLog: null, retentionDays: null, costLimits: {}, mcp: null, cloud: {}
 };
 
 // Nome do servidor: entra no nome das ferramentas (mcp__servidor__ferramenta), que os
@@ -67,9 +74,15 @@ const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
 export function isProtectedEnv(name: string): boolean {
   const upper = name.toUpperCase();
   return upper.startsWith("AI_HUB_") || [
-    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "XAI_API_KEY", "GROK_API_KEY", "DEEPSEEK_API_KEY"
+    "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "XAI_API_KEY", "GROK_API_KEY", "DEEPSEEK_API_KEY",
+    "AWS_BEARER_TOKEN_BEDROCK"
   ].includes(upper);
 }
+
+// Região da AWS ou do Google Cloud ("us-east-1", "europe-west4", "global", "us", "eu").
+export const CLOUD_REGION = /^[a-z][a-z0-9-]{0,30}[a-z0-9]$/;
+// ID de projeto do Google Cloud: 6 a 30 caracteres, minúsculas, números e "-".
+export const GCP_PROJECT_ID = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
 
 export function systemPolicyPath(
   platform: NodeJS.Platform = process.platform,
@@ -86,7 +99,7 @@ export function systemPolicyPath(
   return "/etc/ai-hub/policy.json";
 }
 
-const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "auditLog", "retentionDays", "costLimits", "mcp"]);
+const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "auditLog", "retentionDays", "costLimits", "mcp", "cloud"]);
 
 // Valida com rigor: uma política com erro de digitação não pode virar "sem restrições".
 export function parsePolicy(text: string, source: string): Policy {
@@ -117,7 +130,7 @@ export function parsePolicy(text: string, source: string): Policy {
     fail("versão não suportada (use \"version\": 1).");
   }
 
-  const policy: Policy = { ...NO_POLICY, sources: [source], models: {}, baseUrls: {}, costLimits: {}, mcp: null };
+  const policy: Policy = { ...NO_POLICY, sources: [source], models: {}, baseUrls: {}, costLimits: {}, mcp: null, cloud: {} };
 
   if (data.providers !== undefined) {
     if (!Array.isArray(data.providers) || data.providers.length === 0) {
@@ -191,7 +204,45 @@ export function parsePolicy(text: string, source: string): Policy {
     policy.mcp = parseMcp(data.mcp, fail);
   }
 
+  if (data.cloud !== undefined) {
+    policy.cloud = parseCloud(data.cloud, fail);
+  }
+
   return policy;
+}
+
+const cloudKeys: Record<keyof CloudPolicy, string[]> = { bedrock: ["region"], vertex: ["projectId", "region"] };
+
+function parseCloud(value: unknown, fail: (message: string) => never): CloudPolicy {
+  const cloud: CloudPolicy = {};
+
+  for (const [platform, raw] of Object.entries(objectField(value, "cloud", fail))) {
+    const accepted = cloudKeys[platform as keyof CloudPolicy];
+
+    if (!accepted) {
+      fail(`chave desconhecida "cloud.${platform}". Aceitas: ${Object.keys(cloudKeys).join(", ")}.`);
+    }
+
+    const settings: Record<string, string> = {};
+
+    for (const [key, setting] of Object.entries(objectField(raw, `cloud.${platform}`, fail))) {
+      if (!accepted.includes(key)) {
+        fail(`chave desconhecida "cloud.${platform}.${key}". Aceitas: ${accepted.join(", ")}.`);
+      }
+
+      const pattern = key === "projectId" ? GCP_PROJECT_ID : CLOUD_REGION;
+
+      if (typeof setting !== "string" || !pattern.test(setting)) {
+        fail(`"cloud.${platform}.${key}" inválido: ${key === "projectId" ? "use o ID do projeto (ex.: minha-empresa-ia)" : "use o nome da região (ex.: us-east-1, europe-west4, global)"}.`);
+      }
+
+      settings[key] = setting as string;
+    }
+
+    cloud[platform as keyof CloudPolicy] = settings;
+  }
+
+  return cloud;
 }
 
 const mcpServerKeys = new Set(["command", "args", "env", "url", "headersFromEnv", "tools", "autoApprove"]);
@@ -399,7 +450,8 @@ export function mergePolicies(policies: Policy[]): Policy {
       auditLog: merged.auditLog ?? next.auditLog,
       retentionDays: minDefined(merged.retentionDays, next.retentionDays),
       costLimits: mergeCostLimits(merged.costLimits, next.costLimits),
-      mcp: merged.sources.length === 0 ? next.mcp : mergeMcp(merged, next)
+      mcp: merged.sources.length === 0 ? next.mcp : mergeMcp(merged, next),
+      cloud: mergeCloud(merged, next)
     };
   }, NO_POLICY);
 }
@@ -442,6 +494,29 @@ function mergeMcp(merged: Policy, next: Policy): Record<string, McpServerPolicy>
   }
 
   return servers;
+}
+
+// Região e projeto não têm "lado mais restrito": valores diferentes são conflito.
+function mergeCloud(merged: Policy, next: Policy): CloudPolicy {
+  const cloud: CloudPolicy = { bedrock: { ...merged.cloud.bedrock }, vertex: { ...merged.cloud.vertex } };
+
+  for (const platform of ["bedrock", "vertex"] as const) {
+    const target: Record<string, string> = cloud[platform] ?? {};
+
+    for (const [key, value] of Object.entries(next.cloud[platform] ?? {})) {
+      if (target[key] !== undefined && target[key] !== value) {
+        throw new Error(`Políticas em conflito: "cloud.${platform}.${key}" diferente (${merged.sources.join(", ")} e ${next.sources.join(", ")}).`);
+      }
+
+      target[key] = value;
+    }
+
+    if (Object.keys(target).length === 0) {
+      delete cloud[platform];
+    }
+  }
+
+  return cloud;
 }
 
 function mergeCostLimits(a: CostLimits, b: CostLimits): CostLimits {

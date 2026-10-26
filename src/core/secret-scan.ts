@@ -18,6 +18,9 @@ const patterns: SecretPattern[] = [
   { kind: "chave xAI", regex: /\bxai-[A-Za-z0-9]{20,}/g },
   { kind: "chave Google", regex: /\bAIza[0-9A-Za-z_-]{35}/g },
   { kind: "chave AWS", regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
+  // Chave de API do Bedrock: longa ("ABSK...") ou de curto prazo ("bedrock-api-key-...").
+  { kind: "chave Bedrock", regex: /\b(?:ABSK[A-Za-z0-9+/=]{40,}|bedrock-api-key-[A-Za-z0-9+/=._-]{20,})/g },
+  { kind: "token Google", regex: /\bya29\.[A-Za-z0-9._-]{20,}/g },
   { kind: "token GitHub", regex: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})/g },
   { kind: "token npm", regex: /\bnpm_[A-Za-z0-9]{36}\b/g },
   { kind: "token Slack", regex: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },

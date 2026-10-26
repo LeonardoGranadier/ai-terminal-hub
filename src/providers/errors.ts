@@ -160,6 +160,9 @@ export function redact(text: string): string {
     .replace(/sk-[A-Za-z0-9_-]{8,}/g, "sk-***")
     .replace(/AIza[0-9A-Za-z_-]{10,}/g, "AIza***")
     .replace(/xai-[A-Za-z0-9]{8,}/g, "xai-***")
+    .replace(/\b(AKIA|ASIA)[0-9A-Z]{16}\b/g, "$1***")
+    .replace(/\b(ABSK|bedrock-api-key-)[A-Za-z0-9+/=._-]{12,}/g, "$1***")
+    .replace(/\bya29\.[A-Za-z0-9._-]+/g, "ya29.***")
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer ***");
 }
 

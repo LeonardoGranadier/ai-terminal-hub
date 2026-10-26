@@ -25,7 +25,9 @@
     "prepublishOnly": "npm run check && npm test && npm run build"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.71.0",
+    "@anthropic-ai/bedrock-sdk": "^0.34.4",
+    "@anthropic-ai/sdk": "^0.133.0",
+    "@anthropic-ai/vertex-sdk": "^0.20.4",
     "@google/genai": "^1.0.0",
     "chalk": "^6.0.1",
     "dotenv": "^17.0.0",

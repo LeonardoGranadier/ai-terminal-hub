@@ -4,6 +4,20 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Claude pelo Amazon Bedrock e Claude e Gemini pelo Google Vertex AI** (provedores `bedrock` e `vertex`), com o login corporativo da nuvem em vez de chave de API: a cadeia padrão de credenciais da AWS (SSO, perfil, papel da máquina, chave do Bedrock) e as credenciais padrão do Google (`gcloud auth application-default login`, conta de serviço, identidade da máquina). Configuração: `BEDROCK_REGION`, `VERTEX_PROJECT_ID` e `VERTEX_REGION`. Usa os SDKs oficiais da Anthropic para as duas nuvens; o da AWS só é carregado quando o Bedrock é usado. Testado com servidores falsos locais; o teste com conta real ainda está pendente.
+- **Chave `cloud` na política**, para a empresa fixar a região do Bedrock e o projeto e a região do Vertex (residência de dados). O `policy-check` mostra esses valores.
+- Credenciais da AWS, chaves do Bedrock e tokens do Google entram no filtro de segredos, e `AWS_BEARER_TOKEN_BEDROCK` não pode ser repassada a servidores MCP.
+
+### Alterado
+
+- **`@anthropic-ai/sdk` de 0.71 para 0.133**, exigido pelos SDKs do Bedrock e do Vertex. Versões novas instaladas só com publicação de pelo menos duas semanas.
+
+### Atenção
+
+- A política aceita os provedores `bedrock` e `vertex` e a chave `cloud`. Uma versão anterior não abre com elas: atualize a CLI em todas as máquinas antes de distribuir uma política que as use.
+
 ## [1.4.3] - 2026-10-25
 
 Correções de uma segunda revisão de segurança, realce de sintaxe e melhorias na entrada por pipe e no MCP do Windows. **Recomendado atualizar.**

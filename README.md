@@ -121,8 +121,10 @@ O arquivo fica na pasta do usuário (veja Instalação). Variáveis definidas no
 | Variável | Descrição |
 |---|---|
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY` | Chaves. Só os provedores com chave ficam disponíveis. |
-| `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `GEMINI_MODEL`, `XAI_MODEL`, `DEEPSEEK_MODEL` | Modelo padrão de cada provedor. |
-| `OPENAI_MODELS`, `ANTHROPIC_MODELS`, `GEMINI_MODELS`, `XAI_MODELS`, `DEEPSEEK_MODELS` | Lista de modelos, separados por vírgula, para `/models` e `/use`. Para o Grok, `GROK_MODEL` e `GROK_MODELS` também são aceitos. |
+| `BEDROCK_REGION` | Região da AWS para o Claude pelo Amazon Bedrock (ex.: `us-east-1`). Com ela, o provedor `bedrock` fica disponível, com o login da AWS da máquina (veja [AWS Bedrock e Google Vertex AI](#aws-bedrock-e-google-vertex-ai)). |
+| `VERTEX_PROJECT_ID`, `VERTEX_REGION` | ID do projeto do Google Cloud e região do Vertex AI (padrão: `global`; também `us`, `eu` ou uma região como `europe-west4`). Com o projeto, o provedor `vertex` fica disponível, com o login do Google. |
+| `OPENAI_MODEL`, `ANTHROPIC_MODEL`, `GEMINI_MODEL`, `XAI_MODEL`, `DEEPSEEK_MODEL`, `BEDROCK_MODEL`, `VERTEX_MODEL` | Modelo padrão de cada provedor. |
+| `OPENAI_MODELS`, `ANTHROPIC_MODELS`, `GEMINI_MODELS`, `XAI_MODELS`, `DEEPSEEK_MODELS`, `BEDROCK_MODELS`, `VERTEX_MODELS` | Lista de modelos, separados por vírgula, para `/models` e `/use`. Para o Grok, `GROK_MODEL` e `GROK_MODELS` também são aceitos. |
 | `ANTHROPIC_EFFORT` | Esforço de raciocínio do Claude (padrão: `medium`). Quanto maior, mais o modelo pensa: melhor em tarefas difíceis, porém mais lento e caro, porque o raciocínio é cobrado como saída. Também pode ser trocado na sessão com `/effort`. |
 | `MAX_AGENT_STEPS` | Etapas por tarefa do agente antes de perguntar se deve continuar (padrão: 15). Cada "sim" libera mais 15. |
 | `AGENT_CONTEXT_CHARS` | Tamanho do histórico de uma tarefa, em caracteres, a partir do qual os resultados e argumentos longos antigos de ferramentas são compactados, se isso economizar ao menos 25% desse valor (padrão: 120000). |
@@ -137,7 +139,7 @@ O arquivo fica na pasta do usuário (veja Instalação). Variáveis definidas no
 | `AI_HUB_TERMINAL_BG` | Com `0`, a CLI não troca o fundo da janela do terminal. Por padrão, num terminal interativo com cores, o fundo fica no tom da interface enquanto a CLI está aberta e volta à cor do seu perfil ao sair (o que já está no histórico de rolagem fica como foi desenhado). |
 | `AI_HUB_ASCII` | Com `0`, força as bordas e os símbolos Unicode, para um terminal moderno que a detecção automática não reconhece. Com `1`, a interface usa só caracteres ASCII (`+`, `-`, `|`, `>`) em vez das bordas de caixa e símbolos. É o padrão automático no console antigo do Windows (fora do Windows Terminal e do VS Code) e com `TERM=dumb`. Cores seguem o padrão `NO_COLOR`. |
 
-Os preços usados no custo estimado ficam em `src/config/pricing.ts`. São os preços públicos consultados em 21/10/2026, e o arquivo indica a fonte de cada um. A estimativa considera o cache de entrada informado pelo provedor, mas não outros descontos. No DeepSeek, usa o preço de pico, que é o mais alto. Modelos sem preço cadastrado mostram só os tokens.
+Os preços usados no custo estimado ficam em `src/config/pricing.ts`. São os preços públicos consultados em 21/10/2026, e o arquivo indica a fonte de cada um. A estimativa considera o cache de entrada informado pelo provedor, mas não outros descontos. No DeepSeek, usa o preço de pico, que é o mais alto. No Bedrock e no Vertex, sem preço próprio cadastrado, usa o preço do mesmo modelo na Anthropic ou no Google: endpoints regionais podem custar mais, e contratos com a nuvem costumam ter desconto. Modelos sem preço cadastrado mostram só os tokens.
 
 ## Segurança
 
@@ -174,6 +176,8 @@ O AI Terminal Hub não tem servidor próprio nem telemetria. A única comunicaç
 - O que o próprio modelo escreveu nas chamadas de ferramentas, como o conteúdo de uma edição proposta.
 
 Não vão para o provedor: o `.env` e os demais arquivos sensíveis, nem o conteúdo de pastas fora do workspace. A sua chave vai apenas no cabeçalho de autenticação da API do próprio provedor.
+
+Com `bedrock` ou `vertex`, o provedor é a nuvem da empresa: os pedidos vão para a AWS ou para o Google Cloud, na região configurada, e não para a Anthropic ou para a API pública do Gemini. A autenticação é a da conta da nuvem (assinatura da AWS ou token do Google), nunca uma chave de API da Anthropic ou do Gemini.
 
 Cada provedor tem regras próprias sobre retenção e uso dos dados enviados pela API. Consulte as de quem você usa.
 
@@ -244,6 +248,8 @@ Estrutura de `src/`:
 | Anthropic (`claude-opus-5-5`) | ✅ | ✅ |
 | Gemini (`gemini-3.8-flash`) | ✅ | ✅ |
 | Grok (`grok-4.7`) | ✅ | ✅ |
+| Bedrock (`anthropic.claude-opus-5-5`) | ✅ | ❌ só com servidor falso local |
+| Vertex AI (`claude-opus-5-5`, `gemini-3.8-flash`) | ✅ | ❌ só com servidor falso local |
 
 ## Limitações conhecidas
 
@@ -288,7 +294,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 
 - **`providers`**: só esses aparecem e podem ser escolhidos. Os demais aparecem em `/models` como "bloqueado pela política".
 - **`models`**: lista fechada por provedor. Ela substitui a do `.env`, e um modelo fora dela é recusado no `/use`, no `/resume` e antes de cada chamada à API.
-- **`baseUrls`**: endereço da API por provedor, com HTTPS obrigatório (HTTP só para `localhost`). Vale mais que `OPENAI_BASE_URL`, `DEEPSEEK_BASE_URL` e similares do usuário. Serve para a API oficial, que costuma ter contrato empresarial e retenção zero de dados, ou para um gateway compatível com a API do provedor, como LiteLLM, Portkey ou um proxy interno com auditoria. AWS Bedrock e Google Vertex usam autenticação própria e ainda não são suportados.
+- **`baseUrls`**: endereço da API por provedor, com HTTPS obrigatório (HTTP só para `localhost`). Vale mais que `OPENAI_BASE_URL`, `DEEPSEEK_BASE_URL` e similares do usuário. Serve para a API oficial, que costuma ter contrato empresarial e retenção zero de dados, ou para um gateway compatível com a API do provedor, como LiteLLM, Portkey ou um proxy interno com auditoria. Em `bedrock`, é o endereço completo do endpoint (por exemplo, um endpoint privado da VPC terminando em `/anthropic`); em `vertex`, a raiz do serviço, sem a versão da API (por exemplo, `https://aiplatform.googleapis.com`).
 - **`runCommand: false`**: o agente não recebe a ferramenta `run_command`. Ele continua lendo e editando, sempre com aprovação, e informa ao usuário quais comandos rodar.
 - **`auditLog`**: arquivo JSONL de auditoria, um evento por linha, para o coletor da empresa (Splunk, Elastic, Datadog…) ler. `{user}` vira o nome do usuário do sistema e `~` a pasta pessoal. Cada linha traz data, usuário, máquina, workspace, versão e um identificador da sessão. Os eventos são:
   - `session_start`, com as políticas aplicadas;
@@ -309,10 +315,25 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
   - `autoApprove`: as que rodam sem perguntar. **Todas as outras pedem aprovação a cada chamada**, mostrando servidor, ferramenta e argumentos completos.
 
   Os servidores sobem na primeira tarefa que precisar deles, e `/mcp` mostra o estado de cada um. As descrições das ferramentas chegam ao modelo marcadas como externas e não confiáveis. Se um servidor trocar a definição de uma ferramenta depois da primeira vez, ela é bloqueada até a CLI reabrir. Argumentos que pareçam conter segredos são recusados antes de sair da máquina. O servidor não consegue usar o modelo, perguntar nada ao usuário nem ler pastas por conta própria: esses pedidos são recusados. Imagens e áudio nos resultados não vão ao modelo. No Windows, `npx` e `npm` funcionam como `command` (a CLI os roda pelo próprio Node, sem shell); outros scripts `.cmd` e `.bat` não rodam sem shell, então aponte para o executável do servidor (por exemplo, `node` com o caminho do script).
+- **`cloud`**: região e projeto das nuvens, que valem mais que os do `.env` do usuário. Serve para manter os dados numa região (residência de dados) e na conta da empresa: `{"bedrock": {"region": "eu-central-1"}, "vertex": {"projectId": "empresa-ia-prod", "region": "eu"}}`. Duas políticas com valores diferentes impedem a CLI de abrir. Veja [AWS Bedrock e Google Vertex AI](#aws-bedrock-e-google-vertex-ai).
 - **Chaves ausentes deixam tudo liberado.** Uma política com erro (JSON inválido, chave desconhecida, provedor inexistente) impede a CLI de abrir, para que um erro de digitação não desligue as regras.
 - **Política adicional:** a variável `AI_HUB_POLICY` aponta para uma política extra, por exemplo de um projeto. Ela é combinada com a do sistema pelo lado mais restrito: só consegue apertar as regras, nunca afrouxar.
 - **Na abertura**, a CLI mostra qual política está valendo.
 - **Antes de distribuir**, valide a política com `ai-hub policy-check politica.json`: ele mostra o que ela libera (provedores, modelos, endereços, comandos, auditoria, limites e servidores MCP) ou o erro que impediria a CLI de abrir, com código de saída 1. Sem arquivo, `ai-hub policy-check` mostra a política que vale na máquina.
+
+### AWS Bedrock e Google Vertex AI
+
+Muitas empresas só liberam IA pela própria conta de nuvem. Os provedores `bedrock` e `vertex` usam o login corporativo da nuvem, sem chave de API, e a cobrança vem na fatura da AWS ou do Google. Com `"providers": ["bedrock"]` na política, por exemplo, o Claude só funciona pela conta da AWS da empresa.
+
+**Bedrock (Claude):** defina `BEDROCK_REGION` (ou `cloud.bedrock.region` na política). As credenciais vêm da cadeia padrão da AWS, na ordem do SDK oficial: a chave de API do Bedrock (`AWS_BEARER_TOKEN_BEDROCK`), as variáveis `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, o perfil (`AWS_PROFILE`, inclusive SSO: `aws sso login`) e o papel da máquina ou do container. Os modelos usam o ID do Bedrock, como `anthropic.claude-opus-5-5`. A CLI usa o endpoint do Bedrock com a API de mensagens do Claude (`bedrock-mantle.<região>.api.aws`), com o mesmo raciocínio, cache e ferramentas da API da Anthropic. A conta precisa de acesso ao modelo liberado no console do Bedrock.
+
+**Vertex AI (Claude e Gemini):** defina `VERTEX_PROJECT_ID` (ou `cloud.vertex.projectId`) e, se quiser, `VERTEX_REGION` (padrão `global`). As credenciais são as padrão do Google: `gcloud auth application-default login`, uma conta de serviço em `GOOGLE_APPLICATION_CREDENTIALS` ou a identidade da máquina no Google Cloud. Os modelos usam o ID de cada um, como `claude-opus-5-5` ou `gemini-3.8-flash`, e o projeto precisa ter o modelo habilitado no Model Garden.
+
+- O endereço é sempre calculado pela região, ou vem de `baseUrls` na política. Variáveis dos SDKs que mudariam o destino, como `ANTHROPIC_BEDROCK_MANTLE_BASE_URL`, `ANTHROPIC_VERTEX_BASE_URL` e `GOOGLE_VERTEX_BASE_URL`, são ignoradas.
+- O Vertex nunca usa `GEMINI_API_KEY` nem `GOOGLE_API_KEY`, e o Bedrock nunca envia `ANTHROPIC_API_KEY`: a credencial é sempre a da nuvem.
+- `AWS_BEARER_TOKEN_BEDROCK` não pode ser repassada a servidores MCP, como as demais chaves de IA.
+- Sem credencial, a mensagem diz o que fazer (`aws sso login`, `gcloud auth application-default login`).
+- **Validação:** os dois provedores foram testados com servidores falsos locais, que conferem endereço, assinatura da AWS, token do Google e formato dos pedidos. Ainda não foram testados com uma conta real; faça um teste com a conta da empresa antes de distribuir.
 
 ### Distribuição na empresa
 

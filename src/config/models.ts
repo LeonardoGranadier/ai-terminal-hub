@@ -3,14 +3,18 @@ export type ProviderName =
   | "anthropic"
   | "gemini"
   | "grok"
-  | "deepseek";
+  | "deepseek"
+  | "bedrock"
+  | "vertex";
 
 export const providerNames: ProviderName[] = [
   "openai",
   "anthropic",
   "gemini",
   "grok",
-  "deepseek"
+  "deepseek",
+  "bedrock",
+  "vertex"
 ];
 
 export const models: Record<ProviderName, string> = {
@@ -21,7 +25,11 @@ export const models: Record<ProviderName, string> = {
     process.env.GEMINI_MODEL || "gemini-3.8-flash",
   grok: process.env.XAI_MODEL || "grok-4.7",
   deepseek:
-    process.env.DEEPSEEK_MODEL || "deepseek-flash"
+    process.env.DEEPSEEK_MODEL || "deepseek-flash",
+  // Claude pela AWS (Bedrock): IDs com o prefixo "anthropic.".
+  bedrock: process.env.BEDROCK_MODEL || "anthropic.claude-opus-5-5",
+  // Google Cloud (Vertex AI): Claude e Gemini pelos IDs de cada um.
+  vertex: process.env.VERTEX_MODEL || "claude-opus-5-5"
 };
 
 // Variáveis lidas por provedor, em ordem de prioridade.
@@ -31,7 +39,9 @@ const modelEnvironmentKeys: Record<ProviderName, string[]> = {
   anthropic: ["ANTHROPIC_MODELS"],
   gemini: ["GEMINI_MODELS"],
   grok: ["XAI_MODELS", "GROK_MODELS"],
-  deepseek: ["DEEPSEEK_MODELS"]
+  deepseek: ["DEEPSEEK_MODELS"],
+  bedrock: ["BEDROCK_MODELS"],
+  vertex: ["VERTEX_MODELS"]
 };
 
 const defaultModelKeys: Record<ProviderName, string[]> = {
@@ -39,7 +49,9 @@ const defaultModelKeys: Record<ProviderName, string[]> = {
   anthropic: ["ANTHROPIC_MODEL"],
   gemini: ["GEMINI_MODEL"],
   grok: ["XAI_MODEL", "GROK_MODEL"],
-  deepseek: ["DEEPSEEK_MODEL"]
+  deepseek: ["DEEPSEEK_MODEL"],
+  bedrock: ["BEDROCK_MODEL"],
+  vertex: ["VERTEX_MODEL"]
 };
 
 export function getConfiguredModels(

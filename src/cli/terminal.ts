@@ -59,6 +59,7 @@ import { readProjectFile } from "../tools/read-file.js";
 import { hashContent } from "../tools/edit-file.js";
 import { formatCosts, formatHelp, formatMcp, formatStats, formatUsage } from "./reports.js";
 import { loadSettings } from "../config/settings.js";
+import { isCloudConfigured } from "../config/cloud.js";
 import { getPolicy, hasCostLimits, isModelAllowed, isProviderAllowed, loadPolicy, minDefined, modelsFor, setPolicy } from "../config/policy.js";
 import { purgedCount, purgeOlderThan } from "../database/retention.js";
 import { estimateSpend, recordSpend, spentSince } from "../database/spend.js";
@@ -98,13 +99,23 @@ import {
   printFileList
 } from "./renderer.js";
 
+// O que configurar no .env para usar cada provedor: a chave de API ou, nas nuvens da empresa,
+// a região (Bedrock) e o projeto (Vertex); as credenciais vêm do login da AWS ou do Google.
 const keys: Record<ProviderName, string> = {
   openai: "OPENAI_API_KEY",
   anthropic: "ANTHROPIC_API_KEY",
   gemini: "GEMINI_API_KEY",
   grok: "XAI_API_KEY",
-  deepseek: "DEEPSEEK_API_KEY"
+  deepseek: "DEEPSEEK_API_KEY",
+  bedrock: "BEDROCK_REGION",
+  vertex: "VERTEX_PROJECT_ID"
 };
+
+function isConfigured(name: ProviderName): boolean {
+  return name === "bedrock" || name === "vertex"
+    ? isCloudConfigured(name)
+    : Boolean(process.env[keys[name]]?.trim());
+}
 
 const aliases: Record<string, ProviderName> = {
   gpt: "openai",
@@ -115,7 +126,11 @@ const aliases: Record<string, ProviderName> = {
   gemini: "gemini",
   grok: "grok",
   xai: "grok",
-  deepseek: "deepseek"
+  deepseek: "deepseek",
+  bedrock: "bedrock",
+  aws: "bedrock",
+  vertex: "vertex",
+  gcp: "vertex"
 };
 
 function resolveProvider(
@@ -583,7 +598,7 @@ export async function startTerminal(): Promise<void> {
 
   const headerTitle = `AI Hub ${appVersion()}`;
   const available = providerNames.filter(
-    name => Boolean(process.env[keys[name]]?.trim()) && isProviderAllowed(name)
+    name => isConfigured(name) && isProviderAllowed(name)
   );
 
   if (available.length === 0) {
@@ -1299,7 +1314,7 @@ export async function startTerminal(): Promise<void> {
                 ? chalk.gray("(bloqueado pela política)")
                 : available.includes(name)
                   ? chalk.green("✓")
-                  : chalk.gray("(sem chave)"))
+                  : chalk.gray(`(sem ${keys[name]})`))
             );
           });
 

@@ -30,9 +30,27 @@ const AGENT_MAX_TOKENS = 64_000;
 const BINDING_BETA = "thinking-binding-controls-2026-08-01";
 const UPDATES_BETA = "thinking-display-updates-2026-08-18";
 
+// Cliente com a API de mensagens do Claude: o da Anthropic ou o de uma nuvem (Bedrock, Vertex),
+// que aceitam o mesmo pedido.
+export type ClaudeClient = { messages: Pick<Anthropic["messages"], "stream"> };
+
+export interface AnthropicOptions {
+  // Assíncrono: o SDK de uma nuvem só é carregado quando ela é usada.
+  client?: () => ClaudeClient | Promise<ClaudeClient>;
+}
+
 export class AnthropicProvider implements AIProvider, ToolCallingProvider {
   name = "Claude";
   model = models.anthropic;
+
+  constructor(private readonly options: AnthropicOptions = {}) {}
+
+  private async client(): Promise<ClaudeClient> {
+    return await this.options.client?.() ?? new Anthropic({
+      apiKey: process.env.ANTHROPIC_API_KEY,
+      ...gatewayOption("anthropic")
+    });
+  }
 
   async chat(
     messages: ChatMessage[],
@@ -40,10 +58,7 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
     onUsage?: UsageHandler,
     signal?: AbortSignal
   ): Promise<string> {
-    const client = new Anthropic({
-      apiKey: process.env.ANTHROPIC_API_KEY,
-      ...gatewayOption("anthropic")
-    });
+    const client = await this.client();
 
     const params: Anthropic.MessageParam[] = messages.map(message => ({
       role: message.role,
@@ -75,10 +90,7 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
     request: AgentRequest,
     onToken?: TokenHandler
   ): Promise<AgentTurn> {
-    const client = new Anthropic({
-      apiKey: process.env.ANTHROPIC_API_KEY,
-      ...gatewayOption("anthropic")
-    });
+    const client = await this.client();
 
     const reasoning = reasoningParams(this.model, true);
     const stream = client.messages.stream({

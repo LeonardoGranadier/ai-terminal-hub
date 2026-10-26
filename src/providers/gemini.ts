@@ -22,6 +22,8 @@ export interface GeminiOptions {
   // Endereço alternativo da API (os testes usam um servidor local).
   baseUrl?: string;
   idleTimeoutMs?: number;
+  // Outro cliente, como o do Vertex AI.
+  client?: () => GoogleGenAI;
 }
 
 export class GeminiProvider implements AIProvider, ToolCallingProvider {
@@ -31,6 +33,10 @@ export class GeminiProvider implements AIProvider, ToolCallingProvider {
   constructor(private readonly options: GeminiOptions = {}) {}
 
   private client(): GoogleGenAI {
+    if (this.options.client) {
+      return this.options.client();
+    }
+
     const baseUrl = policyBaseUrl("gemini") ?? this.options.baseUrl;
 
     return new GoogleGenAI({

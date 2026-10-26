@@ -1,3 +1,5 @@
+import { claudeModelId } from "./effort.js";
+
 
 export interface ModelPricing {
 	inputPerMillion: number;
@@ -77,12 +79,22 @@ export interface ModelPricing {
 	}
   };
   
+  // Bedrock e Vertex cobram o mesmo modelo pela nuvem. Sem preço próprio cadastrado aqui, vale o
+  // da tabela da Anthropic ou do Google para o mesmo modelo: é uma estimativa, porque endpoints
+  // regionais podem custar mais e contratos com a nuvem costumam ter desconto.
   export function getModelPricing(
 	provider: string,
 	model: string
   ): ModelPricing | null {
-	const key = `${provider.toLowerCase()}:${model}`;
-  
-	return modelPricing[key] ?? null;
+	const name = provider.toLowerCase();
+	const own = modelPricing[`${name}:${model}`];
+
+	if (own || (name !== "bedrock" && name !== "vertex")) {
+	  return own ?? null;
+	}
+
+	const id = claudeModelId(model);
+
+	return modelPricing[id.startsWith("claude-") ? `anthropic:${id}` : `gemini:${model}`] ?? null;
   }
   
