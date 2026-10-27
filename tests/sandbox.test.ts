@@ -157,6 +157,17 @@ describe("argumentos do bwrap", () => {
 // Com o bwrap de verdade. Numa máquina sem ele (ou fora do Linux), os testes são pulados.
 const isolated = sandboxState(NO_POLICY).isolated;
 
+// Guarda do CI: lá o isolamento TEM de estar disponível, senão os testes acima seriam pulados em
+// silêncio e a proteção principal deixaria de ser testada (ex.: o Ubuntu bloqueando o bwrap). Com
+// AI_HUB_CI_REQUIRE_SANDBOX=1, isto falha em vez de pular. Numa máquina de quem desenvolve, sem a
+// variável, continua pulando normalmente.
+describe("isolamento disponível", { skip: !process.env.AI_HUB_CI_REQUIRE_SANDBOX && "só no CI (AI_HUB_CI_REQUIRE_SANDBOX)" }, () => {
+  it("o bubblewrap funciona nesta máquina de CI", () => {
+    const state = sandboxState(NO_POLICY);
+    assert.ok(state.isolated, `isolamento indisponível no CI: ${state.reason}`);
+  });
+});
+
 describe("comandos no isolamento", { skip: !isolated && "bubblewrap indisponível nesta máquina" }, () => {
   let root: string;
   let outside: string;

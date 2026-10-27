@@ -36,9 +36,16 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      # O isolamento dos comandos depende do bubblewrap. Instalamos explicitamente para não
+      # depender do que vem no runner, e exigimos que funcione (AI_HUB_CI_REQUIRE_SANDBOX): se
+      # um runner futuro (Ubuntu 26) bloquear o bwrap, o teste "isolamento disponível" falha em
+      # vez de pular em silêncio, e a regressão aparece aqui.
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap
       - run: npm ci
       - run: npm run check
       - run: npm test
+        env:
+          AI_HUB_CI_REQUIRE_SANDBOX: "1"
       - run: npm run build
       # Só as dependências que vão para produção; uma vez por rodada basta.
       - if: matrix.node == 22
