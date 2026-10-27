@@ -4,6 +4,10 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+## [1.7.0] - 2026-10-27
+
+Instalação com uma linha pelo GitHub Packages e isolamento experimental no macOS. No Linux, nada muda em relação à 1.6.1.
+
 ### Adicionado
 
 - **Instalação pelo GitHub Packages:** o pacote passa a ser publicado num registro npm privado a cada versão, e instala com uma linha: `npm install -g @leonardogranadier/ai-terminal-hub` (o comando continua `ai-hub`). O pacote ganhou escopo (`@leonardogranadier/ai-terminal-hub`) e o `.tgz` da release agora se chama `leonardogranadier-ai-terminal-hub-X.Y.Z.tgz`. A release ainda traz o `.tgz`, o SBOM, o `SHA256SUMS` e o digest da imagem. O README explica o passo da credencial (`~/.npmrc` com um token de `read:packages`).
@@ -289,7 +293,8 @@ Primeira versão para uso em empresas.
 - **Container** (`Dockerfile`) com usuário sem privilégios, aceitando qualquer uid (`--user`) e a política montada como somente leitura.
 - **CI no GitHub Actions:** Linux a cada push; macOS e Windows em pull requests e sob demanda.
 
-[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.6.1...HEAD
+[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.3...v1.5.0
