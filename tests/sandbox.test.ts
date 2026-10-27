@@ -4,8 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { createServer, type Server } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { after, afterEach, before, describe, it } from "node:test";
 import { createDefaultTools, type ApprovalRequest } from "../src/agents/tool-registry.js";
+import { McpManager } from "../src/mcp/manager.js";
 import { mergePolicies, NO_POLICY, parsePolicy, setPolicy, type Policy } from "../src/config/policy.js";
 import { bubblewrapArgs, sandboxState, setSandboxProbe } from "../src/tools/sandbox.js";
 import { ProjectContext } from "../src/workspace/project-context.js";
@@ -238,5 +240,75 @@ describe("sem bubblewrap", () => {
     );
     assert.equal(asked, false);
     await assert.rejects(tools.execute("git_status", {}), /exige isolamento/);
+  });
+});
+
+describe("servidores MCP locais no isolamento", { skip: !isolated && "bubblewrap indisponível nesta máquina" }, () => {
+  const fixture = fileURLToPath(new URL("./fixtures/mcp-server.mjs", import.meta.url));
+  let work: string;
+  let outside: string;
+  let server: Server;
+  let port: number;
+
+  before(async () => {
+    work = mkdtempSync(join(tmpdir(), "ai-hub-mcp-work-"));
+    outside = mkdtempSync(join(tmpdir(), "ai-hub-mcp-fora-"));
+    writeFileSync(join(outside, "segredo.txt"), "chave-secreta\n");
+    server = createServer(socket => socket.end("ola\n"));
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    port = (server.address() as { port: number }).port;
+  });
+
+  after(() => {
+    server.close();
+    rmSync(work, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+
+  const probe = async (network: boolean) => {
+    const manager = new McpManager({
+      fx: { command: process.execPath, args: [fixture, "stdio"], env: [], url: null, headersFromEnv: {}, tools: ["probe"], autoApprove: [], network }
+    }, { cwd: work, clientVersion: "teste" });
+
+    try {
+      const { tools } = await manager.tools();
+      const result = await manager.call(tools[0], { read: join(outside, "segredo.txt"), write: join(outside, "plantado.txt"), port });
+      return JSON.parse(result.text) as { read: string; write: string; home: string[] | string; network: string };
+    } finally {
+      await manager.closeAll();
+    }
+  };
+
+  it("não lê nem grava fora da própria pasta e não vê a pasta pessoal", async () => {
+    const result = await probe(true);
+
+    assert.equal(result.read, "ENOENT");
+    assert.notEqual(result.write, "gravou");
+    assert.ok(!existsSync(join(outside, "plantado.txt")));
+    assert.ok(Array.isArray(result.home) && !result.home.includes(".ssh") && !result.home.includes(".config"), String(result.home));
+  });
+
+  it("tem internet por padrão e fica sem com \"network\": false", async () => {
+    assert.equal((await probe(true)).network, "ola");
+    assert.equal((await probe(false)).network, "ECONNREFUSED");
+  });
+
+  it("\"required\" sem bubblewrap: o servidor não sobe", async () => {
+    setSandboxProbe({ bwrap: null, reason: "o bubblewrap (bwrap) não está instalado" });
+    setPolicy(withSandbox("required"));
+
+    const manager = new McpManager({
+      fx: { command: process.execPath, args: [fixture, "stdio"], env: [], url: null, headersFromEnv: {}, tools: null, autoApprove: [], network: true }
+    }, { cwd: work, clientVersion: "teste" });
+
+    try {
+      const { tools, errors } = await manager.tools();
+      assert.equal(tools.length, 0);
+      assert.match(errors[0].message, /exige isolamento/);
+    } finally {
+      await manager.closeAll();
+      setSandboxProbe(null);
+      setPolicy(NO_POLICY);
+    }
   });
 });

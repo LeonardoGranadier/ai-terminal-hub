@@ -41,9 +41,10 @@ describe("ai-hub policy-check", () => {
     assert.match(text, /modelos openai: gpt-5\.5/);
     assert.match(text, /endereço openai: https:\/\/gateway\.empresa\.com\/v1/);
     assert.match(text, /Comandos: +desligados/);
+    assert.match(text, /Isolamento: +quando disponível, sem internet/);
     assert.match(text, /Retenção: +30 dia\(s\)/);
     assert.match(text, /Limites de custo: dailyUsd US\$ 5/);
-    assert.match(text, /gh: local, github-mcp-server stdio\n {4}ferramentas: get_issue\n {4}sem pergunta: get_issue\n {4}variáveis: GITHUB_TOKEN/);
+    assert.match(text, /gh: local, github-mcp-server stdio\n {4}isolado: com internet\n {4}ferramentas: get_issue\n {4}sem pergunta: get_issue\n {4}variáveis: GITHUB_TOKEN/);
     assert.match(text, /docs: remoto, https:\/\/mcp\.empresa\.com\n {4}ferramentas: todas as do servidor/);
     assert.match(text, /variáveis: DOCS_TOKEN \(cabeçalho Authorization\)/);
 

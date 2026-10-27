@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { withRequestReminder } from "../src/agents/coding-agent.js";
 import { after, before, describe, it } from "node:test";
+import { stopsTicking, waitTicking } from "./fixtures/grandchild.js";
 
 // Teste ponta a ponta da interface: roda a CLI de verdade, num workspace temporário, com o
 // DeepSeek apontado para um servidor local que imita a API (Chat Completions em streaming).
@@ -497,33 +498,15 @@ describe("interface da CLI (ponta a ponta)", () => {
     await cli.waitFor(/Criado[\s\S]*❯ $/m, 30_000);
 
     const second = JSON.parse(requests[1].body) as { messages: { role: string; content: string }[] };
-    const pid = Number(second.messages.find(message => message.role === "tool")?.content);
-    assert.ok(pid > 0);
+    // O caminho vai ao modelo com a pasta do projeto trocada por <workspace>.
+    const tick = String(second.messages.find(message => message.role === "tool")?.content).replace("<workspace>", root);
+    assert.ok(tick.endsWith(".tick"), tick);
+    await waitTicking(tick);
 
     cli.child.kill("SIGHUP");
     await cli.exited;
 
-    const alive = () => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    const started = Date.now();
-
-    while (alive() && Date.now() - started < 5000) {
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-
-    const survived = alive();
-
-    if (survived) {
-      process.kill(pid, "SIGKILL");
-    }
-
-    assert.equal(survived, false, "o processo do servidor sobreviveu ao fechamento do terminal");
+    assert.ok(await stopsTicking(tick), "o processo do servidor sobreviveu ao fechamento do terminal");
     turns = [];
   });
 

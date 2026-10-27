@@ -1,6 +1,9 @@
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { existsSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { buildCommandEnv, resolveExecutable, type Executable } from "../tools/run-command.js";
 import { redactSecrets } from "../core/secret-scan.js";
+import { bubblewrapArgs, bubblewrapPath, findInPath, packageRoot, sandboxEnv, sandboxState } from "../tools/sandbox.js";
 
 // Transportes MCP: um servidor local (processo filho, mensagens JSON por linha no stdin e no
 // stdout) ou remoto (HTTP, "Streamable HTTP"). O que chega do servidor é dado não confiável:
@@ -44,6 +47,8 @@ export interface StdioOptions {
   env: string[];
   cwd: string;
   source?: NodeJS.ProcessEnv;
+  // Internet dentro do isolamento (padrão: sim).
+  network?: boolean;
 }
 
 // Ambiente do servidor local: o mínimo para o programa rodar mais as variáveis da política.
@@ -122,6 +127,53 @@ export function serverExecutable(
   return { file: command, args };
 }
 
+// No Linux com bubblewrap, o servidor local roda isolado como os comandos (veja sandbox.ts):
+// grava só na própria pasta de trabalho, onde também ficam os caches do npm e de outros
+// programas, e não vê a pasta pessoal nem o projeto aberto. Os arquivos que a política cita nos
+// argumentos (o script do servidor) ficam visíveis só para leitura, com a pasta do pacote deles.
+// A internet fica liberada, a menos que a política diga "network": false para o servidor.
+export function isolateServer(
+  executable: Executable,
+  env: NodeJS.ProcessEnv,
+  options: Pick<StdioOptions, "cwd" | "network">
+): { executable: Executable; env: NodeJS.ProcessEnv } {
+  const sandbox = sandboxState();
+
+  if (sandbox.blocked) {
+    throw new McpTransportError(`a política exige isolamento (sandbox: "required"), mas ${sandbox.reason}`);
+  }
+
+  if (!sandbox.isolated) {
+    return { executable, env };
+  }
+
+  const isolatedEnv = {
+    ...sandboxEnv(options.cwd, env),
+    npm_config_cache: join(options.cwd, ".npm-cache"),
+    XDG_CACHE_HOME: join(options.cwd, ".cache")
+  };
+  // Procurado aqui fora: dentro do bwrap, um programa ausente seria só um erro no stderr.
+  const file = findInPath(executable.file, env.PATH);
+
+  if (!file || !existsSync(file)) {
+    throw new McpTransportError(`programa não encontrado: ${executable.file}`);
+  }
+
+  const readOnly = executable.args.filter(arg => isAbsolute(arg) && existsSync(arg)).map(arg => packageRoot(arg));
+  const args = bubblewrapArgs({
+    root: options.cwd,
+    network: options.network ?? true,
+    file,
+    env: isolatedEnv,
+    readOnly: [...readOnly, file]
+  });
+
+  return {
+    executable: { file: bubblewrapPath() as string, args: [...args, file, ...executable.args] },
+    env: isolatedEnv
+  };
+}
+
 export class StdioTransport implements McpTransport {
   private child: ChildProcessWithoutNullStreams | null = null;
   private stderr = "";
@@ -137,9 +189,11 @@ export class StdioTransport implements McpTransport {
 
   start(onMessage: (message: JsonRpcMessage) => void, onClose: (error?: Error) => void): Promise<void> {
     let executable: Executable;
+    let env = serverEnv(this.options.env, this.options.source);
 
     try {
       executable = serverExecutable(this.options.command, this.options.args);
+      ({ executable, env } = isolateServer(executable, env, this.options));
     } catch (error) {
       return Promise.reject(error);
     }
@@ -148,7 +202,7 @@ export class StdioTransport implements McpTransport {
       // Sem shell: o comando e os argumentos vão como estão na política.
       const child = spawn(executable.file, executable.args, {
         cwd: this.options.cwd,
-        env: serverEnv(this.options.env, this.options.source),
+        env,
         stdio: ["pipe", "pipe", "pipe"],
         shell: false,
         windowsHide: true,

@@ -58,6 +58,8 @@ export interface McpServerPolicy {
   tools: string[] | null;
   // Ferramentas que rodam sem perguntar. Fora daqui, toda chamada pede aprovação.
   autoApprove: string[];
+  // Servidor local isolado com acesso à internet (o padrão: a maioria fala com algum serviço).
+  network: boolean;
 }
 
 export interface CostLimits {
@@ -270,7 +272,7 @@ function parseCloud(value: unknown, fail: (message: string) => never): CloudPoli
   return cloud;
 }
 
-const mcpServerKeys = new Set(["command", "args", "env", "url", "headersFromEnv", "tools", "autoApprove"]);
+const mcpServerKeys = new Set(["command", "args", "env", "url", "headersFromEnv", "tools", "autoApprove", "network"]);
 
 function stringList(value: unknown, name: string, pattern: RegExp, fail: (message: string) => never): string[] {
   if (!Array.isArray(value) || !value.every(item => typeof item === "string" && pattern.test(item))) {
@@ -323,7 +325,7 @@ function parseMcp(value: unknown, fail: (message: string) => never): Record<stri
     }
 
     const parsed: McpServerPolicy = {
-      command: null, args: [], env: [], url: null, headersFromEnv: {}, tools: null, autoApprove: []
+      command: null, args: [], env: [], url: null, headersFromEnv: {}, tools: null, autoApprove: [], network: true
     };
 
     if (server.command !== undefined) {
@@ -348,11 +350,19 @@ function parseMcp(value: unknown, fail: (message: string) => never): Record<stri
       if (server.headersFromEnv !== undefined) {
         fail(`"${at}.headersFromEnv" só vale para servidores remotos (url).`);
       }
+
+      if (server.network !== undefined) {
+        if (typeof server.network !== "boolean") {
+          fail(`"${at}.network" deve ser true ou false.`);
+        }
+
+        parsed.network = server.network as boolean;
+      }
     } else {
       parsed.url = validBaseUrl(server.url, `${at}.url`, fail);
 
-      if (server.args !== undefined || server.env !== undefined) {
-        fail(`"${at}": "args" e "env" só valem para servidores locais (command).`);
+      if (server.args !== undefined || server.env !== undefined || server.network !== undefined) {
+        fail(`"${at}": "args", "env" e "network" só valem para servidores locais (command).`);
       }
 
       if (server.headersFromEnv !== undefined) {
@@ -515,6 +525,7 @@ function mergeMcp(merged: Policy, next: Policy): Record<string, McpServerPolicy>
         Object.entries(server.headersFromEnv).filter(([header, variable]) => other.headersFromEnv[header] === variable)
       ),
       tools,
+      network: server.network && other.network,
       autoApprove: server.autoApprove.filter(tool => other.autoApprove.includes(tool) && (tools === null || tools.includes(tool)))
     };
   }

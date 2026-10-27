@@ -123,6 +123,8 @@ export interface BubblewrapOptions {
   home?: string;
   execPath?: string;
   configHome?: string;
+  // Outros caminhos visíveis só para leitura (ex.: o script de um servidor MCP).
+  readOnly?: string[];
   exists?: (path: string) => boolean;
 }
 
@@ -190,27 +192,37 @@ export function bubblewrapArgs(options: BubblewrapOptions): string[] {
     args.push("--tmpfs", data);
   }
 
-  // O Node, o npm e o git que estiverem numa pasta escondida (ex.: ~/.nvm) voltam, só leitura.
+  // O Node, o npm e o git que estiverem numa pasta escondida (ex.: ~/.nvm) voltam, só leitura:
+  // a instalação inteira (bin/.. tem o lib/node_modules do npm), ou só a pasta ou o arquivo,
+  // quando a instalação seria a pasta pessoal (~/bin/node) ou uma das pastas escondidas.
   const programs = [options.execPath ?? process.execPath, findInPath(options.file, options.env.PATH, exists)]
+    .filter((path): path is string => Boolean(path))
+    .flatMap(path => [path, safeRealpath(path)])
     .filter((path): path is string => Boolean(path));
-  const prefixes: string[] = [];
+  const mounts: string[] = [];
+  const hidden = (path: string) => masked.some(dir => inside(path, dir));
+  const tooWide = (dir: string) => inside(home, dir) || masked.includes(dir) || dir === "/";
+
+  const addMount = (path: string) => {
+    if (hidden(path) && !tooWide(path) && !mounts.some(other => inside(path, other))) {
+      mounts.push(path);
+    }
+  };
 
   for (const program of programs) {
-    for (const path of [program, safeRealpath(program)]) {
-      if (!path) {
-        continue;
-      }
+    const choice = [dirname(dirname(program)), dirname(program), program].find(path => !tooWide(path));
 
-      const prefix = dirname(dirname(path));
-
-      if (prefix !== "/" && masked.some(dir => inside(prefix, dir)) && !prefixes.some(other => inside(prefix, other))) {
-        prefixes.push(prefix);
-      }
+    if (choice) {
+      addMount(choice);
     }
   }
 
-  for (const prefix of prefixes) {
-    args.push("--ro-bind", prefix, prefix);
+  for (const path of options.readOnly ?? []) {
+    addMount(path);
+  }
+
+  for (const mount of mounts) {
+    args.push("--ro-bind", mount, mount);
   }
 
   // Configuração do Git (nome e e-mail do commit); nunca o arquivo de credenciais.
@@ -278,6 +290,21 @@ function linkedGitDirs(top: string, dotGit: string): string[] {
   }
 }
 
+// A pasta do pacote de um arquivo (a mais próxima com package.json, pyproject.toml ou go.mod),
+// para um script enxergar as próprias dependências; sem uma, a pasta do arquivo.
+// Nunca sobe até a pasta pessoal: um package.json solto nela exporia tudo.
+export function packageRoot(path: string, exists: (path: string) => boolean = existsSync, home = homedir()): string {
+  const markers = ["package.json", "pyproject.toml", "go.mod"];
+
+  for (let dir = dirname(path); dirname(dir) !== dir && !inside(home, dir); dir = dirname(dir)) {
+    if (markers.some(marker => exists(join(dir, marker)))) {
+      return dir;
+    }
+  }
+
+  return dirname(path);
+}
+
 function inside(path: string, dir: string): boolean {
   const rel = relative(dir, path);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
@@ -291,7 +318,7 @@ function safeRealpath(path: string): string | null {
   }
 }
 
-function findInPath(file: string, path: string | undefined, exists: (path: string) => boolean): string | null {
+export function findInPath(file: string, path: string | undefined, exists: (path: string) => boolean = existsSync): string | null {
   if (isAbsolute(file)) {
     return file;
   }

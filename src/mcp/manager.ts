@@ -120,7 +120,9 @@ export class McpManager {
     const env = this.options.env ?? process.env;
 
     if (server.command) {
-      return new StdioTransport({ command: server.command, args: server.args, env: server.env, cwd: this.options.cwd, source: env });
+      return new StdioTransport({
+        command: server.command, args: server.args, env: server.env, cwd: this.options.cwd, source: env, network: server.network
+      });
     }
 
     const headers: Record<string, string> = {};

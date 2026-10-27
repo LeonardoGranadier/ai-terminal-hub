@@ -26,11 +26,13 @@ describe("política: servidores MCP", () => {
   it("servidor local e remoto, com padrões seguros", () => {
     const policy = parse({ mcp: { servers: { github, docs } } });
 
-    assert.deepEqual(policy.mcp?.github, { ...github, url: null, headersFromEnv: {} });
+    // Servidor local: com internet no isolamento, a menos que a política diga o contrário.
+    assert.deepEqual(policy.mcp?.github, { ...github, url: null, headersFromEnv: {}, network: true });
     assert.deepEqual(policy.mcp?.docs, {
       command: null, args: [], env: [], url: "https://mcp.empresa.com/docs",
-      headersFromEnv: { Authorization: "DOCS_MCP_TOKEN" }, tools: null, autoApprove: []
+      headersFromEnv: { Authorization: "DOCS_MCP_TOKEN" }, tools: null, autoApprove: [], network: true
     });
+    assert.equal(parse({ mcp: { servers: { github: { ...github, network: false } } } }).mcp?.github.network, false);
   });
 
   it("valida com rigor: erro de digitação não vira servidor liberado", () => {
@@ -48,6 +50,8 @@ describe("política: servidores MCP", () => {
       [{ servers: { gh: { command: "x", env: ["GITHUB TOKEN"] } } }, /nomes válidos/],
       [{ servers: { gh: { command: "x", headersFromEnv: { A: "B" } } } }, /só vale para servidores remotos/],
       [{ servers: { gh: { url: "https://a.com", env: ["X"] } } }, /só valem para servidores locais/],
+      [{ servers: { gh: { url: "https://a.com", network: false } } }, /só valem para servidores locais/],
+      [{ servers: { gh: { command: "x", network: "não" } } }, /"mcp\.servers\.gh\.network" deve ser true ou false/],
       [{ servers: { gh: { url: "https://a.com", headersFromEnv: { Authorization: "não é nome" } } } }, /nomes de variáveis/],
       [{ servers: { gh: { command: "x", tools: [] } } }, /pelo menos uma ferramenta/],
       [{ servers: { gh: { command: "x", tools: ["a"], autoApprove: ["b"] } } }, /fora de "tools": b/]

@@ -66,6 +66,10 @@ export function describePolicy(policy: Policy): string {
 
     for (const [name, server] of servers) {
       lines.push(`  ${name}: ${server.command ? `local, ${[server.command, ...server.args].join(" ")}` : `remoto, ${server.url}`}`);
+
+      if (server.command) {
+        lines.push(`    isolado: ${server.network ? "com internet" : "sem internet (network: false)"}`);
+      }
       lines.push(`    ferramentas: ${server.tools ? list(server.tools) : "todas as do servidor"}`);
       lines.push(`    sem pergunta: ${list(server.autoApprove)}`);
 

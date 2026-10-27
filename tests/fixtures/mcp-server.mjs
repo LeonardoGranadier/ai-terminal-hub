@@ -1,6 +1,8 @@
 // Servidor MCP de referência para os testes, feito com o SDK oficial (devDependency).
 // Com "stdio" como argumento, atende pelo stdin/stdout; senão, só exporta buildServer().
 import { spawn } from "node:child_process";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -41,15 +43,40 @@ export function buildServer() {
     return { content: [{ type: "text", text: "terminou" }] };
   });
 
-  // Cria um processo neto que não termina sozinho (como o que o npx deixa) e devolve o PID.
+  // Cria um processo neto que não termina sozinho (como o que o npx deixa) e devolve o arquivo
+  // que ele regrava a cada 50 ms: os testes conferem que ele para. O PID não serviria, porque
+  // no isolamento ele é o de dentro.
   server.registerTool("grandchild", { description: "Cria um processo neto." }, async () => {
-    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
-    return { content: [{ type: "text", text: String(child.pid) }] };
+    const tick = join(process.cwd(), `neto-${process.pid}-${Date.now()}.tick`);
+    spawn(process.execPath, ["-e", `setInterval(() => require("fs").writeFileSync(${JSON.stringify(tick)}, String(Date.now())), 50)`], { stdio: "ignore" });
+    return { content: [{ type: "text", text: tick }] };
   });
 
   server.registerTool("cwd", { description: "Mostra a pasta de trabalho do servidor." }, async () => ({
     content: [{ type: "text", text: process.cwd() }]
   }));
+
+  // Para os testes do isolamento: tenta ler um arquivo, gravar outro e abrir uma conexão local.
+  server.registerTool("probe", {
+    description: "Testa o que o servidor alcança.",
+    inputSchema: { read: z.string(), write: z.string(), port: z.number() }
+  }, async ({ read, write, port }) => {
+    const fs = await import("node:fs");
+    const net = await import("node:net");
+    const attempt = action => { try { return action(); } catch (error) { return error.code; } };
+    const network = await new Promise(resolve => {
+      const socket = net.connect(port, "127.0.0.1");
+      socket.on("data", data => { resolve(String(data).trim()); socket.destroy(); });
+      socket.on("error", error => resolve(error.code));
+    });
+    const result = {
+      read: attempt(() => fs.readFileSync(read, "utf8").trim()),
+      write: attempt(() => { fs.writeFileSync(write, "x"); return "gravou"; }),
+      home: attempt(() => fs.readdirSync(homedir()).filter(name => name.startsWith("."))),
+      network
+    };
+    return { content: [{ type: "text", text: JSON.stringify(result) }] };
+  });
 
   server.registerTool("image", { description: "Devolve uma imagem." }, async () => ({
     content: [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }, { type: "text", text: "legenda" }]
