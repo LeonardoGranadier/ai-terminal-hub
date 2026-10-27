@@ -4,6 +4,10 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+## [1.6.0] - 2026-10-27
+
+Isolamento dos comandos e dos servidores MCP no Linux, histórico local criptografado e uma correção na retenção. **Leia a seção Atenção antes de atualizar:** o banco local é cifrado na primeira abertura e não volta a abrir numa versão anterior.
+
 ### Adicionado
 
 - **Comandos isolados no Linux:** cada comando (`npm test`, `node arquivo.js`, os `git` do agente e os hooks do commit) roda dentro do bubblewrap. Ele grava só na pasta do projeto, vê o resto do sistema só para leitura e a pasta pessoal vazia (sem `.ssh`, `.aws`, o banco do ai-hub ou outros projetos), não vê outros processos e fica sem internet. A aprovação mostra se o comando vai rodar isolado, e a auditoria registra (`isolated` no evento de aprovação). Um comando que falha por falta de rede vem com a explicação. Requer o pacote `bubblewrap`; sem ele, a CLI funciona como antes e avisa em cada aprovação. macOS e Windows ainda não têm isolamento.
@@ -263,7 +267,8 @@ Primeira versão para uso em empresas.
 - **Container** (`Dockerfile`) com usuário sem privilégios, aceitando qualquer uid (`--user`) e a política montada como somente leitura.
 - **CI no GitHub Actions:** Linux a cada push; macOS e Windows em pull requests e sob demanda.
 
-[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.5.0...HEAD
+[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.3...v1.5.0
 [1.4.3]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.1...v1.4.2
