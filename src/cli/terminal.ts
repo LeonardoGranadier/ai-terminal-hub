@@ -1507,7 +1507,7 @@ export async function startTerminal(): Promise<void> {
         }
 
         try {
-          const content = readProjectFile(
+          const content = await readProjectFile(
             workspace,
             filePath
           );

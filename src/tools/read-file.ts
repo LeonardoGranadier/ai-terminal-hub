@@ -1,19 +1,26 @@
 import { readFileSync, statSync } from "node:fs";
 import {
   assertReadableFile,
+  isPdf,
   maxFileBytes
 } from "../workspace/file-permissions.js";
+import { extractPdfText } from "./read-pdf.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 
-export function readProjectFile(
+export async function readProjectFile(
   workspace: ProjectContext,
   filePath: string
-): string {
+): Promise<string> {
   const fullPath = workspace.resolveFile(filePath);
 
   assertReadableFile(fullPath);
 
   const size = statSync(fullPath).size;
+
+  // PDF: o texto é extraído (o próprio read-pdf aplica o teto do PDF e corta o texto longo).
+  if (isPdf(fullPath)) {
+    return extractPdfText(fullPath, size);
+  }
 
   const limit = maxFileBytes();
 

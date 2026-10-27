@@ -328,6 +328,7 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
     name: "read_file",
     description:
       `Lê um arquivo de texto do workspace com linhas numeradas (até ${READ_DEFAULT_LINES} linhas por vez). ` +
+      "Também lê PDF, extraindo o texto (só leitura, não dá para editar PDF). " +
       "Use start_line/end_line para trechos; prefira ler só o necessário.",
     inputSchema: {
       type: "object",
@@ -338,9 +339,9 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
       },
       required: ["path"]
     },
-    execute: args =>
+    execute: async args =>
       readWithLimit(
-        readProjectFile(workspace, String(args.path)),
+        await readProjectFile(workspace, String(args.path)),
         args.start_line as number | undefined,
         args.end_line as number | undefined
       )

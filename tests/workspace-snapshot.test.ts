@@ -25,6 +25,8 @@ beforeEach(() => {
   mkdirSync(join(root, "node_modules"));
   writeFileSync(join(root, "config", "app.json"), "{\"apiKey\": \"antiga\"}\n");
   writeFileSync(join(root, "remover.txt"), "x\n");
+  // Extensão não rastreada pelo /undo (sem cópia): usada no teste de arquivo não desfazível.
+  writeFileSync(join(root, "remover.log"), "x\n");
   writeFileSync(join(root, "package.json"), "{}\n");
   workspace = new ProjectContext(root);
 });
@@ -177,8 +179,8 @@ describe("/undo de alterações feitas por comandos", () => {
       "const fs = require('fs');",
       "fs.writeFileSync('config/app.json', '{\"apiKey\": \"nova-e-maior\"}\\n');",
       "fs.unlinkSync('notas.md');",
-      // .txt não é extensão de texto aceita pelo edit_file: fica sem cópia.
-      "fs.unlinkSync('remover.txt');",
+      // .log não é extensão de texto aceita pelo edit_file: fica sem cópia.
+      "fs.unlinkSync('remover.log');",
       "fs.writeFileSync('gerado.json', '{}\\n');",
       "fs.unlinkSync(__filename);"
     ].join("\n");
@@ -195,14 +197,14 @@ describe("/undo de alterações feitas por comandos", () => {
       ["gerado.json", "ok"],
       ["notas.md", "ok"]
     ]);
-    assert.equal(result.commandChanges.find(change => change.path === "remover.txt")?.undoable, false);
+    assert.equal(result.commandChanges.find(change => change.path === "remover.log")?.undoable, false);
 
     const report = journal.applyUndo(workspace, plan);
 
     assert.deepEqual(report.skipped, []);
     assert.equal(readFileSync(join(root, "config", "app.json"), "utf8"), "{\"apiKey\": \"antiga\"}\n");
     assert.equal(readFileSync(join(root, "notas.md"), "utf8"), "# notas\n");
-    assert.equal(existsSync(join(root, "remover.txt")), false);
+    assert.equal(existsSync(join(root, "remover.log")), false);
     assert.equal(existsSync(join(root, "gerado.json")), false);
     assert.equal(existsSync(join(root, "troca.js")), false);
   });

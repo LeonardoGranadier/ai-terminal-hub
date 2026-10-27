@@ -65,6 +65,9 @@ const allowedExtensions = new Set([
   ".scss",
   ".html",
   ".md",
+  ".txt",
+  ".csv",
+  ".xml",
   ".py",
   ".java",
   ".sql",
@@ -73,6 +76,13 @@ const allowedExtensions = new Set([
   ".vue",
   ".svelte"
 ]);
+
+// Formatos binários que a CLI lê extraindo o texto (nunca grava/edita): só leitura.
+const readableBinaryExtensions = new Set([".pdf"]);
+
+export function isPdf(filePath: string): boolean {
+  return basename(filePath).toLowerCase().endsWith(".pdf");
+}
 
 // Limite por arquivo para leitura e edição (MAX_FILE_BYTES no .env; padrão 100 KB).
 export function maxFileBytes(): number {
@@ -97,7 +107,10 @@ export function assertReadableFile(filePath: string): void {
     throw new Error("Leitura de arquivo sensível bloqueada.");
   }
 
-  if (!isAllowedExtension(filePath)) {
+  const name = basename(filePath).toLowerCase();
+  const extension = name.slice(name.lastIndexOf("."));
+
+  if (!isAllowedExtension(filePath) && !readableBinaryExtensions.has(extension)) {
     throw new Error("Tipo de arquivo não permitido nesta versão.");
   }
 }

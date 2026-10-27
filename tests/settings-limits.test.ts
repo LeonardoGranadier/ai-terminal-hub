@@ -28,11 +28,11 @@ afterEach(() => {
 });
 
 describe("limites configuráveis", () => {
-  it("MAX_FILE_BYTES limita leitura e criação", () => {
-    assert.equal(readProjectFile(workspace, "a.ts").length, 2_000);
+  it("MAX_FILE_BYTES limita leitura e criação", async () => {
+    assert.equal((await readProjectFile(workspace, "a.ts")).length, 2_000);
 
     process.env.MAX_FILE_BYTES = "1000";
-    assert.throws(() => readProjectFile(workspace, "a.ts"), /Limite: 1 KB/);
+    await assert.rejects(readProjectFile(workspace, "a.ts"), /Limite: 1 KB/);
     assert.throws(() => prepareCreate(workspace, "c.ts", "z".repeat(1_500)), /excede 1 KB/);
   });
 
@@ -43,8 +43,8 @@ describe("limites configuráveis", () => {
     assert.equal(listProjectFiles(workspace).length, 1);
   });
 
-  it("valores inválidos voltam ao padrão", () => {
+  it("valores inválidos voltam ao padrão", async () => {
     process.env.MAX_FILE_BYTES = "abc";
-    assert.equal(readProjectFile(workspace, "a.ts").length, 2_000);
+    assert.equal((await readProjectFile(workspace, "a.ts")).length, 2_000);
   });
 });

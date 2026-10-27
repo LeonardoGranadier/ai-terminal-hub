@@ -4,6 +4,11 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Leitura de PDF:** o `read_file` e o `/read` agora abrem PDFs, extraindo o texto com o `unpdf` (JavaScript puro, carregado só quando um PDF é lido). Só o texto vai ao modelo, passando pelo filtro de segredos; o arquivo tem um teto (`MAX_PDF_BYTES`, padrão 5 MB) e o texto extraído é cortado por `MAX_FILE_BYTES`. PDF é só leitura (não se edita). Um PDF digitalizado (só imagem) avisa que não tem texto extraível.
+- **Mais extensões de texto aceitas:** `.txt`, `.csv` e `.xml`, para ler e editar.
+
 ## [1.7.0] - 2026-10-27
 
 Instalação com uma linha pelo GitHub Packages e isolamento experimental no macOS. No Linux, nada muda em relação à 1.6.1.

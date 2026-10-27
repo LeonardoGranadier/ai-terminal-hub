@@ -37,7 +37,8 @@
     "@google/genai": "^1.0.0",
     "chalk": "^6.0.1",
     "dotenv": "^17.0.0",
-    "openai": "^6.0.0"
+    "openai": "^6.0.0",
+    "unpdf": "1.8.1"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
