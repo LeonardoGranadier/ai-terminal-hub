@@ -297,6 +297,33 @@ describe("interface da CLI (ponta a ponta)", () => {
     assert.match(body.messages[0].content, /desativou a execução de comandos/);
   });
 
+  it("aprovação de comando: o painel diz uma coisa só sobre o isolamento", async () => {
+    writeFileSync(join(root, "ola.js"), "console.log('olá do comando');\n");
+    turns = [
+      { tool: { name: "run_command", args: { command: "node ola.js" } } },
+      { text: "Rodou." }
+    ];
+
+    const cli = startCli();
+    await cli.waitFor(/❯ $/m);
+    cli.send("rode o ola.js");
+    const approval = await cli.waitFor(/Executar\? .*❯ $/m);
+    // A linha do isolamento quebra na largura do painel: junta as linhas para conferir.
+    const panel = approval.replace(/ │\n│ /g, "");
+    const isolated = /Isolado: grava só na pasta do projeto/.test(panel);
+
+    assert.ok(isolated || /Sem isolamento: o comando vê todo o computador/.test(panel), panel);
+    assert.equal(/dentro do isolamento/.test(panel), isolated, panel);
+    assert.equal(/sem isolamento \(chaves/.test(panel), !isolated, panel);
+    assert.ok(!/sem sandbox/.test(panel), panel);
+
+    cli.send("s");
+    assert.match(await cli.waitFor(/Rodou[\s\S]*❯ $/m), /olá do comando/);
+    cli.send("/exit");
+    assert.equal(await cli.exited, 0);
+    turns = [];
+  });
+
   it("política inválida impede a CLI de abrir", async () => {
     const policy = join(root, "politica-invalida.json");
     writeFileSync(policy, JSON.stringify({ providers: ["deepseek"], runComand: false }));

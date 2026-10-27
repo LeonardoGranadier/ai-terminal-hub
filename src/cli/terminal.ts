@@ -363,7 +363,10 @@ async function askApproval(
       { text: "" },
       { text: `Diretório: ${escapeInvisible(request.cwd)}`, paint: chalk.gray },
       { text: `Tempo limite: ${Math.round(request.timeoutMs / 1000)} s`, paint: chalk.gray },
-      { text: "Scripts do projeto rodam com o seu usuário, sem sandbox (chaves de API não são repassadas).", paint: chalk.gray }
+      // O isolamento (ou a falta dele) aparece nos detalhes acima; aqui, o que vale nos dois casos.
+      { text: request.isolated
+        ? "Scripts do projeto rodam com o seu usuário, dentro do isolamento (chaves de API não são repassadas)."
+        : "Scripts do projeto rodam com o seu usuário, sem isolamento (chaves de API não são repassadas).", paint: chalk.gray }
     ];
 
     console.log("\n" + formatPanel({ title: "Executar comando", rows }, columns));

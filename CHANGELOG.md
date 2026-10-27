@@ -4,6 +4,10 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+### Corrigido
+
+- **O painel de aprovação de comandos se contradizia:** mostrava "Isolado: …" e, logo abaixo, a frase antiga "Scripts do projeto rodam com o seu usuário, sem sandbox". Agora a frase acompanha o isolamento. Achado num teste de uso real com o playground.
+
 ## [1.6.0] - 2026-10-27
 
 Isolamento dos comandos e dos servidores MCP no Linux, histórico local criptografado e uma correção na retenção. **Leia a seção Atenção antes de atualizar:** o banco local é cifrado na primeira abertura e não volta a abrir numa versão anterior.
