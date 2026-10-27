@@ -121,13 +121,14 @@ function machineSandbox(policy: Policy): string {
 
 function describeSandboxPolicy(policy: Policy): string {
   const network = policy.sandboxNetwork === true ? "com internet" : "sem internet";
+  const mac = policy.sandboxMacExperimental === true ? "; macOS experimental ligado (não verificado em Mac real)" : "";
 
   switch (policy.sandbox ?? "auto") {
     case "off":
       return "desligado (sandbox: \"off\")";
     case "required":
-      return `obrigatório, ${network} (sem bubblewrap, os comandos não rodam)`;
+      return `obrigatório, ${network} (sem bubblewrap, os comandos não rodam)${mac}`;
     default:
-      return `quando disponível, ${network} (sandbox: "auto")`;
+      return `quando disponível, ${network} (sandbox: "auto")${mac}`;
   }
 }

@@ -23,6 +23,10 @@ export interface SandboxState {
   mode: SandboxMode;
   // O comando vai rodar isolado.
   isolated: boolean;
+  // Com que mecanismo: "bubblewrap" (Linux, verificado) ou "sandbox-exec" (macOS, experimental).
+  backend: "bubblewrap" | "sandbox-exec" | null;
+  // Isolamento experimental (macOS): nunca verificado num Mac real.
+  experimental: boolean;
   network: boolean;
   // Por que não há isolamento (bwrap ausente, sistema sem suporte); vazio quando isolado ou "off".
   reason: string;
@@ -76,35 +80,47 @@ export function bubblewrapPath(): string | null {
   return probe.bwrap;
 }
 
+// macOS: o sandbox-exec já vem no sistema (está em desuso pela Apple, mas presente). O
+// isolamento aqui é EXPERIMENTAL: nunca foi verificado num Mac real, então só liga com
+// "sandboxMacExperimental": true na política. Sem isso, o macOS fica sem isolamento.
+const MAC_SANDBOX_EXEC = "/usr/bin/sandbox-exec";
+
 export function sandboxState(
   policy: Policy = getPolicy(),
   platform: NodeJS.Platform = process.platform
 ): SandboxState {
   const mode = policy.sandbox ?? "auto";
   const network = policy.sandboxNetwork === true;
+  const off: SandboxState = { mode, isolated: false, backend: null, experimental: false, network: true, reason: "", blocked: false };
 
   if (mode === "off") {
-    return { mode, isolated: false, network: true, reason: "", blocked: false };
+    return off;
   }
 
-  let reason = "";
-
-  if (platform !== "linux") {
-    reason = "o isolamento de comandos ainda só existe no Linux";
-  } else {
+  if (platform === "linux") {
     probe ??= probeBubblewrap();
-    reason = probe.reason;
+    return probe.reason
+      ? { ...off, reason: probe.reason, blocked: mode === "required" }
+      : { ...off, isolated: true, backend: "bubblewrap", network };
   }
 
-  return reason
-    ? { mode, isolated: false, network: true, reason, blocked: mode === "required" }
-    : { mode, isolated: true, network, reason: "", blocked: false };
+  if (platform === "darwin" && policy.sandboxMacExperimental === true) {
+    return existsSync(MAC_SANDBOX_EXEC)
+      ? { ...off, isolated: true, backend: "sandbox-exec", experimental: true, network }
+      : { ...off, reason: "o sandbox-exec não foi encontrado neste macOS", blocked: mode === "required" };
+  }
+
+  const reason = platform === "darwin"
+    ? "o isolamento no macOS é experimental; ligue com \"sandboxMacExperimental\": true na política"
+    : "o isolamento de comandos ainda só existe no Linux";
+  return { ...off, reason, blocked: mode === "required" };
 }
 
 // O texto que o painel de aprovação mostra.
 export function describeSandbox(state: SandboxState): string {
   if (state.isolated) {
-    return `Isolado: grava só na pasta do projeto, vê o sistema só para leitura e a pasta pessoal vazia, ${state.network ? "com internet" : "sem internet"}.`;
+    const aviso = state.experimental ? " (EXPERIMENTAL, não verificado num Mac real)" : "";
+    return `Isolado${aviso}: grava só na pasta do projeto, vê o sistema só para leitura e a pasta pessoal vazia, ${state.network ? "com internet" : "sem internet"}.`;
   }
 
   if (state.mode === "off") {
@@ -257,6 +273,74 @@ export function bubblewrapArgs(options: BubblewrapOptions): string[] {
 
   args.push("--chdir", root, "--");
   return args;
+}
+
+export function macSandboxExecPath(): string | null {
+  return existsSync(MAC_SANDBOX_EXEC) ? MAC_SANDBOX_EXEC : null;
+}
+
+export interface MacProfileOptions {
+  root: string;
+  network: boolean;
+  home?: string;
+  // Caminhos extras com leitura liberada (ex.: o script de um servidor MCP).
+  readOnly?: string[];
+}
+
+// Perfil SBPL para o sandbox-exec do macOS. EXPERIMENTAL e NÃO verificado num Mac real: a
+// sintaxe e as permissões mínimas que cada ferramenta precisa podem estar erradas. Espelha o
+// bubblewrap: lê o sistema, esconde a leitura da pasta pessoal (chaves, logins), e só grava na
+// pasta do projeto e numa temporária. Antes de confiar nele em produção, verifique num Mac que
+// um comando não lê ~/.ssh e não grava fora do projeto (veja o checklist no SECURITY.md).
+export function macSandboxProfile(options: MacProfileOptions): string {
+  const home = options.home ?? homedir();
+  const quote = (path: string) => `"${path.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
+  // No macOS, /tmp e /var são links para /private; libera os dois lados por garantia.
+  const writable = [options.root, "/private/tmp", "/private/var/folders", "/tmp", "/var/folders"];
+  const toolchain = [dirname(dirname(process.execPath)), ...(options.readOnly ?? [])];
+
+  const lines = [
+    "(version 1)",
+    "(deny default)",
+    "(allow process-fork)",
+    "(allow process-exec*)",
+    "(allow signal (target children))",
+    "(allow sysctl-read)",
+    "(allow mach-lookup)",
+    "(allow file-read-metadata)",
+    "; lê o sistema inteiro, menos a pasta pessoal (as chaves e os logins ficam escondidos)",
+    "(allow file-read*)",
+    `(deny file-read* (subpath ${quote(home)}))`,
+    // A instalação do Node/npm e os scripts citados voltam a ser legíveis, mesmo dentro da home.
+    ...toolchain.filter(path => inside(path, home)).map(path => `(allow file-read* (subpath ${quote(path)}))`),
+    "; grava só no projeto e numa pasta temporária",
+    "(deny file-write*)",
+    ...writable.map(path => `(allow file-write* (subpath ${quote(path)}))`),
+    "(allow file-write-data (literal \"/dev/null\") (literal \"/dev/tty\"))",
+    options.network ? "(allow network*)" : "(deny network*)"
+  ];
+
+  return lines.join("\n") + "\n";
+}
+
+// Argumentos do sandbox-exec, sem o programa: sandbox-exec -p <perfil> <programa> <args...>.
+export function macSandboxArgs(profile: string): string[] {
+  return ["-p", profile];
+}
+
+// Embrulha o programa no mecanismo de isolamento da plataforma. O caminho do Linux (bubblewrap)
+// é o mesmo de antes, byte a byte; o do macOS é o sandbox-exec experimental.
+export function isolateExecutable(
+  state: SandboxState,
+  input: { file: string; args: string[]; env: NodeJS.ProcessEnv; root: string; network: boolean; readOnly?: string[] }
+): { file: string; args: string[] } {
+  if (state.backend === "sandbox-exec") {
+    const profile = macSandboxProfile({ root: input.root, network: input.network, readOnly: input.readOnly });
+    return { file: macSandboxExecPath() as string, args: [...macSandboxArgs(profile), input.file, ...input.args] };
+  }
+
+  const args = bubblewrapArgs({ root: input.root, network: input.network, file: input.file, env: input.env, readOnly: input.readOnly });
+  return { file: bubblewrapPath() as string, args: [...args, input.file, ...input.args] };
 }
 
 // Cada montagem é um sistema de arquivos para o git, que pararia de procurar o repositório

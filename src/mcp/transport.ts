@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { buildCommandEnv, resolveExecutable, type Executable } from "../tools/run-command.js";
 import { redactSecrets } from "../core/secret-scan.js";
-import { bubblewrapArgs, bubblewrapPath, findInPath, packageRoot, sandboxEnv, sandboxState } from "../tools/sandbox.js";
+import { findInPath, isolateExecutable, packageRoot, sandboxEnv, sandboxState } from "../tools/sandbox.js";
 
 // Transportes MCP: um servidor local (processo filho, mensagens JSON por linha no stdin e no
 // stdout) ou remoto (HTTP, "Streamable HTTP"). O que chega do servidor é dado não confiável:
@@ -160,16 +160,11 @@ export function isolateServer(
   }
 
   const readOnly = executable.args.filter(arg => isAbsolute(arg) && existsSync(arg)).map(arg => packageRoot(arg));
-  const args = bubblewrapArgs({
-    root: options.cwd,
-    network: options.network ?? true,
-    file,
-    env: isolatedEnv,
-    readOnly: [...readOnly, file]
-  });
 
   return {
-    executable: { file: bubblewrapPath() as string, args: [...args, file, ...executable.args] },
+    executable: isolateExecutable(sandbox, {
+      file, args: executable.args, env: isolatedEnv, root: options.cwd, network: options.network ?? true, readOnly: [...readOnly, file]
+    }),
     env: isolatedEnv
   };
 }

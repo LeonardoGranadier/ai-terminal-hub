@@ -22,6 +22,9 @@ export interface Policy {
   sandbox: SandboxMode | null;
   // Rede dentro do isolamento; null: a política não opina (sem rede).
   sandboxNetwork: boolean | null;
+  // Liga o isolamento EXPERIMENTAL no macOS (sandbox-exec). Nunca foi verificado num Mac real,
+  // então só vale com esta opção explícita; sem ela, o macOS fica sem isolamento. null: desligado.
+  sandboxMacExperimental: boolean | null;
   // "required": a chave do histórico tem de vir de AI_HUB_DB_KEY ou do cofre do sistema,
   // nunca do arquivo ao lado do banco; sem ela, a CLI não abre.
   historyEncryption: "auto" | "required";
@@ -74,7 +77,7 @@ export interface CostLimits {
 const costLimitKeys = ["dailyUsd", "monthlyUsd", "taskUsd"] as const;
 
 export const NO_POLICY: Policy = {
-  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, sandbox: null, sandboxNetwork: null, historyEncryption: "auto", auditLog: null, retentionDays: null, costLimits: {}, mcp: null, cloud: {}
+  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, sandbox: null, sandboxNetwork: null, sandboxMacExperimental: null, historyEncryption: "auto", auditLog: null, retentionDays: null, costLimits: {}, mcp: null, cloud: {}
 };
 
 // Nome do servidor: entra no nome das ferramentas (mcp__servidor__ferramenta), que os
@@ -113,7 +116,7 @@ export function systemPolicyPath(
   return "/etc/ai-hub/policy.json";
 }
 
-const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "sandbox", "sandboxNetwork", "historyEncryption", "auditLog", "retentionDays", "costLimits", "mcp", "cloud"]);
+const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "sandbox", "sandboxNetwork", "sandboxMacExperimental", "historyEncryption", "auditLog", "retentionDays", "costLimits", "mcp", "cloud"]);
 
 // Valida com rigor: uma política com erro de digitação não pode virar "sem restrições".
 export function parsePolicy(text: string, source: string): Policy {
@@ -192,6 +195,14 @@ export function parsePolicy(text: string, source: string): Policy {
     }
 
     policy.sandboxNetwork = data.sandboxNetwork as boolean;
+  }
+
+  if (data.sandboxMacExperimental !== undefined) {
+    if (typeof data.sandboxMacExperimental !== "boolean") {
+      fail("\"sandboxMacExperimental\" deve ser true ou false.");
+    }
+
+    policy.sandboxMacExperimental = data.sandboxMacExperimental as boolean;
   }
 
   if (data.historyEncryption !== undefined) {
@@ -494,6 +505,7 @@ export function mergePolicies(policies: Policy[]): Policy {
       baseUrls,
       runCommand: merged.runCommand && next.runCommand,
       ...mergeSandbox(merged, next),
+      sandboxMacExperimental: merged.sandboxMacExperimental === true || next.sandboxMacExperimental === true ? true : merged.sandboxMacExperimental ?? next.sandboxMacExperimental,
       historyEncryption: merged.historyEncryption === "required" || next.historyEncryption === "required" ? "required" : "auto",
       auditLog: merged.auditLog ?? next.auditLog,
       retentionDays: minDefined(merged.retentionDays, next.retentionDays),

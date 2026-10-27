@@ -5,7 +5,7 @@ import type { ProjectContext } from "../workspace/project-context.js";
 import { SENSITIVE_PATHSPECS } from "../workspace/file-permissions.js";
 import { formatCommand } from "./command-policy.js";
 import { assertSafeGitConfig } from "./git-safety.js";
-import { bubblewrapArgs, bubblewrapPath, sandboxEnv, sandboxState } from "./sandbox.js";
+import { isolateExecutable, sandboxEnv, sandboxState } from "./sandbox.js";
 
 const allowedBinaries = new Set(["git", "npm", "npx", "node", "tsc"]);
 
@@ -146,10 +146,9 @@ export function spawnWorkspaceCommand(
   if (sandbox.isolated) {
     // A pasta temporária do usuário pode estar escondida; dentro do isolamento, /tmp é vazio e próprio.
     env = sandboxEnv(workspace.root, env);
-    executable = {
-      file: bubblewrapPath() as string,
-      args: [...bubblewrapArgs({ root: workspace.root, network: sandbox.network, file: executable.file, env }), executable.file, ...executable.args]
-    };
+    executable = isolateExecutable(sandbox, {
+      file: executable.file, args: executable.args, env, root: workspace.root, network: sandbox.network
+    });
   }
 
   return new Promise((resolvePromise, reject) => {

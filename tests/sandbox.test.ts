@@ -9,7 +9,7 @@ import { after, afterEach, before, describe, it } from "node:test";
 import { createDefaultTools, type ApprovalRequest } from "../src/agents/tool-registry.js";
 import { McpManager } from "../src/mcp/manager.js";
 import { mergePolicies, NO_POLICY, parsePolicy, setPolicy, type Policy } from "../src/config/policy.js";
-import { bubblewrapArgs, sandboxState, setSandboxProbe } from "../src/tools/sandbox.js";
+import { bubblewrapArgs, describeSandbox, macSandboxProfile, sandboxState, setSandboxProbe } from "../src/tools/sandbox.js";
 import { ProjectContext } from "../src/workspace/project-context.js";
 
 const parse = (value: unknown) => parsePolicy(JSON.stringify(value), "teste.json");
@@ -23,6 +23,12 @@ describe("política do isolamento", () => {
     assert.equal(parse({}).sandbox, null);
     assert.throws(() => parse({ sandbox: "sim" }), /"sandbox" deve ser "off", "auto", "required"/);
     assert.throws(() => parse({ sandboxNetwork: "sim" }), /"sandboxNetwork" deve ser true ou false/);
+    assert.equal(parse({}).sandboxMacExperimental, null);
+    assert.equal(parse({ sandboxMacExperimental: true }).sandboxMacExperimental, true);
+    assert.throws(() => parse({ sandboxMacExperimental: "sim" }), /"sandboxMacExperimental" deve ser true ou false/);
+    // Opt-in para tentar isolar o macOS: qualquer política que ligue vale (a empresa não é desligada).
+    assert.equal(mergePolicies([parse({ sandboxMacExperimental: true }), parse({})]).sandboxMacExperimental, true);
+    assert.equal(mergePolicies([parse({}), parse({ sandboxMacExperimental: true })]).sandboxMacExperimental, true);
   });
 
   it("só a primeira política afrouxa; as seguintes só apertam", () => {
@@ -44,7 +50,7 @@ describe("política do isolamento", () => {
     setSandboxProbe({ bwrap: "/usr/bin/bwrap", reason: "" });
 
     try {
-      assert.deepEqual(sandboxState(NO_POLICY, "linux"), { mode: "auto", isolated: true, network: false, reason: "", blocked: false });
+      assert.deepEqual(sandboxState(NO_POLICY, "linux"), { mode: "auto", isolated: true, backend: "bubblewrap", experimental: false, network: false, reason: "", blocked: false });
       assert.equal(sandboxState(withSandbox(null, true), "linux").network, true);
       assert.equal(sandboxState(withSandbox("off"), "linux").isolated, false);
       // Fora do Linux ainda não há isolamento: "required" bloqueia os comandos.
@@ -53,6 +59,32 @@ describe("política do isolamento", () => {
     } finally {
       setSandboxProbe(null);
     }
+  });
+
+  it("macOS: o isolamento experimental só liga com a opção explícita", () => {
+    const mac = (extra: Partial<Policy> = {}) => sandboxState({ ...NO_POLICY, sources: ["t"], ...extra }, "darwin");
+
+    // Sem a opção, o macOS fica sem isolamento, mesmo em "auto"; "required" bloqueia.
+    assert.equal(mac().isolated, false);
+    assert.match(mac().reason, /experimental.*sandboxMacExperimental/);
+    assert.equal(mac({ sandbox: "required" }).blocked, true);
+
+    // Com a opção e o sandbox-exec presente (que existe no macOS real), isola — marcado experimental.
+    const hasSandboxExec = existsSync("/usr/bin/sandbox-exec");
+    const on = mac({ sandboxMacExperimental: true });
+
+    if (hasSandboxExec) {
+      assert.equal(on.isolated, true);
+      assert.equal(on.backend, "sandbox-exec");
+      assert.equal(on.experimental, true);
+      assert.match(describeSandbox(on), /EXPERIMENTAL, não verificado num Mac real/);
+    } else {
+      assert.equal(on.isolated, false);
+      assert.match(on.reason, /sandbox-exec não foi encontrado/);
+    }
+
+    // "off" desliga mesmo com a opção ligada.
+    assert.equal(mac({ sandbox: "off", sandboxMacExperimental: true }).isolated, false);
   });
 });
 
@@ -130,6 +162,25 @@ describe("argumentos do bwrap", () => {
       rmSync(home, { recursive: true, force: true });
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  // Geração do perfil do macOS. É só o texto SBPL: NÃO prova que o kernel macOS o aplica (nenhum
+  // Mac foi usado). Confere que o perfil nega por padrão, esconde a home, libera a toolchain e o
+  // projeto, e respeita a rede.
+  it("macOS: o perfil do sandbox-exec nega por padrão e protege a pasta pessoal (não verificado em Mac)", () => {
+    const home = "/Users/ana";
+    const profile = macSandboxProfile({ root: "/Users/ana/projeto", network: false, home, readOnly: ["/opt/mcp/servidor"] });
+
+    assert.match(profile, /\(version 1\)/);
+    assert.match(profile, /\(deny default\)/);
+    assert.match(profile, /\(deny file-read\* \(subpath "\/Users\/ana"\)\)/);
+    // A pasta do projeto fica dentro da home, mas volta a ser gravável.
+    assert.match(profile, /\(allow file-write\* \(subpath "\/Users\/ana\/projeto"\)\)/);
+    assert.match(profile, /\(deny network\*\)/);
+    // A ordem importa: o deny da home vem antes do allow do projeto/toolchain.
+    assert.ok(profile.indexOf('(deny file-read* (subpath "/Users/ana"))') < profile.indexOf('(allow file-read* (subpath "/opt/mcp/servidor"))') || !profile.includes("/opt/mcp/servidor"), profile);
+
+    assert.match(macSandboxProfile({ root: "/p", network: true, home }), /\(allow network\*\)/);
   });
 
   it("recusa a raiz do sistema como projeto", () => {

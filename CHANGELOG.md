@@ -17,6 +17,10 @@ Correções de uma revisão de segurança das mudanças da 1.6.0 (isolamento e h
 - **Histórico dividido em duas chaves:** numa abertura sem acesso ao cofre (sessão SSH sem o chaveiro, chave apagada, `AI_HUB_DB_KEY` trocada), a CLI criava uma chave nova em silêncio e passava a gravar com ela, deixando o histórico antigo ilegível. Agora, se a chave não lê o histórico já cifrado, a CLI **não abre** e explica como recuperar a chave ou recomeçar; não mexe no banco.
 - **Servidores MCP locais compartilhavam a pasta de trabalho:** no isolamento, um servidor podia ler ou trocar os arquivos de outro. Agora cada servidor tem a própria subpasta.
 
+### Adicionado
+
+- **Isolamento experimental no macOS** (`sandbox-exec`), ligado por `"sandboxMacExperimental": true` na política. **Nunca foi verificado num Mac real** (desenvolvido sem acesso a um): sem a opção, o macOS fica sem isolamento mesmo em `"auto"`, e com ela a aprovação avisa "EXPERIMENTAL". O SECURITY.md traz o checklist de verificação num Mac. No Linux nada muda.
+
 ### Corrigido
 
 - **O painel de aprovação de comandos se contradizia:** mostrava "Isolado: …" e, logo abaixo, a frase antiga "Scripts do projeto rodam com o seu usuário, sem sandbox". Agora a frase acompanha o isolamento. Achado num teste de uso real com o playground.
