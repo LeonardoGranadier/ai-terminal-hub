@@ -1,7 +1,8 @@
-# Release a cada tag de versão (v1.3.0, v1.4.0...): confere a tag, testa e publica no GitHub
-# Releases do repositório o pacote para `npm install -g`, o SHA256SUMS, o SBOM (CycloneDX) e o
-# digest da imagem do container, que vai para o GitHub Container Registry. Tudo fica privado
-# enquanto o repositório for privado. Só actions oficiais, fixadas pelo hash do commit.
+# Release a cada tag de versão (v1.3.0, v1.4.0...): confere a tag, testa e publica o pacote no
+# GitHub Packages (registro npm privado, para `npm install -g @leonardogranadier/ai-terminal-hub`),
+# e anexa à Release do repositório o mesmo pacote (.tgz), o SHA256SUMS, o SBOM (CycloneDX) e o
+# digest da imagem do container (GitHub Container Registry). Tudo fica privado enquanto o
+# repositório for privado. Só actions oficiais, fixadas pelo hash do commit.
 
 name: Release
 
@@ -11,7 +12,7 @@ on:
 
 permissions:
   contents: write # criar a release
-  packages: write # publicar a imagem no ghcr.io
+  packages: write # publicar a imagem no ghcr.io e o pacote no GitHub Packages
 
 concurrency:
   group: release-${{ github.ref }}
@@ -27,6 +28,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          # Escreve o .npmrc com o registro do escopo e o lugar do token (usado só no publish).
+          registry-url: https://npm.pkg.github.com
+          scope: "@leonardogranadier"
 
       - name: Tag igual à versão do package.json
         run: |
@@ -45,10 +49,17 @@ jobs:
 
       - name: Pacote, SBOM e SHA256SUMS
         run: |
-          npm pack
+          # O nome do .tgz tem o escopo (leonardogranadier-ai-terminal-hub-X.Y.Z.tgz); captura o real.
+          tgz=$(npm pack --json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8'))[0].filename")
+          echo "TGZ=$tgz" >> "$GITHUB_ENV"
           npm sbom --sbom-format cyclonedx --omit=dev > "ai-terminal-hub-$VERSION.cdx.json"
-          sha256sum "ai-terminal-hub-$VERSION.tgz" "ai-terminal-hub-$VERSION.cdx.json" > SHA256SUMS
+          sha256sum "$tgz" "ai-terminal-hub-$VERSION.cdx.json" > SHA256SUMS
           cat SHA256SUMS
+
+      - name: Publicar no GitHub Packages
+        run: npm publish
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
 
       - name: Notas da versão (seção do CHANGELOG)
         run: |
@@ -79,7 +90,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             --title "AI Terminal Hub $VERSION" \
             --notes-file notes.md \
-            "ai-terminal-hub-$VERSION.tgz" \
+            "$TGZ" \
             "ai-terminal-hub-$VERSION.cdx.json" \
             SHA256SUMS \
             image-digest.txt

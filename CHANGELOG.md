@@ -4,6 +4,11 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Instalação pelo GitHub Packages:** o pacote passa a ser publicado num registro npm privado a cada versão, e instala com uma linha: `npm install -g @leonardogranadier/ai-terminal-hub` (o comando continua `ai-hub`). O pacote ganhou escopo (`@leonardogranadier/ai-terminal-hub`) e o `.tgz` da release agora se chama `leonardogranadier-ai-terminal-hub-X.Y.Z.tgz`. A release ainda traz o `.tgz`, o SBOM, o `SHA256SUMS` e o digest da imagem. O README explica o passo da credencial (`~/.npmrc` com um token de `read:packages`).
+- **Isolamento experimental no macOS** (`sandbox-exec`), ligado por `"sandboxMacExperimental": true` na política. **Nunca foi verificado num Mac real** (desenvolvido sem acesso a um): sem a opção, o macOS fica sem isolamento mesmo em `"auto"`, e com ela a aprovação avisa "EXPERIMENTAL". O SECURITY.md traz o checklist de verificação num Mac. No Linux nada muda.
+
 ## [1.6.1] - 2026-10-27
 
 Correções de uma quarta revisão de segurança, focada nas mudanças da 1.6.0. **Recomendado atualizar.**
@@ -16,10 +21,6 @@ Correções de uma revisão de segurança das mudanças da 1.6.0 (isolamento e h
 - **Comando isolado plantava um hook do Git:** de dentro da caixa dava para gravar em `.git/hooks` e `.git/config` do projeto, e o código rodaria depois, fora da caixa, no próximo `git` do usuário. Agora esses arquivos ficam só para leitura dentro do isolamento; o commit continua funcionando.
 - **Histórico dividido em duas chaves:** numa abertura sem acesso ao cofre (sessão SSH sem o chaveiro, chave apagada, `AI_HUB_DB_KEY` trocada), a CLI criava uma chave nova em silêncio e passava a gravar com ela, deixando o histórico antigo ilegível. Agora, se a chave não lê o histórico já cifrado, a CLI **não abre** e explica como recuperar a chave ou recomeçar; não mexe no banco.
 - **Servidores MCP locais compartilhavam a pasta de trabalho:** no isolamento, um servidor podia ler ou trocar os arquivos de outro. Agora cada servidor tem a própria subpasta.
-
-### Adicionado
-
-- **Isolamento experimental no macOS** (`sandbox-exec`), ligado por `"sandboxMacExperimental": true` na política. **Nunca foi verificado num Mac real** (desenvolvido sem acesso a um): sem a opção, o macOS fica sem isolamento mesmo em `"auto"`, e com ela a aprovação avisa "EXPERIMENTAL". O SECURITY.md traz o checklist de verificação num Mac. No Linux nada muda.
 
 ### Corrigido
 

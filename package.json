@@ -1,10 +1,16 @@
 {
-  "name": "ai-terminal-hub",
+  "name": "@leonardogranadier/ai-terminal-hub",
   "version": "1.6.1",
   "description": "Coding Agent de terminal com vários provedores de IA (OpenAI, Claude, Gemini, DeepSeek, Grok)",
   "license": "MIT",
-  "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LeonardoGranadier/ai-terminal-hub.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
   "engines": {
     "node": ">=22.5.0"
   },

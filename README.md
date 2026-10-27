@@ -38,11 +38,39 @@ Ao abrir, a CLI mostra o logo e os comandos principais, e o prompt fica numa cai
 
 ## Instalação
 
+Requer **Node.js 22.5 ou superior** (veja [Requisitos](#requisitos)).
+
+### Instalar para usar (GitHub Packages)
+
+O pacote é publicado num registro npm **privado** (GitHub Packages), não no npm público. Como o repositório é privado, cada máquina precisa de uma credencial de leitura uma única vez:
+
+1. Gere um token no GitHub (Settings → Developer settings → **Personal access tokens (classic)**) com o escopo **`read:packages`**, numa conta que tenha acesso ao repositório.
+2. Crie (ou edite) o `~/.npmrc` — no Windows, `%USERPROFILE%\.npmrc` — com:
+
+   ```
+   @leonardogranadier:registry=https://npm.pkg.github.com
+   //npm.pkg.github.com/:_authToken=SEU_TOKEN
+   ```
+
+3. Instale globalmente:
+
+   ```bash
+   npm install -g @leonardogranadier/ai-terminal-hub
+   ```
+
+O comando global chama-se **`ai-hub`**. Para atualizar: `npm install -g @leonardogranadier/ai-terminal-hub@latest`. (A empresa pode apontar o escopo para o próprio registro interno em vez do GitHub Packages.)
+
+### Instalar a partir do código (desenvolvimento)
+
 ```bash
+git clone https://github.com/LeonardoGranadier/ai-terminal-hub.git
+cd ai-terminal-hub
 npm install
 npm run build
 npm link               # disponibiliza o comando global ai-hub
 ```
+
+### Configuração inicial
 
 Na primeira execução, o `ai-hub` cria o arquivo de configuração na pasta do usuário e mostra o caminho. Preencha nele a chave de pelo menos um provedor:
 
@@ -356,23 +384,30 @@ Muitas empresas só liberam IA pela própria conta de nuvem. Os provedores `bedr
 
 ### Distribuição na empresa
 
-Cada versão (tag `vX.Y.Z`) é testada e publicada nas Releases do repositório pelo workflow `release.yml`, com:
+Cada versão (tag `vX.Y.Z`) é testada pelo workflow `release.yml`, que então **publica o pacote no GitHub Packages** (registro npm privado) e anexa à Release do repositório:
 
-- `ai-terminal-hub-X.Y.Z.tgz`: o pacote para instalar com o npm;
+- `leonardogranadier-ai-terminal-hub-X.Y.Z.tgz`: o mesmo pacote, para instalar sem o registro (pela release);
 - `SHA256SUMS`: o hash do pacote e do SBOM, para conferir antes de instalar;
 - `ai-terminal-hub-X.Y.Z.cdx.json`: o SBOM (CycloneDX) com as dependências de produção, para a equipe de segurança;
 - `image-digest.txt`: o digest da imagem do container, publicada em `ghcr.io/<dono>/ai-terminal-hub:X.Y.Z`.
 
-Instalação a partir da release (as dependências vêm do registro npm configurado na máquina, que pode ser o espelho da empresa):
+A forma recomendada de instalar é pelo registro, com a credencial de leitura (veja [Instalação](#instalação)):
 
 ```bash
-gh release download v1.3.0 -R <dono>/ai-terminal-hub    # ou baixe pela página da release
-sha256sum -c SHA256SUMS                                  # macOS: shasum -a 256 -c SHA256SUMS
-npm install -g ./ai-terminal-hub-1.3.0.tgz
+npm install -g @leonardogranadier/ai-terminal-hub
 ai-hub policy-check
 ```
 
-No Windows, confira o hash com `Get-FileHash ai-terminal-hub-1.3.0.tgz -Algorithm SHA256` e compare com o `SHA256SUMS`. No container, use a imagem pelo digest (`docker pull ghcr.io/<dono>/ai-terminal-hub@sha256:...`), que identifica a imagem exata.
+Alternativa sem o registro, direto da release (as dependências vêm do registro npm configurado na máquina, que pode ser o espelho da empresa):
+
+```bash
+gh release download v1.6.1 -R LeonardoGranadier/ai-terminal-hub   # ou baixe pela página da release
+sha256sum -c SHA256SUMS                                           # macOS: shasum -a 256 -c SHA256SUMS
+npm install -g ./leonardogranadier-ai-terminal-hub-1.6.1.tgz
+ai-hub policy-check
+```
+
+No Windows, confira o hash com `Get-FileHash leonardogranadier-ai-terminal-hub-1.6.1.tgz -Algorithm SHA256` e compare com o `SHA256SUMS`. No container, use a imagem pelo digest (`docker pull ghcr.io/<dono>/ai-terminal-hub@sha256:...`), que identifica a imagem exata.
 
 Instalação da política, só com escrita para administradores:
 
