@@ -1,4 +1,5 @@
 import { db } from "./connection.js";
+import { open, openUndoCopy, seal, sealNullable } from "./history-crypto.js";
 
 export interface StoredFile {
   path: string;
@@ -39,7 +40,7 @@ export const sqliteJournalStore: JournalStore = {
     const result = db.prepare(`
       INSERT INTO agent_tasks (workspace_root, label)
       VALUES (?, ?)
-    `).run(workspaceRoot, label);
+    `).run(workspaceRoot, seal("agent_tasks.label", label));
 
     return Number(result.lastInsertRowid);
   },
@@ -50,7 +51,7 @@ export const sqliteJournalStore: JournalStore = {
       INSERT INTO agent_task_files (task_id, position, path, before_content, after_hash)
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT (task_id, path) DO UPDATE SET after_hash = excluded.after_hash
-    `).run(taskId, position, file.path, file.before, file.afterHash);
+    `).run(taskId, position, file.path, sealNullable("agent_task_files.before_content", file.before), file.afterHash);
   },
 
   deleteTask(taskId) {
@@ -72,17 +73,32 @@ export const sqliteJournalStore: JournalStore = {
       ORDER BY position
     `);
 
-    return tasks.map(task => ({
-      id: task.id,
-      label: task.label,
-      // SQLite grava CURRENT_TIMESTAMP em UTC sem fuso.
-      createdAt: new Date(`${task.created_at.replace(" ", "T")}Z`),
-      files: (filesOf.all(task.id) as unknown as FileRow[]).map(row => ({
-        path: row.path,
-        before: row.before_content,
-        afterHash: row.after_hash
-      }))
-    }));
+    const stored: StoredTask[] = [];
+
+    for (const task of tasks) {
+      const rows = filesOf.all(task.id) as unknown as FileRow[];
+      const copies = rows.map(row => openUndoCopy(row.before_content));
+
+      // Cópia gravada com outra chave: desfazer restauraria um arquivo errado (ou, com null,
+      // apagaria o arquivo). A tarefa fica fora do /undo.
+      if (copies.some(copy => !copy.readable)) {
+        continue;
+      }
+
+      stored.push({
+        id: task.id,
+        label: open("agent_tasks.label", task.label),
+        // SQLite grava CURRENT_TIMESTAMP em UTC sem fuso.
+        createdAt: new Date(`${task.created_at.replace(" ", "T")}Z`),
+        files: rows.map((row, index) => ({
+          path: row.path,
+          before: copies[index].value,
+          afterHash: row.after_hash
+        }))
+      });
+    }
+
+    return stored;
   },
 
   pruneTasks(workspaceRoot, keep) {

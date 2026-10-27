@@ -194,7 +194,16 @@ Tudo fica na pasta do usuário (veja [Instalação](#instalação)), criada com 
 | `ai-hub.db` → consumo | Tokens por modelo, para `/usage`, `/costs` e `/stats`. | Até você apagar |
 | `ai-hub.db` → `/undo` | **Conteúdo original completo** dos arquivos que o agente alterou, inclusive pelos comandos que você aprovou, e o caminho do projeto. | Últimas 20 tarefas por projeto, dentro do prazo de retenção |
 | `ai-hub.db` → `/log` | Argumentos de cada chamada de ferramenta (chaves conhecidas mascaradas, cortados em 2.000 caracteres), erros e o tamanho da saída, mas não a saída em si. | Últimas 500 chamadas por projeto, dentro do prazo de retenção |
+| Chave do histórico | A chave que cifra o conteúdo do `ai-hub.db` (veja abaixo): no cofre do sistema ou, sem ele, em `historico.key` (permissão `600`). | Enquanto houver histórico |
 | Arquivo de auditoria (só com a política `auditLog`) | Quem fez o quê, onde e com qual provedor: caminhos, comandos, hashes e tokens, sem conteúdo (veja [Uso em empresas](#uso-em-empresas)). | Definido pela empresa |
+
+**Histórico criptografado:** as conversas, os títulos, as cópias do `/undo` e os argumentos e erros do `/log` são gravados cifrados (AES-256-GCM), campo a campo. Os números de consumo, as datas e os caminhos ficam abertos, porque não são conteúdo e as consultas dependem deles. Um banco de uma versão anterior é cifrado na primeira abertura, e as cópias abertas saem do arquivo. A chave vem, nesta ordem:
+
+1. de `AI_HUB_DB_KEY` (32 bytes em base64 ou hexadecimal), para a empresa entregar a chave pelo cofre de segredos dela;
+2. do cofre do sistema, protegido pela senha de login: o Keychain no macOS, o DPAPI no Windows e o chaveiro do GNOME/KDE no Linux, pelo `secret-tool` (`sudo apt install libsecret-tools`);
+3. sem cofre (servidor, WSL, container): de `historico.key`, na pasta do usuário. A CLI avisa na primeira vez. Esse arquivo protege o banco copiado sozinho, como num backup, mas não contra quem lê a pasta inteira.
+
+Quando o cofre aparece depois (você instalou o `secret-tool`, por exemplo), a chave do arquivo vai para ele e o arquivo é apagado. Se a chave mudar ou se perder, o histórico antigo aparece como ilegível, e as tarefas dele saem do `/undo` (restaurar um arquivo a partir de uma cópia ilegível seria pior). A CLI continua funcionando.
 
 Para apagar: `/delete N` remove uma conversa e o consumo dela, e `/clear` limpa as mensagens da conversa atual. Com `HISTORY_RETENTION_DAYS` (ou `retentionDays` na política da empresa), o conteúdo mais antigo que o prazo é apagado sozinho ao abrir a CLI. O que é apagado é sobrescrito com zeros no arquivo do banco, em vez de só ser marcado como livre. Para apagar tudo, inclusive o registro do `/undo` e o `/log`, feche a CLI e apague `ai-hub.db`.
 
@@ -300,6 +309,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 - **`baseUrls`**: endereço da API por provedor, com HTTPS obrigatório (HTTP só para `localhost`). Vale mais que `OPENAI_BASE_URL`, `DEEPSEEK_BASE_URL` e similares do usuário. Serve para a API oficial, que costuma ter contrato empresarial e retenção zero de dados, ou para um gateway compatível com a API do provedor, como LiteLLM, Portkey ou um proxy interno com auditoria. Em `bedrock`, é o endereço completo do endpoint (por exemplo, um endpoint privado da VPC terminando em `/anthropic`); em `vertex`, a raiz do serviço, sem a versão da API (por exemplo, `https://aiplatform.googleapis.com`).
 - **`runCommand: false`**: o agente não recebe a ferramenta `run_command`. Ele continua lendo e editando, sempre com aprovação, e informa ao usuário quais comandos rodar.
 - **`sandbox`**: isolamento dos comandos. `"auto"` (o padrão) isola quando a máquina permite e avisa na aprovação quando não; `"required"` recusa todo comando, inclusive o `git` do agente, sem isolamento (no macOS e no Windows, os comandos ficam bloqueados); `"off"` desliga. Só a política do sistema pode usar `"off"`: numa política adicional, ele é ignorado.
+- **`historyEncryption: "required"`**: a chave do histórico tem de vir do cofre do sistema ou de `AI_HUB_DB_KEY`, nunca do arquivo ao lado do banco. Sem ela, a CLI não abre e diz o que instalar.
 - **`sandboxNetwork: true`**: libera a internet dentro do isolamento, para testes que precisam de rede. Como `"off"`, só vale na política do sistema; uma política adicional pode pôr `false`.
 - **`auditLog`**: arquivo JSONL de auditoria, um evento por linha, para o coletor da empresa (Splunk, Elastic, Datadog…) ler. `{user}` vira o nome do usuário do sistema e `~` a pasta pessoal. Cada linha traz data, usuário, máquina, workspace, versão e um identificador da sessão. Os eventos são:
   - `session_start`, com as políticas aplicadas;

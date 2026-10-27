@@ -80,6 +80,8 @@ import { getModelPricing } from "../config/pricing.js";
 import { appVersion, userEnvPath } from "../config/paths.js";
 import { AuditLog, auditCallArgs, auditCallError, auditText, expandAuditPath } from "../core/audit.js";
 import { dbPath, migratedFrom } from "../database/connection.js";
+import { encryptExistingHistory, historyKey } from "../database/history-crypto.js";
+import type { HistoryKey } from "../database/history-key.js";
 import {
   EFFORT_LEVELS,
   getClaudeEffort,
@@ -484,6 +486,10 @@ async function askContinue(
   return answer === "s" || answer === "sim" ? extra : 0;
 }
 
+function keyPlace(key: HistoryKey): string {
+  return key.source === "file" ? `arquivo (${key.detail})` : key.detail;
+}
+
 function showHelp(): void {
   console.log("\n" + formatHelp(stdout.columns ?? 80) + "\n");
 }
@@ -501,6 +507,25 @@ export async function startTerminal(): Promise<void> {
 
   const workspace = new ProjectContext();
   const policy = getPolicy();
+
+  // A chave do histórico vem antes de tudo o que lê ou grava conversas.
+  let key: HistoryKey;
+
+  try {
+    key = historyKey();
+  } catch (error) {
+    console.error(chalk.red(escapeInvisible(error instanceof Error ? error.message : String(error))));
+    process.exitCode = 1;
+    return;
+  }
+
+  if (policy.historyEncryption === "required" && key.source === "file") {
+    console.error(chalk.red(`A política da empresa exige a chave do histórico no cofre do sistema, mas ${key.keychainProblem}.`));
+    console.error(chalk.gray("Instale o cofre indicado, defina AI_HUB_DB_KEY com a chave que a empresa entregar ou fale com a equipe de TI."));
+    process.exitCode = 1;
+    return;
+  }
+
   const auditPath = policy.auditLog ? expandAuditPath(policy.auditLog) : null;
   const audit = new AuditLog(auditPath, { workspace: workspace.root, version: appVersion() }, error => {
     console.log(chalk.red(
@@ -511,12 +536,39 @@ export async function startTerminal(): Promise<void> {
 
   // Exigida pela política e indisponível: a CLI não abre.
   try {
-    audit.start({ policy: policy.sources, mcpServers: Object.keys(policy.mcp ?? {}) });
+    audit.start({ policy: policy.sources, mcpServers: Object.keys(policy.mcp ?? {}), historyKey: key.source });
   } catch (error) {
     console.error(chalk.red(`Auditoria: não foi possível gravar em ${auditPath} (${error instanceof Error ? error.message : String(error)}).`));
     console.error(chalk.gray("A política da empresa exige o registro de auditoria. Verifique a pasta ou fale com a equipe de TI."));
     process.exitCode = 1;
     return;
+  }
+
+  // Bancos de versões anteriores: o conteúdo ainda aberto é cifrado agora.
+  try {
+    const report = encryptExistingHistory();
+
+    if (report.encrypted > 0) {
+      audit.record("history_encrypted", { values: report.encrypted, keySource: key.source });
+      // Com a chave num arquivo recém-criado, o aviso logo abaixo diz onde ela está.
+      const place = key.source === "file" && key.created ? "" : `, com a chave em ${keyPlace(key)}`;
+      console.log(chalk.gray(`Histórico local criptografado: ${report.encrypted} registro(s) que estavam abertos${place}.`));
+    }
+
+    if (report.keyChanged) {
+      console.log(chalk.yellow(
+        "Aviso: o histórico local foi gravado com outra chave e não pode ser lido com a atual (conversas e /log aparecem como ilegíveis, e o /undo dessas tarefas fica indisponível)."
+      ));
+    }
+  } catch (error) {
+    console.log(chalk.yellow(`Aviso: não foi possível criptografar o histórico antigo (${error instanceof Error ? error.message : String(error)}). Tentaremos na próxima abertura.`));
+  }
+
+  if (key.source === "file" && key.created) {
+    console.log(chalk.gray(
+      `Histórico local criptografado com a chave em ${key.detail}, porque ${key.keychainProblem}. ` +
+      "Ela protege o banco copiado sozinho (um backup, por exemplo), não quem tem acesso à sua pasta pessoal."
+    ));
   }
 
   // Prazo do histórico local: o menor entre a política da empresa e o do usuário. Roda antes

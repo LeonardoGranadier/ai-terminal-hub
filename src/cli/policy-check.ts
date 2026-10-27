@@ -51,6 +51,9 @@ export function describePolicy(policy: Policy): string {
     `Comandos:         ${policy.runCommand ? "permitidos, com aprovação" : "desligados (runCommand: false)"}`,
     `Isolamento:       ${describeSandboxPolicy(policy)}`,
     `  nesta máquina:  ${machineSandbox(policy)}`,
+    `Histórico:        criptografado, ${policy.historyEncryption === "required"
+      ? "com a chave obrigatoriamente no cofre do sistema ou em AI_HUB_DB_KEY (historyEncryption: \"required\")"
+      : "com a chave no cofre do sistema, ou num arquivo quando não houver cofre"}`,
     `Auditoria:        ${policy.auditLog ?? "desligada"}`,
     `Retenção:         ${policy.retentionDays === null ? "sem prazo" : `${policy.retentionDays} dia(s)`}`
   );

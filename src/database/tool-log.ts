@@ -1,4 +1,5 @@
 import { db } from "./connection.js";
+import { open, openNullable, seal, UNREADABLE } from "./history-crypto.js";
 import { redact } from "../providers/errors.js";
 
 export interface ToolCallRecord {
@@ -71,9 +72,9 @@ export function saveToolCall(record: ToolCallRecord): void {
     record.model,
     record.step,
     record.tool,
-    JSON.stringify(sanitizeArgs(record.args)),
+    seal("tool_calls.args_json", JSON.stringify(sanitizeArgs(record.args))),
     record.ok ? 1 : 0,
-    record.error ? redact(record.error) : null,
+    record.error ? seal("tool_calls.error", redact(record.error)) : null,
     record.outputChars,
     record.durationMs
   );
@@ -115,6 +116,8 @@ export function getToolCall(workspaceRoot: string, id: number): StoredToolCall |
 }
 
 function fromRow(row: ToolCallRow): StoredToolCall {
+  const argsJson = open("tool_calls.args_json", row.args_json);
+
   return {
     id: row.id,
     workspaceRoot: row.workspace_root,
@@ -123,9 +126,9 @@ function fromRow(row: ToolCallRow): StoredToolCall {
     model: row.model,
     step: row.step,
     tool: row.tool,
-    args: JSON.parse(row.args_json) as Record<string, unknown>,
+    args: argsJson === UNREADABLE ? { aviso: UNREADABLE } : JSON.parse(argsJson) as Record<string, unknown>,
     ok: row.ok === 1,
-    error: row.error ?? undefined,
+    error: openNullable("tool_calls.error", row.error) ?? undefined,
     outputChars: row.output_chars,
     durationMs: row.duration_ms,
     // SQLite grava CURRENT_TIMESTAMP em UTC sem fuso.

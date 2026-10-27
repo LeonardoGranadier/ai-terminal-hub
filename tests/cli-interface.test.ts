@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { withRequestReminder } from "../src/agents/coding-agent.js";
 import { after, before, describe, it } from "node:test";
@@ -305,6 +305,30 @@ describe("interface da CLI (ponta a ponta)", () => {
     assert.equal(await cli.exited, 1);
     assert.match(cli.output, /chave desconhecida "runComand"/);
     assert.match(cli.output, /não abre com a política da empresa inválida/);
+  });
+
+  // Sem AI_HUB_DB_KEY e com um PATH só com o Node: nenhum cofre do sistema disponível.
+  const noKeychain = (name: string) => ({
+    AI_HUB_DB_KEY: "",
+    PATH: dirname(process.execPath),
+    AI_HUB_DB_PATH: join(root, `${name}.db`),
+    AI_HUB_HOME: join(root, `home-${name}`)
+  });
+  const hasSecretTool = existsSync(join(dirname(process.execPath), "secret-tool"));
+
+  it("sem cofre do sistema: chave em arquivo, com o aviso; \"required\" impede a abertura", { skip: (process.platform !== "linux" || hasSecretTool) && "só no Linux, sem secret-tool junto do Node" }, async () => {
+    const cli = startCli(noKeychain("sem-cofre"));
+    await cli.waitFor(/❯ $/m);
+    assert.match(cli.output, /criptografado com a chave em .*historico\.key, porque o secret-tool não está instalado/);
+    assert.ok(existsSync(join(root, "home-sem-cofre", "historico.key")));
+    cli.send("/exit");
+    assert.equal(await cli.exited, 0);
+
+    const policy = join(root, "politica-cripto.json");
+    writeFileSync(policy, JSON.stringify({ historyEncryption: "required" }));
+    const blocked = startCli({ ...noKeychain("exigido"), AI_HUB_POLICY: policy });
+    assert.equal(await blocked.exited, 1);
+    assert.match(blocked.output, /exige a chave do histórico no cofre do sistema, mas o secret-tool não está instalado/);
   });
 
   it("auditoria exigida pela política: registra a tarefa sem conteúdo", async () => {

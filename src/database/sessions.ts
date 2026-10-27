@@ -1,4 +1,5 @@
 import { db } from "./connection.js";
+import { open, seal } from "./history-crypto.js";
 import type { ChatMessage } from "../providers/types.js";
 import type { ProviderName } from "../config/models.js";
 
@@ -28,14 +29,19 @@ export function getSession(id: number): Session | null {
     SELECT * FROM sessions WHERE id = ?
   `).get(id);
 
-  return (row as unknown as Session | undefined) ?? null;
+  return row ? readSession(row as unknown as Session) : null;
+}
+
+// O título é o começo do primeiro pedido: fica cifrado, como as mensagens.
+function readSession<T extends Session>(row: T): T {
+  return { ...row, title: open("sessions.title", row.title) };
 }
 
 export function listSessions(): Session[] {
-  return db.prepare(`
+  return (db.prepare(`
     SELECT * FROM sessions
     ORDER BY updated_at DESC, id DESC
-  `).all() as unknown as Session[];
+  `).all() as unknown as Session[]).map(readSession);
 }
 
 export function getMessages(
@@ -45,9 +51,9 @@ export function getMessages(
     SELECT role, content FROM messages
     WHERE session_id = ?
     ORDER BY id ASC
-  `).all(sessionId);
+  `).all(sessionId) as unknown as ChatMessage[];
 
-  return rows as unknown as ChatMessage[];
+  return rows.map(row => ({ role: row.role, content: open("messages.content", row.content) }));
 }
 
 export function saveExchange(
@@ -63,8 +69,8 @@ export function saveExchange(
       VALUES (?, ?, ?)
     `);
 
-    insert.run(sessionId, "user", userMessage);
-    insert.run(sessionId, "assistant", assistantMessage);
+    insert.run(sessionId, "user", seal("messages.content", userMessage));
+    insert.run(sessionId, "assistant", seal("messages.content", assistantMessage));
 
     const session = getSession(sessionId);
 
@@ -80,7 +86,7 @@ export function saveExchange(
       UPDATE sessions
       SET title = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
-    `).run(title, sessionId);
+    `).run(seal("sessions.title", title), sessionId);
 
     db.exec("COMMIT");
   } catch (error) {
@@ -125,7 +131,7 @@ export function getLastSession(): Session | null {
 	  LIMIT 1
 	`).get();
   
-	return (row as unknown as Session | undefined) ?? null;
+	return row ? readSession(row as unknown as Session) : null;
   }
   
   // Lista sessões com quantidade de mensagens
@@ -134,7 +140,7 @@ export function getLastSession(): Session | null {
   }
   
   export function listSessionsWithCount(): SessionWithCount[] {
-	return db.prepare(`
+	return (db.prepare(`
 	  SELECT
 		s.*,
 		COUNT(m.id) AS message_count
@@ -142,7 +148,7 @@ export function getLastSession(): Session | null {
 	  LEFT JOIN messages m ON m.session_id = s.id
 	  GROUP BY s.id
 	  ORDER BY s.updated_at DESC, s.id DESC
-	`).all() as unknown as SessionWithCount[];
+	`).all() as unknown as SessionWithCount[]).map(readSession);
   }
   
   // Exclui uma sessão e suas mensagens
