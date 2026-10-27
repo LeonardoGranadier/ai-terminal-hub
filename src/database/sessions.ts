@@ -1,4 +1,4 @@
-import { db } from "./connection.js";
+import { db, wipeFreedContent } from "./connection.js";
 import { open, seal } from "./history-crypto.js";
 import type { ChatMessage } from "../providers/types.js";
 import type { ProviderName } from "../config/models.js";
@@ -115,6 +115,8 @@ export function clearSession(sessionId: number): void {
     db.exec("ROLLBACK");
     throw error;
   }
+
+  wipeFreedContent();
 }
 
 // Retorna a última sessão que possui mensagens
@@ -156,6 +158,10 @@ export function getLastSession(): Session | null {
 	const result = db.prepare(`
 	  DELETE FROM sessions WHERE id = ?
 	`).run(id);
+
+	if (result.changes > 0) {
+	  wipeFreedContent();
+	}
   
 	return result.changes > 0;
   }

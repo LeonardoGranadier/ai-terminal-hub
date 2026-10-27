@@ -53,7 +53,7 @@ Num banco SQLite na pasta do usuário (permissão `700` na pasta):
 - cópias do conteúdo original para o `/undo`;
 - um registro das chamadas de ferramentas.
 
-O `.env` com as chaves tem permissão `600`. O conteúdo apagado é sobrescrito com zeros no arquivo (`retention.test.ts`). A empresa pode definir um prazo de retenção (seção 5).
+O `.env` com as chaves tem permissão `600`. O conteúdo apagado sai do arquivo: depois de apagar, o banco é reconstruído (`VACUUM`) só com o que ficou (`retention.test.ts`). A empresa pode definir um prazo de retenção (seção 5).
 
 ## 3. Modelo de ameaças
 
@@ -107,7 +107,7 @@ Garantias:
 - **Nunca entra conteúdo:** nem o pedido, nem o código, nem a resposta do modelo. Textos livres viram tamanho, e comandos e erros passam pelo filtro de segredos.
 - **Sem auditoria, sem envio:** se o arquivo não pode ser gravado, a CLI não abre. Se a gravação falha no meio da sessão, nenhum pedido novo vai ao provedor.
 
-Com `retentionDays`, ao abrir a CLI são apagados mensagens, cópias do `/undo` e registros do `/log` mais antigos que o prazo. O que é apagado é sobrescrito no arquivo do banco, e o teste confere a ausência do texto nos bytes do arquivo (`retention.test.ts`).
+Com `retentionDays`, ao abrir a CLI são apagados mensagens, cópias do `/undo` e registros do `/log` mais antigos que o prazo. O que é apagado sai do arquivo do banco, e o teste confere a ausência do texto nos bytes do arquivo (`retention.test.ts`). Só zerar os registros apagados (`secure_delete`) não bastava: numa cópia de um banco real, 27 de 86 valores apagados continuavam no arquivo, em sobras de páginas que o SQLite reorganiza. Por isso o banco é reconstruído depois de apagar.
 
 ## 6. O que a ferramenta NÃO garante
 

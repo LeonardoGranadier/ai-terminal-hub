@@ -12,6 +12,10 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 - **Chave `historyEncryption` na política:** com `"required"`, a CLI só abre com a chave no cofre do sistema ou em `AI_HUB_DB_KEY`.
 - **Chaves `sandbox` e `sandboxNetwork` na política:** `"auto"` (padrão), `"required"` (sem isolamento, nenhum comando roda) ou `"off"`, e a rede dentro do isolamento. `"off"` e a rede liberada só valem na política do sistema. O `policy-check` mostra o isolamento e se ele funciona na máquina.
 
+### Corrigido
+
+- **O prazo de retenção deixava parte do conteúdo apagado no arquivo do banco.** O `secure_delete` zera os registros apagados, mas não as sobras de páginas que o SQLite reorganiza: numa cópia de um banco real, 27 de 86 valores apagados continuavam legíveis nos bytes do arquivo. Agora o banco é reconstruído (`VACUUM`) depois da retenção, do `/delete` e do `/clear`.
+
 ### Atenção
 
 - Com o isolamento, comandos que usam a internet (um teste que baixa algo, por exemplo) passam a falhar no Linux com bubblewrap. Libere com `"sandboxNetwork": true` na política do sistema, se for o caso.

@@ -1,4 +1,4 @@
-import { db } from "./connection.js";
+import { db, wipeFreedContent } from "./connection.js";
 
 // Prazo de retenção do histórico local: apaga o que tem conteúdo (mensagens, cópias do
 // /undo, argumentos do /log) mais antigo que o prazo. A conversa continua listada, sem
@@ -43,9 +43,8 @@ export function purgeOlderThan(days: number, now = new Date()): PurgeReport {
     throw error;
   }
 
-  // As páginas apagadas são zeradas (secure_delete); o checkpoint tira as cópias do WAL.
   if (purgedCount(report) > 0) {
-    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    wipeFreedContent();
   }
 
   return report;

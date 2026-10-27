@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { db } from "./connection.js";
+import { db, wipeFreedContent } from "./connection.js";
 import { loadHistoryKey, type HistoryKey } from "./history-key.js";
 
 // Conteúdo do histórico local cifrado campo a campo (o SQLite do Node não cifra o arquivo):
@@ -150,12 +150,9 @@ export function encryptExistingHistory(): EncryptionReport {
     throw error;
   }
 
-  // O secure_delete zera os registros apagados, mas não as sobras que ficam dentro de uma página
-  // quando o SQLite a reorganiza: num banco real, parte do texto aberto continuava no arquivo.
-  // O VACUUM reconstrói o arquivo só com o conteúdo atual; o checkpoint tira as cópias do WAL.
+  // Num banco real, 8 de 67 mensagens continuavam abertas no arquivo sem isto.
   if (encrypted > 0) {
-    db.exec("VACUUM");
-    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    wipeFreedContent();
   }
 
   return { encrypted, keyChanged };

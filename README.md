@@ -205,7 +205,7 @@ Tudo fica na pasta do usuário (veja [Instalação](#instalação)), criada com 
 
 Quando o cofre aparece depois (você instalou o `secret-tool`, por exemplo), a chave do arquivo vai para ele e o arquivo é apagado. Se a chave mudar ou se perder, o histórico antigo aparece como ilegível, e as tarefas dele saem do `/undo` (restaurar um arquivo a partir de uma cópia ilegível seria pior). A CLI continua funcionando.
 
-Para apagar: `/delete N` remove uma conversa e o consumo dela, e `/clear` limpa as mensagens da conversa atual. Com `HISTORY_RETENTION_DAYS` (ou `retentionDays` na política da empresa), o conteúdo mais antigo que o prazo é apagado sozinho ao abrir a CLI. O que é apagado é sobrescrito com zeros no arquivo do banco, em vez de só ser marcado como livre. Para apagar tudo, inclusive o registro do `/undo` e o `/log`, feche a CLI e apague `ai-hub.db`.
+Para apagar: `/delete N` remove uma conversa e o consumo dela, e `/clear` limpa as mensagens da conversa atual. Com `HISTORY_RETENTION_DAYS` (ou `retentionDays` na política da empresa), o conteúdo mais antigo que o prazo é apagado sozinho ao abrir a CLI. Depois de apagar, o arquivo do banco é reconstruído só com o que ficou, então o conteúdo apagado não sobra nos bytes dele. Para apagar tudo, inclusive o registro do `/undo` e o `/log`, feche a CLI e apague `ai-hub.db`.
 
 ## Uso em container
 

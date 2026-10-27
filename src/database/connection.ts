@@ -150,3 +150,13 @@ for (const column of ["cached_input_tokens", "cache_write_tokens"]) {
     db.exec(`ALTER TABLE usage_records ADD COLUMN ${column} INTEGER`);
   }
 }
+
+// Depois de apagar conteúdo (/delete, /clear, prazo de retenção) ou de cifrar o que estava
+// aberto. O secure_delete zera os registros apagados, mas não as sobras que ficam dentro de uma
+// página quando o SQLite a reorganiza: numa cópia de um banco real, 27 de 86 valores apagados
+// pela retenção continuavam no arquivo. O VACUUM reconstrói o arquivo só com o conteúdo atual,
+// e o checkpoint tira as cópias do WAL.
+export function wipeFreedContent(): void {
+  db.exec("VACUUM");
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+}
