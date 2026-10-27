@@ -113,16 +113,38 @@ export interface EncryptionReport {
   keyChanged: boolean;
 }
 
-// Na abertura da CLI: cifra o que ainda estava aberto (bancos de versões anteriores) e tira as
-// cópias abertas do arquivo.
-export function encryptExistingHistory(): EncryptionReport {
-  const id = keyId(historyKey().key);
+export interface HistoryKeyStatus {
+  // O banco já tem conteúdo cifrado (de uma abertura anterior).
+  hasSealed: boolean;
+  // Tem conteúdo cifrado, mas com outra chave: a atual não o lê.
+  keyChanged: boolean;
+}
+
+// Só leitura: diz se o banco já foi cifrado e se a chave atual o lê. A CLI consulta antes de
+// mexer no banco, para recusar abrir quando a chave não bate (veja terminal.ts).
+export function historyKeyStatus(): HistoryKeyStatus {
   db.exec("CREATE TABLE IF NOT EXISTS history_meta (name TEXT PRIMARY KEY, value TEXT NOT NULL)");
   const stored = (db.prepare("SELECT value FROM history_meta WHERE name = 'key_id'").get() as { value: string } | undefined)?.value;
   const hasSealed = COLUMNS.some(({ table, column }) =>
     db.prepare(`SELECT 1 FROM ${table} WHERE ${column} LIKE '${PREFIX}%' LIMIT 1`).get() !== undefined
   );
-  const keyChanged = stored !== undefined && stored !== id && hasSealed;
+
+  return { hasSealed, keyChanged: stored !== undefined && stored !== keyId(historyKey().key) && hasSealed };
+}
+
+// Na abertura da CLI: cifra o que ainda estava aberto (bancos de versões anteriores) e tira as
+// cópias abertas do arquivo.
+export function encryptExistingHistory(): EncryptionReport {
+  const id = keyId(historyKey().key);
+  const status = historyKeyStatus();
+
+  // Chave não bate com o histórico já cifrado: não mexer no banco. Cifrar o que restar sob a
+  // chave nova dividiria o histórico em duas chaves, e sobrescrever o key_id esconderia a troca
+  // nas próximas aberturas. A CLI recusa abrir nesse caso (veja terminal.ts).
+  if (status.keyChanged) {
+    return { encrypted: 0, keyChanged: true };
+  }
+
   let encrypted = 0;
 
   db.exec("BEGIN IMMEDIATE");
@@ -143,6 +165,7 @@ export function encryptExistingHistory(): EncryptionReport {
       }
     }
 
+    db.prepare("CREATE TABLE IF NOT EXISTS history_meta (name TEXT PRIMARY KEY, value TEXT NOT NULL)").run();
     db.prepare("INSERT INTO history_meta (name, value) VALUES ('key_id', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value").run(id);
     db.exec("COMMIT");
   } catch (error) {
@@ -155,5 +178,5 @@ export function encryptExistingHistory(): EncryptionReport {
     wipeFreedContent();
   }
 
-  return { encrypted, keyChanged };
+  return { encrypted, keyChanged: false };
 }

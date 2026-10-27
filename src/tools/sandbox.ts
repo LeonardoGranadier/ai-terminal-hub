@@ -165,18 +165,41 @@ export function bubblewrapArgs(options: BubblewrapOptions): string[] {
   // Workspace numa subpasta de um repositório: o git precisa do repositório inteiro para
   // status e diff corretos. Ele fica só para leitura, e só o .git e o workspace aceitam escrita.
   const repo = findRepository(root, exists);
+  const tooWide = (dir: string) => inside(home, dir) || MASKED_DIRS.includes(dir) || dir === "/";
 
   if (repo && repo.top !== root) {
     args.push("--ro-bind", repo.top, repo.top);
   }
 
+  // O caminho de um gitdir ligado (worktree, submódulo) vem de um arquivo ".git" que, num
+  // repositório de terceiros, é controlado pelo atacante: "gitdir: /home/vítima" montaria a
+  // pasta pessoal com escrita. Só montamos, e só com escrita, um gitdir real (tem HEAD) que não
+  // seja uma pasta larga. Fora disso, o git ali simplesmente não funciona, o que é seguro.
   for (const gitDir of repo?.gitDirs ?? []) {
-    if (!inside(gitDir, root)) {
+    if (!inside(gitDir, root) && !tooWide(gitDir) && exists(join(gitDir, "HEAD"))) {
       args.push("--bind", gitDir, gitDir);
     }
   }
 
   args.push("--bind", root, root);
+
+  // Sobre o workspace já montado com escrita: os arquivos do Git que executam código (hooks e
+  // config com fsmonitor/diff.external...) ficam só para leitura. Assim um comando isolado não
+  // planta um pre-commit que rodaria fora da caixa, no próximo git do usuário. O commit não
+  // precisa gravar neles. Vale para o .git do repositório e para os gitdirs ligados montados.
+  const gitDirsForRoot = repo && inside(root, repo.top)
+    ? [join(root, ".git"), ...(repo.gitDirs ?? [])]
+    : [];
+
+  for (const gitDir of new Set(gitDirsForRoot)) {
+    for (const entry of ["hooks", "config"]) {
+      const path = join(gitDir, entry);
+
+      if (exists(path) && (inside(path, root) || args.includes(gitDir))) {
+        args.push("--ro-bind", path, path);
+      }
+    }
+  }
 
   // Projeto aberto na pasta pessoal (ou acima dela): as pastas e arquivos ocultos de lá
   // (.ssh, .aws, .config, .npmrc, .git-credentials...) continuam escondidos.
@@ -201,7 +224,6 @@ export function bubblewrapArgs(options: BubblewrapOptions): string[] {
     .filter((path): path is string => Boolean(path));
   const mounts: string[] = [];
   const hidden = (path: string) => masked.some(dir => inside(path, dir));
-  const tooWide = (dir: string) => inside(home, dir) || masked.includes(dir) || dir === "/";
 
   const addMount = (path: string) => {
     if (hidden(path) && !tooWide(path) && !mounts.some(other => inside(path, other))) {

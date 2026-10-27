@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { McpServerPolicy } from "../config/policy.js";
 import { McpClient, type McpCallResult, type McpToolDefinition } from "./client.js";
 import { HttpTransport, StdioTransport, type McpTransport } from "./transport.js";
+import { mcpServerDir } from "./working-dir.js";
 
 // Os servidores MCP da política: sobem quando o agente precisa (não na abertura da CLI), em
 // paralelo e com tempo limite. Um servidor com problema fica indisponível com o motivo, sem
@@ -120,8 +121,10 @@ export class McpManager {
     const env = this.options.env ?? process.env;
 
     if (server.command) {
+      // Cada servidor local na própria subpasta: no isolamento, um não vê os arquivos do outro.
       return new StdioTransport({
-        command: server.command, args: server.args, env: server.env, cwd: this.options.cwd, source: env, network: server.network
+        command: server.command, args: server.args, env: server.env,
+        cwd: mcpServerDir(this.options.cwd, name), source: env, network: server.network
       });
     }
 

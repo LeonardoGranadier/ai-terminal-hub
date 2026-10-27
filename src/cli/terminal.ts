@@ -1,4 +1,5 @@
 import { getSessionUsage, getSessionUsageByModel } from "../database/usage.js";
+import { rmSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import chalk from "chalk";
@@ -80,8 +81,8 @@ import { getModelPricing } from "../config/pricing.js";
 import { appVersion, userEnvPath } from "../config/paths.js";
 import { AuditLog, auditCallArgs, auditCallError, auditText, expandAuditPath } from "../core/audit.js";
 import { dbPath, migratedFrom } from "../database/connection.js";
-import { encryptExistingHistory, historyKey } from "../database/history-crypto.js";
-import type { HistoryKey } from "../database/history-key.js";
+import { encryptExistingHistory, historyKey, historyKeyStatus } from "../database/history-crypto.js";
+import { keyFilePath, type HistoryKey } from "../database/history-key.js";
 import {
   EFFORT_LEVELS,
   getClaudeEffort,
@@ -529,6 +530,28 @@ export async function startTerminal(): Promise<void> {
     return;
   }
 
+  // Histórico já cifrado, mas a chave atual não o lê (chaveiro fora do ar numa sessão SSH, chave
+  // apagada, AI_HUB_DB_KEY trocada). A CLI NÃO abre: seguir gravaria conversas novas com a chave
+  // nova e deixaria as antigas ilegíveis, dividindo o histórico em duas chaves sem volta.
+  if (historyKeyStatus().keyChanged) {
+    // Se a chave veio de um arquivo recém-criado nesta abertura, apaga-o: do contrário, uma
+    // reabertura com o chaveiro de volta migraria essa chave aleatória para dentro dele.
+    if (key.source === "file" && key.created) {
+      rmSync(keyFilePath(), { force: true });
+    }
+
+    console.error(chalk.red("O histórico local foi cifrado com outra chave; a chave atual não o lê."));
+    console.error(chalk.gray(
+      key.source === "file"
+        ? `A CLI não encontrou o cofre do sistema (${key.keychainProblem}) e usaria uma chave diferente. ` +
+          "Abra numa sessão com o cofre disponível, instale o cofre indicado ou defina AI_HUB_DB_KEY com a chave original. " +
+          "Para recomeçar sem o histórico antigo, apague o ai-hub.db."
+        : "Defina AI_HUB_DB_KEY com a chave original, ou apague o ai-hub.db para recomeçar sem o histórico antigo."
+    ));
+    process.exitCode = 1;
+    return;
+  }
+
   const auditPath = policy.auditLog ? expandAuditPath(policy.auditLog) : null;
   const audit = new AuditLog(auditPath, { workspace: workspace.root, version: appVersion() }, error => {
     console.log(chalk.red(
@@ -557,12 +580,7 @@ export async function startTerminal(): Promise<void> {
       const place = key.source === "file" && key.created ? "" : `, com a chave em ${keyPlace(key)}`;
       console.log(chalk.gray(`Histórico local criptografado: ${report.encrypted} registro(s) que estavam abertos${place}.`));
     }
-
-    if (report.keyChanged) {
-      console.log(chalk.yellow(
-        "Aviso: o histórico local foi gravado com outra chave e não pode ser lido com a atual (conversas e /log aparecem como ilegíveis, e o /undo dessas tarefas fica indisponível)."
-      ));
-    }
+    // keyChanged já foi tratado acima (a CLI recusa abrir); aqui ele nunca é verdadeiro.
   } catch (error) {
     console.log(chalk.yellow(`Aviso: não foi possível criptografar o histórico antigo (${error instanceof Error ? error.message : String(error)}). Tentaremos na próxima abertura.`));
   }

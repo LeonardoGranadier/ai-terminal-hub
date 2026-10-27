@@ -16,12 +16,21 @@ const { sqliteJournalStore } = await import("../src/database/journal.js");
 const { getToolCall, saveToolCall } = await import("../src/database/tool-log.js");
 const { parsePolicy, mergePolicies } = await import("../src/config/policy.js");
 
-const { encryptExistingHistory, open, seal, setHistoryKey, UNREADABLE } = crypto;
+const { encryptExistingHistory, historyKeyStatus, open, seal, setHistoryKey, UNREADABLE } = crypto;
 const testKey = (key = randomBytes(32)) => ({ key, source: "env" as const, detail: "teste", keychainProblem: "", created: false });
 const raw = () => readFileSync(dbFile).toString("latin1") + (existsSync(`${dbFile}-wal`) ? readFileSync(`${dbFile}-wal`).toString("latin1") : "");
 
 afterEach(() => {
   setHistoryKey(null);
+  // Cada teste parte de um banco limpo: a migração não sobrescreve mais o key_id, então o
+  // estado cifrado de um teste tornaria os seguintes "chave trocada" sem querer.
+  for (const table of ["messages", "sessions", "agent_task_files", "agent_tasks", "tool_calls", "usage_records", "spend_ledger", "history_meta"]) {
+    try {
+      db.exec(`DELETE FROM ${table}`);
+    } catch {
+      // Tabela que ainda não existe nesta execução.
+    }
+  }
 });
 
 describe("criptografia dos campos", () => {
@@ -132,21 +141,31 @@ describe("histórico no banco", () => {
     assert.deepEqual(left, [], "texto aberto sobrou no arquivo");
   });
 
-  it("chave trocada: avisa, mostra o conteúdo como ilegível e tira as tarefas do /undo", () => {
-    setHistoryKey(testKey());
+  it("chave trocada: detecta, não mexe no banco e segue detectando (sem esconder a troca)", () => {
+    const original = testKey();
+    setHistoryKey(original);
     encryptExistingHistory();
     const session = createSession("openai", "gpt-5.5");
-    saveExchange(session.id, "pedido", "resposta");
+    saveExchange(session.id, "PEDIDO-DA-CHAVE-ANTIGA", "resposta");
     const task = sqliteJournalStore.createTask("/trocada", "tarefa");
     sqliteJournalStore.saveFile(task, 0, { path: "c.ts", before: null, afterHash: "h" });
     sqliteJournalStore.saveFile(task, 1, { path: "d.ts", before: "original", afterHash: "h" });
 
     setHistoryKey(testKey());
-    assert.equal(encryptExistingHistory().keyChanged, true);
+    assert.equal(historyKeyStatus().keyChanged, true);
+    const report = encryptExistingHistory();
+    assert.equal(report.keyChanged, true);
+    assert.equal(report.encrypted, 0, "não deve cifrar nada sob a chave nova");
     assert.deepEqual(getMessages(session.id).map(message => message.content), [UNREADABLE, UNREADABLE]);
     // Restaurar o aviso no lugar do arquivo (ou apagar c.ts, criado na tarefa) seria pior.
     assert.deepEqual(sqliteJournalStore.listTasks("/trocada"), []);
-    assert.equal(encryptExistingHistory().keyChanged, false, "o aviso aparece uma vez");
+    // Segue detectando a cada abertura (a troca não é escondida sobrescrevendo o key_id).
+    assert.equal(historyKeyStatus().keyChanged, true, "a troca continua detectada");
+
+    // Como o banco não foi mexido, a chave original volta a ler tudo: nada foi dividido.
+    setHistoryKey(original);
+    assert.equal(historyKeyStatus().keyChanged, false);
+    assert.deepEqual(getMessages(session.id).map(message => message.content), ["PEDIDO-DA-CHAVE-ANTIGA", "resposta"]);
   });
 });
 

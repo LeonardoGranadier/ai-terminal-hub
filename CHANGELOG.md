@@ -4,6 +4,19 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+## [1.6.1] - 2026-10-27
+
+Correções de uma quarta revisão de segurança, focada nas mudanças da 1.6.0. **Recomendado atualizar.**
+
+### Segurança (quarta revisão)
+
+Correções de uma revisão de segurança das mudanças da 1.6.0 (isolamento e histórico cifrado). **Recomendado atualizar.**
+
+- **Escape do isolamento por um repositório de terceiros:** um arquivo `.git` com `gitdir:` apontando para fora do projeto fazia o isolamento montar aquela pasta com escrita, inclusive a pasta pessoal. Agora só é montado, e só com escrita, um gitdir que seja um repositório de verdade (tem `HEAD`) e não seja uma pasta larga como a pessoal.
+- **Comando isolado plantava um hook do Git:** de dentro da caixa dava para gravar em `.git/hooks` e `.git/config` do projeto, e o código rodaria depois, fora da caixa, no próximo `git` do usuário. Agora esses arquivos ficam só para leitura dentro do isolamento; o commit continua funcionando.
+- **Histórico dividido em duas chaves:** numa abertura sem acesso ao cofre (sessão SSH sem o chaveiro, chave apagada, `AI_HUB_DB_KEY` trocada), a CLI criava uma chave nova em silêncio e passava a gravar com ela, deixando o histórico antigo ilegível. Agora, se a chave não lê o histórico já cifrado, a CLI **não abre** e explica como recuperar a chave ou recomeçar; não mexe no banco.
+- **Servidores MCP locais compartilhavam a pasta de trabalho:** no isolamento, um servidor podia ler ou trocar os arquivos de outro. Agora cada servidor tem a própria subpasta.
+
 ### Corrigido
 
 - **O painel de aprovação de comandos se contradizia:** mostrava "Isolado: …" e, logo abaixo, a frase antiga "Scripts do projeto rodam com o seu usuário, sem sandbox". Agora a frase acompanha o isolamento. Achado num teste de uso real com o playground.
@@ -271,7 +284,8 @@ Primeira versão para uso em empresas.
 - **Container** (`Dockerfile`) com usuário sem privilégios, aceitando qualquer uid (`--user`) e a política montada como somente leitura.
 - **CI no GitHub Actions:** Linux a cada push; macOS e Windows em pull requests e sob demanda.
 
-[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.6.0...HEAD
+[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.3...v1.5.0
 [1.4.3]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.4.2...v1.4.3

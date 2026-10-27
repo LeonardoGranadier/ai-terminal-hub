@@ -358,6 +358,33 @@ describe("interface da CLI (ponta a ponta)", () => {
     assert.match(blocked.output, /exige a chave do histórico no cofre do sistema, mas o secret-tool não está instalado/);
   });
 
+  it("chave diferente do histórico já cifrado: a CLI recusa abrir em vez de dividir", { skip: process.platform === "win32" && "chave de teste em base64" }, async () => {
+    const a = "6TLlmIn9QVLpUix/0YVAFJELXUWEZR6bqk2/cwKYOJY=";
+    const b = "8xCXOISjmCWunhCZ8RboTiAIQrN2PFO5JvkEHTMbayg=";
+    const env = { AI_HUB_DB_PATH: join(root, "troca.db"), AI_HUB_HOME: join(root, "home-troca") };
+
+    // Primeira abertura: cifra o histórico com a chave A (uma tarefa simples cria uma conversa).
+    turns = [{ tool: { name: "read_file", args: { path: "src/button.css" } } }, { text: "Li o arquivo." }];
+    const first = startCli({ ...env, AI_HUB_DB_KEY: a });
+    await first.waitFor(/❯ $/m);
+    first.send("leia o button.css");
+    await first.waitFor(/Li o arquivo[\s\S]*❯ $/m);
+    first.send("/exit");
+    assert.equal(await first.exited, 0);
+
+    // Reabrir com a chave B (chaveiro trocado, AI_HUB_DB_KEY errada): a CLI não abre.
+    const second = startCli({ ...env, AI_HUB_DB_KEY: b });
+    assert.equal(await second.exited, 1);
+    assert.match(second.output, /foi cifrado com outra chave; a chave atual não o lê/);
+
+    // Com a chave A de volta, abre normalmente.
+    const third = startCli({ ...env, AI_HUB_DB_KEY: a });
+    await third.waitFor(/❯ $/m);
+    third.send("/exit");
+    assert.equal(await third.exited, 0);
+    turns = [];
+  });
+
   it("auditoria exigida pela política: registra a tarefa sem conteúdo", async () => {
     turns = [
       { tool: { name: "read_file", args: { path: "src/button.css" } } },

@@ -84,6 +84,54 @@ describe("argumentos do bwrap", () => {
     assert.ok(args.includes("--share-net"));
   });
 
+  it("não monta com escrita um gitdir ligado que aponta para fora (repositório hostil)", () => {
+    const home = mkdtempSync(join(tmpdir(), "ai-hub-home-"));
+    const root = mkdtempSync(join(tmpdir(), "ai-hub-repo-"));
+    const alvo = mkdtempSync(join(tmpdir(), "ai-hub-alvo-"));
+
+    try {
+      // Um repositório real (.git com HEAD) seria montado; um alvo arbitrário sem HEAD, não.
+      const semHead = alvo;
+      const comHead = mkdtempSync(join(tmpdir(), "ai-hub-wt-"));
+      writeFileSync(join(comHead, "HEAD"), "ref: refs/heads/main\n");
+
+      const bindsOf = (linked: string) => {
+        writeFileSync(join(root, ".git"), `gitdir: ${linked}\n`);
+        const args = bubblewrapArgs({ root, network: false, file: "git", env: {}, home, execPath: "/usr/bin/node" });
+        return args.flatMap((arg, i) => arg === "--bind" ? [args[i + 1]] : []);
+      };
+
+      assert.ok(!bindsOf(semHead).includes(semHead), "montou com escrita um alvo sem HEAD");
+      assert.ok(!bindsOf(home).includes(home), "montou a pasta pessoal com escrita");
+      assert.ok(bindsOf(comHead).includes(comHead), "um worktree real deveria ser montado");
+      rmSync(comHead, { recursive: true, force: true });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+      rmSync(alvo, { recursive: true, force: true });
+    }
+  });
+
+  it("os hooks e o config do Git ficam só para leitura, sobre o workspace", () => {
+    const home = mkdtempSync(join(tmpdir(), "ai-hub-home-"));
+    const root = mkdtempSync(join(tmpdir(), "ai-hub-repo-"));
+
+    try {
+      mkdirSync(join(root, ".git", "hooks"), { recursive: true });
+      writeFileSync(join(root, ".git", "config"), "[core]\n");
+      const args = bubblewrapArgs({ root, network: false, file: "git", env: {}, home, execPath: "/usr/bin/node" });
+      const text = args.join(" ");
+
+      // A proteção vem depois do --bind do workspace, para prevalecer.
+      assert.ok(text.includes(`--ro-bind ${join(root, ".git", "hooks")} ${join(root, ".git", "hooks")}`), text);
+      assert.ok(text.includes(`--ro-bind ${join(root, ".git", "config")} ${join(root, ".git", "config")}`), text);
+      assert.ok(text.indexOf(`--bind ${root} ${root}`) < text.indexOf(`--ro-bind ${join(root, ".git", "hooks")}`), "a proteção vem depois do workspace");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("recusa a raiz do sistema como projeto", () => {
     assert.throws(() => bubblewrapArgs({ root: "/", network: false, file: "git", env: {} }), /raiz do sistema/);
   });

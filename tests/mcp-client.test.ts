@@ -271,7 +271,7 @@ describe("pasta de trabalho dos servidores MCP", () => {
   it("vazia, só do usuário e fora do projeto", async () => {
     const { mkdtempSync, rmSync, statSync, readdirSync } = await import("node:fs");
     const { join } = await import("node:path");
-    const { mcpWorkingDir } = await import("../src/mcp/working-dir.js");
+    const { mcpWorkingDir, mcpServerDir } = await import("../src/mcp/working-dir.js");
     // join, não "/": no Windows o caminho misto não começaria igual ao normalizado.
     const home = mkdtempSync(join(tmpdir(), "ai-hub-mcp-home-"));
 
@@ -286,6 +286,16 @@ describe("pasta de trabalho dos servidores MCP", () => {
 
       // Chamar de novo não recria nem mexe na pasta.
       assert.equal(mcpWorkingDir(home), dir);
+
+      // Cada servidor tem a própria subpasta, dentro da base e com permissão restrita.
+      const github = mcpServerDir(dir, "github");
+      const docs = mcpServerDir(dir, "docs");
+      assert.equal(github, join(dir, "github"));
+      assert.notEqual(github, docs);
+
+      if (process.platform !== "win32") {
+        assert.equal(statSync(github).mode & 0o777, 0o700);
+      }
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
