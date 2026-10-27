@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { loadPolicy, parsePolicy, systemPolicyPath, type Policy } from "../config/policy.js";
 import { escapeInvisible } from "../core/safe-text.js";
+import { sandboxState } from "../tools/sandbox.js";
 
 // `ai-hub policy-check [arquivo]`: para quem administra. Valida uma política e mostra o que
 // ela libera, sem abrir a CLI, sem banco local e sem criar configuração. Sem arquivo, mostra a
@@ -48,6 +49,8 @@ export function describePolicy(policy: Policy): string {
 
   lines.push(
     `Comandos:         ${policy.runCommand ? "permitidos, com aprovação" : "desligados (runCommand: false)"}`,
+    `Isolamento:       ${describeSandboxPolicy(policy)}`,
+    `  nesta máquina:  ${machineSandbox(policy)}`,
     `Auditoria:        ${policy.auditLog ?? "desligada"}`,
     `Retenção:         ${policy.retentionDays === null ? "sem prazo" : `${policy.retentionDays} dia(s)`}`
   );
@@ -96,5 +99,28 @@ export function runPolicyCheck(args: string[]): number {
     console.error(`Política inválida: ${escapeInvisible(error instanceof Error ? error.message : String(error))}`);
     console.error("Com essa política, a CLI não abre. Corrija o arquivo e rode o policy-check de novo.");
     return 1;
+  }
+}
+
+function machineSandbox(policy: Policy): string {
+  const state = sandboxState(policy);
+
+  if (state.mode === "off") {
+    return "não se aplica";
+  }
+
+  return state.isolated ? "disponível (bubblewrap)" : `indisponível: ${state.reason}`;
+}
+
+function describeSandboxPolicy(policy: Policy): string {
+  const network = policy.sandboxNetwork === true ? "com internet" : "sem internet";
+
+  switch (policy.sandbox ?? "auto") {
+    case "off":
+      return "desligado (sandbox: \"off\")";
+    case "required":
+      return `obrigatório, ${network} (sem bubblewrap, os comandos não rodam)`;
+    default:
+      return `quando disponível, ${network} (sandbox: "auto")`;
   }
 }

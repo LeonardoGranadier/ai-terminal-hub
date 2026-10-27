@@ -1,0 +1,242 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:net";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, afterEach, before, describe, it } from "node:test";
+import { createDefaultTools, type ApprovalRequest } from "../src/agents/tool-registry.js";
+import { mergePolicies, NO_POLICY, parsePolicy, setPolicy, type Policy } from "../src/config/policy.js";
+import { bubblewrapArgs, sandboxState, setSandboxProbe } from "../src/tools/sandbox.js";
+import { ProjectContext } from "../src/workspace/project-context.js";
+
+const parse = (value: unknown) => parsePolicy(JSON.stringify(value), "teste.json");
+const withSandbox = (sandbox: Policy["sandbox"], sandboxNetwork: boolean | null = null): Policy =>
+  ({ ...NO_POLICY, sources: ["teste.json"], sandbox, sandboxNetwork });
+
+describe("política do isolamento", () => {
+  it("aceita sandbox e sandboxNetwork e recusa valores inválidos", () => {
+    assert.equal(parse({ sandbox: "required" }).sandbox, "required");
+    assert.equal(parse({ sandboxNetwork: true }).sandboxNetwork, true);
+    assert.equal(parse({}).sandbox, null);
+    assert.throws(() => parse({ sandbox: "sim" }), /"sandbox" deve ser "off", "auto", "required"/);
+    assert.throws(() => parse({ sandboxNetwork: "sim" }), /"sandboxNetwork" deve ser true ou false/);
+  });
+
+  it("só a primeira política afrouxa; as seguintes só apertam", () => {
+    const merged = (...policies: unknown[]) => mergePolicies(policies.map(parse));
+
+    assert.equal(merged({ sandbox: "off" }).sandbox, "off");
+    assert.equal(merged({ sandbox: "required" }, { sandbox: "off" }).sandbox, "required");
+    assert.equal(merged({ sandbox: "off" }, { sandbox: "auto" }).sandbox, "auto");
+    // A do sistema não opina: a do usuário (AI_HUB_POLICY) não desliga nem libera a rede.
+    assert.equal(merged({}, { sandbox: "off" }).sandbox, null);
+    assert.equal(merged({}, { sandbox: "required" }).sandbox, "required");
+    assert.equal(merged({}, { sandboxNetwork: true }).sandboxNetwork, null);
+    assert.equal(merged({ sandboxNetwork: true }, {}).sandboxNetwork, true);
+    assert.equal(merged({ sandboxNetwork: true }, { sandboxNetwork: false }).sandboxNetwork, false);
+    assert.equal(merged({ sandboxNetwork: false }, { sandboxNetwork: true }).sandboxNetwork, false);
+  });
+
+  it("sem política, isola sem rede quando o bwrap funciona", () => {
+    setSandboxProbe({ bwrap: "/usr/bin/bwrap", reason: "" });
+
+    try {
+      assert.deepEqual(sandboxState(NO_POLICY, "linux"), { mode: "auto", isolated: true, network: false, reason: "", blocked: false });
+      assert.equal(sandboxState(withSandbox(null, true), "linux").network, true);
+      assert.equal(sandboxState(withSandbox("off"), "linux").isolated, false);
+      // Fora do Linux ainda não há isolamento: "required" bloqueia os comandos.
+      assert.equal(sandboxState(withSandbox("auto"), "darwin").isolated, false);
+      assert.equal(sandboxState(withSandbox("required"), "win32").blocked, true);
+    } finally {
+      setSandboxProbe(null);
+    }
+  });
+});
+
+describe("argumentos do bwrap", () => {
+  const exists = (paths: string[]) => (path: string) => paths.includes(path);
+
+  it("esconde a pasta pessoal e as temporárias e só monta o projeto para escrita", () => {
+    const args = bubblewrapArgs({
+      root: "/srv/projeto", network: false, file: "npm", env: { PATH: "/home/ana/.nvm/v22/bin:/usr/bin" },
+      home: "/home/ana", execPath: "/home/ana/.nvm/v22/bin/node", configHome: "/home/ana/.config",
+      exists: exists(["/home", "/run", "/tmp", "/home/ana", "/home/ana/.nvm/v22/bin/npm", "/home/ana/.gitconfig"])
+    });
+    const text = args.join(" ");
+
+    assert.ok(text.startsWith("--unshare-all --die-with-parent --new-session --ro-bind / /"), text);
+    assert.ok(!args.includes("--share-net"));
+    assert.match(text, /--tmpfs \/home --tmpfs \/run --tmpfs \/tmp --tmpfs \/home\/ana/);
+    assert.match(text, /--bind \/srv\/projeto \/srv\/projeto/);
+    // O Node do nvm volta só para leitura, e a configuração do Git também.
+    assert.match(text, /--ro-bind \/home\/ana\/\.nvm\/v22 \/home\/ana\/\.nvm\/v22/);
+    assert.match(text, /--ro-bind \/home\/ana\/\.gitconfig \/home\/ana\/\.gitconfig/);
+    assert.ok(text.endsWith("--chdir /srv/projeto --"), text);
+    // Só o projeto aceita escrita.
+    assert.deepEqual(args.flatMap((arg, i) => arg === "--bind" ? [args[i + 1]] : []), ["/srv/projeto"]);
+  });
+
+  it("com sandboxNetwork, compartilha a rede", () => {
+    const args = bubblewrapArgs({ root: "/srv/projeto", network: true, file: "/usr/bin/git", env: {}, home: "/home/ana", exists: () => false });
+    assert.ok(args.includes("--share-net"));
+  });
+
+  it("recusa a raiz do sistema como projeto", () => {
+    assert.throws(() => bubblewrapArgs({ root: "/", network: false, file: "git", env: {} }), /raiz do sistema/);
+  });
+
+  it("projeto na pasta pessoal: pastas e arquivos ocultos continuam escondidos", () => {
+    const home = mkdtempSync(join(tmpdir(), "ai-hub-home-"));
+
+    try {
+      mkdirSync(join(home, ".ssh"));
+      writeFileSync(join(home, ".npmrc"), "//registry.npmjs.org/:_authToken=x\n");
+      const args = bubblewrapArgs({ root: home, network: false, file: "git", env: {}, home, execPath: "/usr/bin/node", configHome: join(home, ".config") });
+      const text = args.join(" ");
+
+      assert.ok(text.includes(`--tmpfs ${join(home, ".ssh")}`), text);
+      assert.ok(text.includes(`--ro-bind /dev/null ${join(home, ".npmrc")}`), text);
+      assert.ok(text.indexOf(`--bind ${home} ${home}`) < text.indexOf(join(home, ".ssh")), "a máscara vem depois do projeto");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+// Com o bwrap de verdade. Numa máquina sem ele (ou fora do Linux), os testes são pulados.
+const isolated = sandboxState(NO_POLICY).isolated;
+
+describe("comandos no isolamento", { skip: !isolated && "bubblewrap indisponível nesta máquina" }, () => {
+  let root: string;
+  let outside: string;
+  let server: Server;
+  let port: number;
+
+  before(async () => {
+    root = mkdtempSync(join(tmpdir(), "ai-hub-sandbox-"));
+    outside = mkdtempSync(join(tmpdir(), "ai-hub-fora-"));
+    writeFileSync(join(outside, "segredo.txt"), "chave-secreta\n");
+
+    server = createServer(socket => socket.end("ola\n"));
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    port = (server.address() as { port: number }).port;
+
+    const script = (name: string, code: string) => writeFileSync(join(root, name), code);
+    // Os caminhos de fora vão dentro dos scripts: nos argumentos, o filtro de comandos já os recusa.
+    script("ler-fora.js", `const fs = require("fs");
+for (const path of ${JSON.stringify([join(outside, "segredo.txt")])}) {
+  try { console.log(path + ": " + fs.readFileSync(path, "utf8").trim()); } catch (error) { console.log(path + ": " + error.code); }
+}`);
+    script("listar-home.js", `console.log(JSON.stringify(require("fs").readdirSync(require("os").homedir())));`);
+    script("gravar.js", `const fs = require("fs");
+fs.writeFileSync("dentro.txt", "ok");
+try { fs.writeFileSync(${JSON.stringify(join(outside, "plantado.txt"))}, "x"); console.log("gravou fora"); } catch (error) { console.log("fora: " + error.code); }`);
+    script("rede.js", `const socket = require("net").connect(Number(process.argv[2]), "127.0.0.1");
+socket.on("data", data => { console.log("rede: " + String(data).trim()); socket.destroy(); });
+socket.on("error", error => console.log("rede: " + error.code));`);
+    script("dns.js", `require("dns").lookup("example.com", error => { if (error) { console.error(error.code); process.exit(1); } });`);
+  });
+
+  after(() => {
+    server.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  });
+
+  afterEach(() => {
+    setPolicy(NO_POLICY);
+  });
+
+  const run = async (command: string) => {
+    const requests: ApprovalRequest[] = [];
+    const output = await createDefaultTools(new ProjectContext(root)).execute("run_command", { command }, {
+      approve: async request => {
+        requests.push(request);
+        return "approve";
+      }
+    });
+    return { output, request: requests[0] };
+  };
+
+  it("não lê arquivos de fora do projeto nem a pasta pessoal", async () => {
+    const { output, request } = await run("node ler-fora.js");
+
+    assert.ok(!output.includes("chave-secreta"), output);
+    assert.match(output, /ENOENT/);
+    assert.ok(request.kind === "command" && request.isolated);
+    assert.ok(request.kind === "command" && request.details.some(line => line.startsWith("Isolado:")));
+
+    // Na pasta pessoal só aparecem as pastas montadas de volta (o Node, o caminho até o projeto).
+    const listed = JSON.parse((await run("node listar-home.js")).output.match(/\[.*\]/)![0]) as string[];
+    assert.ok(!listed.includes(".ssh") && !listed.includes(".config"), String(listed));
+    assert.ok(existsSync(homedir()));
+  });
+
+  it("grava no projeto, mas não fora dele", async () => {
+    const target = join(outside, "plantado.txt");
+    const { output } = await run("node gravar.js");
+
+    assert.ok(existsSync(join(root, "dentro.txt")));
+    assert.ok(!existsSync(target), output);
+  });
+
+  it("fica sem rede, a menos que a política libere", async () => {
+    assert.match((await run(`node rede.js ${port}`)).output, /rede: ECONNREFUSED/);
+    // Sem rede, um erro de DNS vem com a explicação, para o modelo não culpar o projeto.
+    assert.match((await run("node dns.js")).output, /roda isolado e sem internet[\s\S]*sandboxNetwork/);
+
+    setPolicy(withSandbox(null, true));
+    assert.match((await run(`node rede.js ${port}`)).output, /rede: ola/);
+  });
+
+  it("o git funciona no isolamento, com a configuração do usuário", async () => {
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    const tools = createDefaultTools(new ProjectContext(root));
+    assert.match(await tools.execute("git_status", {}), /gravar\.js/);
+  });
+});
+
+describe("sem bubblewrap", () => {
+  let root: string;
+
+  before(() => {
+    root = mkdtempSync(join(tmpdir(), "ai-hub-sem-bwrap-"));
+    writeFileSync(join(root, "ok.js"), "console.log('rodou');\n");
+    setSandboxProbe({ bwrap: null, reason: "o bubblewrap (bwrap) não está instalado" });
+  });
+
+  after(() => {
+    setSandboxProbe(null);
+    setPolicy(NO_POLICY);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("\"auto\" roda sem isolamento e avisa na aprovação", async () => {
+    setPolicy(NO_POLICY);
+    let request: ApprovalRequest | undefined;
+    const output = await createDefaultTools(new ProjectContext(root)).execute("run_command", { command: "node ok.js" }, {
+      approve: async next => {
+        request = next;
+        return "approve";
+      }
+    });
+
+    assert.match(output, /rodou/);
+    assert.ok(request?.kind === "command" && !request.isolated);
+    assert.ok(request?.kind === "command" && request.details.some(line => /^Sem isolamento: .*bwrap/.test(line)));
+  });
+
+  it("\"required\" recusa os comandos antes de pedir aprovação", async () => {
+    setPolicy(withSandbox("required"));
+    const tools = createDefaultTools(new ProjectContext(root));
+    let asked = false;
+
+    await assert.rejects(
+      tools.execute("run_command", { command: "node ok.js" }, { approve: async () => { asked = true; return "approve"; } }),
+      /exige isolamento/
+    );
+    assert.equal(asked, false);
+    await assert.rejects(tools.execute("git_status", {}), /exige isolamento/);
+  });
+});

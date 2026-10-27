@@ -18,6 +18,10 @@ export interface Policy {
   models: Partial<Record<ProviderName, string[]>>;
   baseUrls: Partial<Record<ProviderName, string>>;
   runCommand: boolean;
+  // Isolamento dos comandos (bubblewrap no Linux); null: a política não opina ("auto").
+  sandbox: SandboxMode | null;
+  // Rede dentro do isolamento; null: a política não opina (sem rede).
+  sandboxNetwork: boolean | null;
   // Arquivo JSONL de auditoria ("~" e "{user}" são expandidos); null: desligada.
   auditLog: string | null;
   // Dias que o histórico local (conversas, /undo, /log) é mantido; null: sem prazo.
@@ -30,6 +34,11 @@ export interface Policy {
   // Região do Bedrock e projeto/região do Vertex fixados pela empresa (residência de dados).
   cloud: CloudPolicy;
 }
+
+// "auto": isola quando o sistema permite; "required": sem isolamento, nenhum comando roda.
+export type SandboxMode = "auto" | "required" | "off";
+
+const sandboxModes: SandboxMode[] = ["off", "auto", "required"];
 
 export interface CloudPolicy {
   bedrock?: { region?: string };
@@ -60,7 +69,7 @@ export interface CostLimits {
 const costLimitKeys = ["dailyUsd", "monthlyUsd", "taskUsd"] as const;
 
 export const NO_POLICY: Policy = {
-  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, auditLog: null, retentionDays: null, costLimits: {}, mcp: null, cloud: {}
+  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, sandbox: null, sandboxNetwork: null, auditLog: null, retentionDays: null, costLimits: {}, mcp: null, cloud: {}
 };
 
 // Nome do servidor: entra no nome das ferramentas (mcp__servidor__ferramenta), que os
@@ -99,7 +108,7 @@ export function systemPolicyPath(
   return "/etc/ai-hub/policy.json";
 }
 
-const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "auditLog", "retentionDays", "costLimits", "mcp", "cloud"]);
+const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "sandbox", "sandboxNetwork", "auditLog", "retentionDays", "costLimits", "mcp", "cloud"]);
 
 // Valida com rigor: uma política com erro de digitação não pode virar "sem restrições".
 export function parsePolicy(text: string, source: string): Policy {
@@ -162,6 +171,22 @@ export function parsePolicy(text: string, source: string): Policy {
     }
 
     policy.runCommand = data.runCommand as boolean;
+  }
+
+  if (data.sandbox !== undefined) {
+    if (!sandboxModes.includes(data.sandbox as SandboxMode)) {
+      fail(`"sandbox" deve ser ${sandboxModes.map(mode => `"${mode}"`).join(", ")}.`);
+    }
+
+    policy.sandbox = data.sandbox as SandboxMode;
+  }
+
+  if (data.sandboxNetwork !== undefined) {
+    if (typeof data.sandboxNetwork !== "boolean") {
+      fail("\"sandboxNetwork\" deve ser true ou false.");
+    }
+
+    policy.sandboxNetwork = data.sandboxNetwork as boolean;
   }
 
   if (data.auditLog !== undefined) {
@@ -447,6 +472,7 @@ export function mergePolicies(policies: Policy[]): Policy {
       models,
       baseUrls,
       runCommand: merged.runCommand && next.runCommand,
+      ...mergeSandbox(merged, next),
       auditLog: merged.auditLog ?? next.auditLog,
       retentionDays: minDefined(merged.retentionDays, next.retentionDays),
       costLimits: mergeCostLimits(merged.costLimits, next.costLimits),
@@ -517,6 +543,21 @@ function mergeCloud(merged: Policy, next: Policy): CloudPolicy {
   }
 
   return cloud;
+}
+
+// Como no MCP, só a primeira política pode afrouxar o padrão (desligar o isolamento, liberar
+// a rede); as seguintes só apertam, mesmo quando a primeira não opina.
+function mergeSandbox(merged: Policy, next: Policy): Pick<Policy, "sandbox" | "sandboxNetwork"> {
+  if (merged.sources.length === 0) {
+    return { sandbox: next.sandbox, sandboxNetwork: next.sandboxNetwork };
+  }
+
+  const current = merged.sandbox ?? "auto";
+  const sandbox = next.sandbox === null
+    ? merged.sandbox
+    : sandboxModes.indexOf(next.sandbox) > sandboxModes.indexOf(current) ? next.sandbox : merged.sandbox;
+
+  return { sandbox, sandboxNetwork: next.sandboxNetwork === false ? false : merged.sandboxNetwork };
 }
 
 function mergeCostLimits(a: CostLimits, b: CostLimits): CostLimits {

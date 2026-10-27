@@ -14,6 +14,7 @@ import {
   tokenizeCommand
 } from "../src/tools/command-policy.js";
 import { buildCommandEnv, resolveExecutable } from "../src/tools/run-command.js";
+import { sandboxState } from "../src/tools/sandbox.js";
 import { ProjectContext } from "../src/workspace/project-context.js";
 
 let root: string;
@@ -25,8 +26,9 @@ before(() => {
   writeFileSync(join(root, "fail.js"), "console.error('falhou'); process.exit(3);\n");
   writeFileSync(join(root, "env.js"), "console.log('key=' + (process.env.OPENAI_API_KEY ?? 'ausente'));\n");
   writeFileSync(join(root, "hang.js"), "setInterval(() => {}, 1000);\n");
-  // Grava o próprio pid para o teste conferir que o processo neto também foi encerrado.
-  writeFileSync(join(root, "hang-pid.js"), "require('fs').writeFileSync('hang.pid', String(process.pid));\nsetInterval(() => {}, 1000);\n");
+  // Grava o próprio pid e um contador para o teste conferir que o processo neto também foi
+  // encerrado. No isolamento, o pid é o de dentro dele; o contador vale nos dois casos.
+  writeFileSync(join(root, "hang-pid.js"), "const fs = require('fs');\nfs.writeFileSync('hang.pid', String(process.pid));\nlet n = 0;\nsetInterval(() => fs.writeFileSync('hang.tick', String(++n)), 50);\n");
   writeFileSync(join(root, "package.json"), JSON.stringify({
     scripts: { test: "node ok.js", falha: "node fail.js", trava: "node hang-pid.js" }
   }));
@@ -317,7 +319,7 @@ describe("run_command com npm e tsc", () => {
     assert.match(output, /Version local-fake --noEmit/);
   });
 
-  it("no tempo limite, encerra também os processos abertos pelo npm", async () => {
+  it("no tempo limite, encerra também os processos abertos pelo npm", { timeout: 30_000 }, async () => {
     const pidFile = join(root, "hang.pid");
     rmSync(pidFile, { force: true });
 
@@ -340,7 +342,14 @@ describe("run_command com npm e tsc", () => {
       await new Promise(resolve => setTimeout(resolve, 100));
     }
 
-    assert.equal(alive(), false, "o node aberto pelo npm continuou rodando");
+    if (!sandboxState().isolated) {
+      assert.equal(alive(), false, "o node aberto pelo npm continuou rodando");
+    }
+
+    const tick = () => readFileSync(join(root, "hang.tick"), "utf8");
+    const first = tick();
+    await new Promise(resolve => setTimeout(resolve, 400));
+    assert.equal(tick(), first, "o node aberto pelo npm continuou rodando");
   });
 });
 

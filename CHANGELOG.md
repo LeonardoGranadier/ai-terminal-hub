@@ -4,6 +4,16 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Comandos isolados no Linux:** cada comando (`npm test`, `node arquivo.js`, os `git` do agente e os hooks do commit) roda dentro do bubblewrap. Ele grava só na pasta do projeto, vê o resto do sistema só para leitura e a pasta pessoal vazia (sem `.ssh`, `.aws`, o banco do ai-hub ou outros projetos), não vê outros processos e fica sem internet. A aprovação mostra se o comando vai rodar isolado, e a auditoria registra (`isolated` no evento de aprovação). Um comando que falha por falta de rede vem com a explicação. Requer o pacote `bubblewrap`; sem ele, a CLI funciona como antes e avisa em cada aprovação. macOS e Windows ainda não têm isolamento.
+- **Chaves `sandbox` e `sandboxNetwork` na política:** `"auto"` (padrão), `"required"` (sem isolamento, nenhum comando roda) ou `"off"`, e a rede dentro do isolamento. `"off"` e a rede liberada só valem na política do sistema. O `policy-check` mostra o isolamento e se ele funciona na máquina.
+
+### Atenção
+
+- Com o isolamento, comandos que usam a internet (um teste que baixa algo, por exemplo) passam a falhar no Linux com bubblewrap. Libere com `"sandboxNetwork": true` na política do sistema, se for o caso.
+- A política aceita as chaves `sandbox` e `sandboxNetwork`. Uma versão anterior não abre com elas: atualize a CLI em todas as máquinas antes de distribuir uma política que as use.
+
 ## [1.5.0] - 2026-10-26
 
 ### Adicionado

@@ -18,6 +18,7 @@ import {
 } from "../tools/edit-file.js";
 import { evaluateCommand, formatCommand } from "../tools/command-policy.js";
 import { describeExecution } from "../tools/command-preview.js";
+import { describeSandbox, sandboxState, type SandboxState } from "../tools/sandbox.js";
 import {
   runWorkspaceCommand,
   type CommandResult
@@ -51,7 +52,7 @@ export type ApprovalDecision = "approve" | "deny" | "cancel";
 export type ApprovalRequest =
   | { kind: "file"; change: PendingChange }
   // details: o que o comando vai de fato executar (scripts do package.json, binário usado).
-  | { kind: "command"; command: string; cwd: string; timeoutMs: number; details: string[] }
+  | { kind: "command"; command: string; cwd: string; timeoutMs: number; details: string[]; isolated: boolean }
   | { kind: "commit"; plan: CommitPlan }
   // Ferramenta de um servidor MCP da política: o efeito fica fora do workspace.
   | { kind: "mcp"; server: string; tool: string; args: Record<string, unknown> };
@@ -461,6 +462,12 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
           throw new Error(`Comando bloqueado pela política: ${verdict.reason}`);
         }
 
+        const sandbox = sandboxState();
+
+        if (sandbox.blocked) {
+          throw new Error(`Comando bloqueado: a política exige isolamento (sandbox: "required"), mas ${sandbox.reason}. Siga sem executar comandos.`);
+        }
+
         const command = formatCommand(verdict.argv);
         const timeoutMs = loadSettings().commandTimeoutMs;
         const decision = context.approve
@@ -469,7 +476,8 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
             command,
             cwd: workspace.root,
             timeoutMs,
-            details: describeExecution(workspace.root, verdict.argv)
+            details: [...describeExecution(workspace.root, verdict.argv), describeSandbox(sandbox)],
+            isolated: sandbox.isolated
           })
           : "deny";
 
@@ -510,7 +518,7 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
           ? await describeSensitiveExclusions(workspace, context.signal)
           : "";
 
-        return formatCommandResult(result) + excluded + describeCommandChanges(changes, before, after);
+        return formatCommandResult(result) + excluded + describeCommandChanges(changes, before, after) + describeOffline(sandbox, result);
       }
     });
   }
@@ -557,6 +565,17 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
   });
 
   return registry;
+}
+
+// Falha de rede num comando isolado: o motivo provável é o isolamento, não o projeto.
+const OFFLINE_ERROR = /\b(ENOTFOUND|EAI_AGAIN|ENETUNREACH|getaddrinfo)\b|Could not resolve host/;
+
+function describeOffline(sandbox: SandboxState, result: CommandResult): string {
+  if (!sandbox.isolated || sandbox.network || result.exitCode === 0 || !OFFLINE_ERROR.test(result.stdout + result.stderr)) {
+    return "";
+  }
+
+  return "\n\nObservação: o comando roda isolado e sem internet. Se ele precisa de rede, a empresa pode liberar com \"sandboxNetwork\": true na política. Não tente contornar o isolamento.";
 }
 
 // Mantém o final da saída, onde normalmente estão o resumo e os erros dos testes.

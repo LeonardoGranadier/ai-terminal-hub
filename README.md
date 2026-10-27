@@ -34,6 +34,7 @@ Ao abrir, a CLI mostra o logo e os comandos principais, e o prompt fica numa cai
 
 - Node.js **22.5 ou superior**, porque o projeto usa o `node:sqlite`. Em versões anteriores, o `ai-hub` avisa e encerra.
 - Chave de API de pelo menos um provedor.
+- No Linux, o **bubblewrap** (`sudo apt install bubblewrap` ou `sudo dnf install bubblewrap`), para os comandos rodarem isolados (veja [Segurança](#segurança)). Sem ele a CLI funciona, mas avisa em cada aprovação que o comando roda sem isolamento.
 
 ## Instalação
 
@@ -145,7 +146,7 @@ Os preços usados no custo estimado ficam em `src/config/pricing.ts`. São os pr
 
 Para a avaliação por uma equipe de segurança (modelo de ameaças, fluxo de dados, o que não é garantido e recomendações de implantação), veja [SECURITY.md](SECURITY.md).
 
-O agente foi feito para **não agir sem você**, mas **não é um sandbox**:
+O agente foi feito para **não agir sem você**. No Linux, os comandos que ele roda ficam isolados; no macOS e no Windows, ainda não:
 
 - **Workspace:** leitura e escrita só dentro da pasta atual. Caminhos com `..`, absolutos e symlinks que apontam para fora são bloqueados.
 - **Arquivos sensíveis:** `.env*`, `.npmrc`, `.git-credentials`, `.netrc`, chaves SSH, `credentials.json`, `secrets.*`, contas de serviço (`service-account*.json`), certificados (`*.pem`, `*.key`) e as pastas de login das nuvens e de chaves (`.aws`, `.config/gcloud`, `.azure`, `.ssh`, `.gnupg`, `.kube`) nunca são lidos nem editados, e ficam fora do `git_diff` e dos comandos `git diff`, `git log`, `git show` e `git ls-files` aprovados no `run_command`, mesmo se estiverem versionados (a aprovação mostra `<exceto .env, chaves e credenciais>`; `git log --follow` não é aceito por isso). Edições em `.git`, `node_modules`, `dist` e `build` são bloqueadas. Só extensões de texto conhecidas são aceitas, com limite de tamanho por arquivo (`MAX_FILE_BYTES`, padrão 100 KB), que também vale para o `search_code`. Os nomes protegidos são reconhecidos com qualquer combinação de maiúsculas e com pontos ou espaços no fim (`.GIT`, `id_rsa.`), que o macOS e o Windows tratam como o mesmo arquivo.
@@ -161,7 +162,8 @@ O agente foi feito para **não agir sem você**, mas **não é um sandbox**:
 - **Aprovação fiel:** o comando aparece com aspas onde há ambiguidade, e comandos com caracteres de controle ou invisíveis (sequências ANSI, marcas bidi) são recusados. Diffs e mensagens de commit mostram esses caracteres como escapes visíveis (`\x1b`), então um arquivo não consegue esconder linhas do que você aprova.
 - **Commits:** só pela ferramenta `git_commit`, que mostra a mensagem, os arquivos e um resumo das mudanças antes de pedir aprovação. Entram apenas os arquivos listados: o que você já tinha no stage fica de fora. Os hooks do repositório rodam normalmente, e a aprovação lista quais estão ativos (`pre-commit`, `commit-msg`…) e onde ficam. Push, reset e checkout nunca são feitos.
 - **Repositórios de terceiros:** o `.git/config` pode definir programas que o git executa sozinho (`core.fsmonitor`, `diff.external`, filtros, `textconv`). Se o repositório define algum, o AI Terminal Hub não roda o git ali e diz quais entradas revisar. O fsmonitor nativo, o Git LFS e os hooks do husky continuam funcionando. Hooks do próprio repositório (`.git/hooks`, `core.hooksPath`) só rodam no commit, que sempre pede aprovação. Se o workspace é uma subpasta de um repositório maior (até um repositório na pasta pessoal), os comandos git ficam restritos a ela, e pathspecs que apontam para a raiz (`:/`) são recusados.
-- **Atenção:** um `npm test` aprovado roda código do seu projeto com o seu usuário, com acesso à rede e ao disco. Aprove só o que você reconhece. Para mais isolamento, rode dentro de um container (veja [Uso em container](#uso-em-container)).
+- **Isolamento dos comandos (Linux):** cada comando roda dentro do [bubblewrap](https://github.com/containers/bubblewrap), inclusive os `git` sem aprovação e os hooks do commit. Ele grava só na pasta do projeto, vê o resto do sistema só para leitura e a pasta pessoal vazia (sem `.ssh`, `.aws`, o banco do ai-hub ou outros projetos), não vê outros processos e fica **sem internet**. O Node e a configuração do Git (`~/.gitconfig`) continuam disponíveis, só para leitura. Se o workspace é uma subpasta de um repositório, o repositório fica visível só para leitura, para o git funcionar, e só o `.git` e o workspace aceitam escrita. A aprovação diz se o comando vai rodar isolado. Um comando que precisa de rede falha com uma explicação; a empresa pode liberar a rede com `sandboxNetwork` na política.
+- **Atenção:** sem o isolamento (macOS, Windows, Linux sem bubblewrap), um `npm test` aprovado roda código do seu projeto com o seu usuário, com acesso à rede e ao disco. Aprove só o que você reconhece. Para mais isolamento, rode dentro de um container (veja [Uso em container](#uso-em-container)). Mesmo isolado, o comando lê e altera o projeto, inclusive o `.env` dele.
 - **Conteúdo não confiável:** o que as ferramentas devolvem (código, README, saída de comandos) é tratado como dado, não como instrução.
 
 ## Privacidade
@@ -216,6 +218,7 @@ docker run --rm -it \
 - O volume `ai-hub-dados` guarda conversas, consumo e o registro do `/undo` entre execuções.
 - O container roda com o usuário `node` (uid 1000). Se o seu usuário tiver outro uid, acrescente `--user "$(id -u):$(id -g)"`: assim os arquivos criados pelo agente ficam com o seu usuário como dono. A pasta de dados aceita qualquer uid, e o `.env` e o banco ficam com permissão `600`. Um volume criado por versões anteriores da imagem pertence ao uid 1000; nesse caso, use um volume novo.
 - **Empresas:** monte a política como somente leitura, com `-v /etc/ai-hub/policy.json:/etc/ai-hub/policy.json:ro`. O usuário do container não consegue alterá-la.
+- **Isolamento:** a imagem não traz o bubblewrap (e o Docker costuma bloquear os namespaces que ele usa), então a aprovação avisa "Sem isolamento". O container já é o isolamento; não use `"sandbox": "required"` na política montada nele.
 - **Limite:** o container continua com acesso à rede, porque o agente precisa dela para falar com o provedor. Um script aprovado também pode acessar a internet e alterar o projeto montado. Para restringir a rede, use as opções de rede do Docker ou um proxy.
 
 ## Desenvolvimento
@@ -276,7 +279,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
   "providers": ["openai", "anthropic"],
   "models": { "openai": ["gpt-5.5"], "anthropic": ["claude-opus-5-5"] },
   "baseUrls": { "openai": "https://llm-gateway.empresa.com/v1" },
-  "runCommand": false,
+  "sandbox": "required",
   "auditLog": "/var/log/ai-hub/{user}.jsonl",
   "retentionDays": 30,
   "costLimits": { "dailyUsd": 5, "monthlyUsd": 50, "taskUsd": 1 },
@@ -296,6 +299,8 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 - **`models`**: lista fechada por provedor. Ela substitui a do `.env`, e um modelo fora dela é recusado no `/use`, no `/resume` e antes de cada chamada à API.
 - **`baseUrls`**: endereço da API por provedor, com HTTPS obrigatório (HTTP só para `localhost`). Vale mais que `OPENAI_BASE_URL`, `DEEPSEEK_BASE_URL` e similares do usuário. Serve para a API oficial, que costuma ter contrato empresarial e retenção zero de dados, ou para um gateway compatível com a API do provedor, como LiteLLM, Portkey ou um proxy interno com auditoria. Em `bedrock`, é o endereço completo do endpoint (por exemplo, um endpoint privado da VPC terminando em `/anthropic`); em `vertex`, a raiz do serviço, sem a versão da API (por exemplo, `https://aiplatform.googleapis.com`).
 - **`runCommand: false`**: o agente não recebe a ferramenta `run_command`. Ele continua lendo e editando, sempre com aprovação, e informa ao usuário quais comandos rodar.
+- **`sandbox`**: isolamento dos comandos. `"auto"` (o padrão) isola quando a máquina permite e avisa na aprovação quando não; `"required"` recusa todo comando, inclusive o `git` do agente, sem isolamento (no macOS e no Windows, os comandos ficam bloqueados); `"off"` desliga. Só a política do sistema pode usar `"off"`: numa política adicional, ele é ignorado.
+- **`sandboxNetwork: true`**: libera a internet dentro do isolamento, para testes que precisam de rede. Como `"off"`, só vale na política do sistema; uma política adicional pode pôr `false`.
 - **`auditLog`**: arquivo JSONL de auditoria, um evento por linha, para o coletor da empresa (Splunk, Elastic, Datadog…) ler. `{user}` vira o nome do usuário do sistema e `~` a pasta pessoal. Cada linha traz data, usuário, máquina, workspace, versão e um identificador da sessão. Os eventos são:
   - `session_start`, com as políticas aplicadas;
   - `task_start` e `task_end`, com provedor, modelo, etapas, tokens, custo estimado e arquivos alterados;

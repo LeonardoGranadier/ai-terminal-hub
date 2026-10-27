@@ -304,7 +304,7 @@ function approvalSummary(request: ApprovalRequest): Record<string, unknown> {
     return { kind: "mcp", server: request.server, tool: request.tool, argsChars: args.length, argsSha256: hashContent(args) };
   }
 
-  return { kind: "command", command: auditText(request.command) };
+  return { kind: "command", command: auditText(request.command), isolated: request.isolated };
 }
 
 async function askApproval(

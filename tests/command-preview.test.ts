@@ -72,6 +72,7 @@ describe("o que o comando vai executar", () => {
     ));
 
     assert.ok(requests[0].kind === "command");
-    assert.deepEqual(requests[0].kind === "command" && requests[0].details, ["test: node -e 1"]);
+    // A última linha diz se o comando roda isolado (sandbox.test.ts confere o texto).
+    assert.deepEqual(requests[0].kind === "command" && requests[0].details.slice(0, -1), ["test: node -e 1"]);
   });
 });

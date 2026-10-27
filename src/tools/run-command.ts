@@ -5,6 +5,7 @@ import type { ProjectContext } from "../workspace/project-context.js";
 import { SENSITIVE_PATHSPECS } from "../workspace/file-permissions.js";
 import { formatCommand } from "./command-policy.js";
 import { assertSafeGitConfig } from "./git-safety.js";
+import { bubblewrapArgs, bubblewrapPath, sandboxEnv, sandboxState } from "./sandbox.js";
 
 const allowedBinaries = new Set(["git", "npm", "npx", "node", "tsc"]);
 
@@ -132,12 +133,30 @@ export function spawnWorkspaceCommand(
     assertSafeGitConfig(workspace.root, buildCommandEnv());
   }
 
+  // Todo comando, aprovado ou não (git status, hooks do commit), roda no isolamento quando há.
+  const sandbox = sandboxState();
+
+  if (sandbox.blocked) {
+    throw new Error(`Comando não executado: a política exige isolamento (sandbox: "required"), mas ${sandbox.reason}.`);
+  }
+
+  let env = buildCommandEnv();
+  let executable = resolveExecutable(binary, args, workspace.root);
+
+  if (sandbox.isolated) {
+    // A pasta temporária do usuário pode estar escondida; dentro do isolamento, /tmp é vazio e próprio.
+    env = sandboxEnv(workspace.root, env);
+    executable = {
+      file: bubblewrapPath() as string,
+      args: [...bubblewrapArgs({ root: workspace.root, network: sandbox.network, file: executable.file, env }), executable.file, ...executable.args]
+    };
+  }
+
   return new Promise((resolvePromise, reject) => {
     const started = Date.now();
-    const executable = resolveExecutable(binary, args, workspace.root);
     const child = spawn(executable.file, executable.args, {
       cwd: workspace.root,
-      env: buildCommandEnv(),
+      env,
       shell: false,
       stdio: ["ignore", "pipe", "pipe"],
       // Grupo próprio para que o timeout encerre também os subprocessos (ex.: npm → node).

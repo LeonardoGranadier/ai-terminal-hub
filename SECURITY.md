@@ -78,6 +78,7 @@ A equipe de TI instala uma política em `/etc/ai-hub/policy.json` (Linux), `/Lib
 - **`providers` e `models`:** listas fechadas. São conferidas na escolha, na troca, na retomada de conversa e antes de cada chamada à API.
 - **`baseUrls`:** endereço da API por provedor, só HTTPS, para a API oficial ou o gateway da empresa. Vale mais que as variáveis do usuário.
 - **`runCommand: false`:** remove a execução de comandos.
+- **`sandbox` e `sandboxNetwork`:** isolamento dos comandos no Linux (bubblewrap) e a rede dentro dele. Com `"required"`, nenhum comando roda sem isolamento. `"off"` e `sandboxNetwork: true` só valem na política do sistema (`sandbox.test.ts`). O `ai-hub policy-check` mostra se o isolamento funciona na máquina.
 - **`auditLog`:** registro de auditoria em JSONL (seção 5).
 - **`retentionDays`:** prazo do histórico local.
 - **`mcp`:** servidores MCP que o agente pode usar, com as ferramentas permitidas e as que dispensam aprovação. Uma política adicional só restringe: não acrescenta servidores nem liga o MCP se a política do sistema não o liga, e o mesmo servidor com outro comando ou endereço impede a CLI de abrir (`mcp-policy.test.ts`).
@@ -111,7 +112,9 @@ Com `retentionDays`, ao abrir a CLI são apagados mensagens, cópias do `/undo` 
 
 Leia esta seção antes de aprovar o uso.
 
-1. **Comandos aprovados rodam sem sandbox, com os privilégios do usuário.** `npm test` executa o script do `package.json`, e `node arquivo.js` executa o arquivo. A ferramenta mostra o que vai rodar, mas não impede o que o usuário aprovou. Num repositório de terceiros, isso equivale a rodar o código dele. Para isolar, use a ferramenta em container (README, seção Uso em container) ou desligue os comandos com `runCommand: false`.
+1. **Comandos aprovados executam código do projeto.** `npm test` executa o script do `package.json`, e `node arquivo.js` executa o arquivo. A ferramenta mostra o que vai rodar, mas não impede o que o usuário aprovou. Num repositório de terceiros, isso equivale a rodar o código dele.
+   - **No Linux com bubblewrap**, o comando roda isolado (`sandbox.test.ts`, com o bwrap de verdade): grava só no workspace, vê o sistema só para leitura e a pasta pessoal vazia, não vê outros processos e fica sem rede. Ele ainda pode ler e alterar o próprio projeto (inclusive o `.env` dele e o `.git`), e, num workspace dentro de um repositório maior, ler o resto do repositório. Sem rede, não tem como mandar isso para fora. O isolamento usa namespaces do kernel: uma falha do kernel ou do bubblewrap pode permitir escapar dele.
+   - **No macOS, no Windows e no Linux sem bubblewrap**, o comando roda com os privilégios do usuário, com acesso à rede e ao disco. Use `"sandbox": "required"` para bloquear os comandos nessas máquinas, a ferramenta em container (README, seção Uso em container) ou `runCommand: false`.
 2. **Hooks do Git rodam no commit aprovado.** A aprovação lista quais hooks vão rodar, mas não os inspeciona.
 3. **A política é uma proteção local.** Quem tem controle total da máquina pode rodar uma cópia alterada da CLI, apagar o banco local (zerando o gasto contado para `costLimits`) ou chamar a API do provedor diretamente. O custo é uma estimativa pelos preços cadastrados, não a fatura do provedor. Para uma garantia real, a empresa deve só emitir chaves válidas no gateway e bloquear os endereços diretos dos provedores na rede.
 4. **A detecção de segredos é heurística.** Ela reconhece formatos conhecidos e nomes sensíveis, mas não tudo. Um segredo num formato próprio, num arquivo de extensão permitida, pode chegar ao provedor. Mantenha segredos fora do código (cofre de segredos, variáveis de ambiente).
@@ -129,7 +132,7 @@ Leia esta seção antes de aprovar o uso.
 2. **Gateway:** prefira um gateway próprio (`baseUrls`), com as chaves emitidas por ele, e bloqueie no firewall ou proxy o acesso direto aos endereços dos provedores. Defina o orçamento por usuário também no gateway: o `costLimits` da CLI avisa e para as tarefas, mas o teto definitivo é o do gateway. Compare de tempos em tempos o `ai-hub spend-report` com a fatura do provedor: uma diferença grande indica preço desatualizado ou uso por fora da CLI.
 3. **Auditoria:** ative `auditLog` e encaminhe o arquivo ao sistema de monitoramento de segurança (SIEM). Configure a rotação pelo sistema (logrotate) ou pelo coletor.
 4. **Retenção:** defina `retentionDays` conforme a política de dados da empresa (LGPD).
-5. **Comandos:** em projetos de terceiros ou de maior risco, use `runCommand: false` ou rode a ferramenta em container.
+5. **Comandos:** instale o bubblewrap nas máquinas Linux e use `"sandbox": "required"`. Nas máquinas sem isolamento, em projetos de terceiros ou de maior risco, use `runCommand: false` ou rode a ferramenta em container.
 6. **Máquinas:** exija criptografia de disco nas máquinas dos desenvolvedores.
 7. **Treinamento:** oriente os usuários a ler a aprovação antes de aceitar, principalmente o script mostrado em `npm test` e os hooks do commit.
 8. **MCP:** cadastre só servidores avaliados pela equipe de segurança, de preferência remotos e internos. Liste as ferramentas em `tools` em vez de liberar todas, use `autoApprove` só para ferramentas de leitura, e dê aos servidores tokens com o mínimo de permissão.
