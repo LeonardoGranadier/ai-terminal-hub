@@ -27,6 +27,7 @@ describe("política da empresa", () => {
       [{ baseUrls: { openai: "https://user:senha@gateway.empresa.com" } }, /usuário ou senha/],
       [{ baseUrls: { openai: "gateway" } }, /URL válida/],
       [{ runCommand: "false" }, /true ou false/],
+      [{ personalInstructions: "nao" }, /true ou false/],
       [{ version: 2 }, /versão não suportada/],
       [["openai"], /objeto JSON/]
     ] as [unknown, RegExp][]) {
@@ -66,6 +67,16 @@ describe("política da empresa", () => {
       parse({ baseUrls: { openai: "https://a.empresa.com" } }),
       parse({ baseUrls: { openai: "https://b.empresa.com" } })
     ]), /em conflito/);
+  });
+
+  it("personalização: padrão permitida, a empresa pode desligar, e o merge é pelo mais restrito", () => {
+    assert.equal(NO_POLICY.personalInstructions, true);
+    assert.equal(parse({ version: 1 }).personalInstructions, true);
+    assert.equal(parse({ personalInstructions: false }).personalInstructions, false);
+
+    assert.equal(mergePolicies([parse({}), parse({ personalInstructions: false })]).personalInstructions, false);
+    assert.equal(mergePolicies([parse({ personalInstructions: false }), parse({})]).personalInstructions, false);
+    assert.equal(mergePolicies([parse({}), parse({})]).personalInstructions, true);
   });
 
   it("pasta do sistema em cada plataforma", () => {

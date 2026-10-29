@@ -24,6 +24,8 @@ export const HELP_SECTIONS: { title: string; commands: [string, string][] }[] = 
       ["/mode", "Mostrar modo atual (agent ou chat)"],
       ["/mode chat", "Texto livre vai para o chat simples, sem ferramentas"],
       ["/mode agent", "Texto livre vai para o agente (padrão)"],
+      ["/mentor", "Modo mentor: o agente explica e ensina enquanto trabalha"],
+      ["/mentor on", "Ligar o modo mentor (/mentor off desliga)"],
       ["/undo", "Desfazer as alterações da última tarefa do agente"],
       ["/log", "Últimas chamadas de ferramentas do agente"],
       ["/log ID", "Argumentos completos de uma chamada"]

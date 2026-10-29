@@ -6,6 +6,7 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ### Adicionado
 
+- **Modo mentor:** `/mentor` liga/desliga (e guarda a escolha entre sessões) um modo em que o agente, além de resolver a tarefa, explica o porquê das decisões e aponta o que estudar — voltando a ser direto quando você pede só o resultado. Instruções pessoais extras podem ir num arquivo `instrucoes.md` na pasta de configuração. Ambos entram abaixo das regras de segurança, sem afrouxá-las, e a política da empresa pode desligá-los com `"personalInstructions": false` (padrão: permitido). Também pode vir ligado por padrão com `AI_HUB_MENTOR=1`.
 - **Leitura de PDF:** o `read_file` e o `/read` agora abrem PDFs, extraindo o texto com o `unpdf` (JavaScript puro, carregado só quando um PDF é lido). Só o texto vai ao modelo, passando pelo filtro de segredos; o arquivo tem um teto (`MAX_PDF_BYTES`, padrão 5 MB) e o texto extraído é cortado por `MAX_FILE_BYTES`. PDF é só leitura (não se edita). Um PDF digitalizado (só imagem) avisa que não tem texto extraível.
 - **Mais extensões de texto aceitas:** `.txt`, `.csv` e `.xml`, para ler e editar.
 

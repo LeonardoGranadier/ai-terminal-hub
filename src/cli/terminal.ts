@@ -91,6 +91,12 @@ import {
   supportsEffort
 } from "../config/effort.js";
 import {
+  instructionsPath,
+  mentorEnabled,
+  personalizationAllowed,
+  setMentor
+} from "../config/mentor.js";
+import {
   formatToolAction,
   printToolCallDetail,
   printToolCallList,
@@ -740,7 +746,7 @@ export async function startTerminal(): Promise<void> {
     return formatSplash({
       version: appVersion(),
       info: [
-        `${provider.name} ${provider.model}${effortLabel(provider, sep)}${sep}${mode === "agent" ? "agente" : "chat"}`,
+        `${provider.name} ${provider.model}${effortLabel(provider, sep)}${sep}${mode === "agent" ? "agente" : "chat"}${mentorEnabled() ? `${sep}mentor` : ""}`,
         { text: shortenHome(escapeInvisible(workspace.root)) + (branch ? `${sep}${branch}` : ""), keepEnd: true },
         [resumed !== null ? `conversa #${resumed} retomada` : "nova conversa", spendStatus(policy.costLimits)].filter(Boolean).join(sep),
         pending > 0 ? `${pending} tarefa(s) podem ser desfeitas com /undo` : "",
@@ -1970,6 +1976,37 @@ export async function startTerminal(): Promise<void> {
 
         if (provider.name !== "Claude" || !supportsEffort(provider.model)) {
           console.log(chalk.gray(`Vale para o Claude; ${provider.name} • ${provider.model} não usa esta opção.`));
+        }
+
+        continue;
+      }
+
+      // Ligar/desligar o modo mentor (o agente explica e ensina enquanto trabalha)
+      if (command === "/mentor") {
+        const arg = argument.trim().toLowerCase();
+        const wantOn = arg === "on" || arg === "ligar" || arg === "sim";
+        const wantOff = arg === "off" || arg === "desligar" || arg === "nao" || arg === "não";
+
+        if (arg && !wantOn && !wantOff) {
+          console.log(chalk.red("Use /mentor, /mentor on ou /mentor off."));
+          continue;
+        }
+
+        if (!personalizationAllowed()) {
+          console.log(chalk.yellow("Modo mentor desligado pela política da empresa (personalInstructions: false)."));
+          continue;
+        }
+
+        if (wantOn || wantOff) {
+          setMentor(wantOn);
+          console.log(chalk.green(`Modo mentor ${wantOn ? "ligado" : "desligado"}.`));
+          console.log(chalk.gray("O próximo pedido não aproveita o cache de prompt, porque o modo faz parte dele."));
+        } else {
+          console.log(chalk.cyan(`Modo mentor: ${mentorEnabled() ? "ligado" : "desligado"}.`));
+          console.log(chalk.gray(
+            "Ligado, o agente explica o porquê de cada escolha e aponta o que estudar. Use /mentor on ou /mentor off.\n" +
+            `Instruções pessoais extras: edite ${instructionsPath()}.`
+          ));
         }
 
         continue;

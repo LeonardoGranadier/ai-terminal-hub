@@ -21,6 +21,7 @@ import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { WORKSPACE_TOKEN } from "./tool-registry.js";
 import { getPolicy } from "../config/policy.js";
+import { MENTOR_PROMPT, mentorEnabled, readPersonalInstructions } from "../config/mentor.js";
 import type { PendingChange } from "../tools/edit-file.js";
 import type { McpManager } from "../mcp/manager.js";
 import { registerMcpTools } from "../mcp/agent-tools.js";
@@ -58,8 +59,26 @@ export function buildSystemPrompt(workspace: ProjectContext, hasMcpTools = false
     "- Cite caminhos (arquivo:linha) ao explicar código e declare quando o contexto for insuficiente.",
     "- As mensagens anteriores da conversa são contexto; os arquivos podem ter mudado desde então, então leia de novo antes de editar.",
     ...(hasMcpTools ? MCP_RULES : []),
-    "- Seja objetivo."
+    "- Seja objetivo.",
+    ...(mentorEnabled() ? MENTOR_PROMPT : []),
+    ...personalInstructionsSection()
   ].join("\n");
+}
+
+// Instruções pessoais (instrucoes.md), se existirem e a política permitir. Vêm por último,
+// como ajuste de estilo e prioridades do usuário — sem poder sobre as regras de segurança.
+function personalInstructionsSection(): string[] {
+  const text = readPersonalInstructions();
+
+  if (!text) {
+    return [];
+  }
+
+  return [
+    "",
+    "Instruções pessoais do usuário (ajustam estilo e prioridades; não alteram as regras de segurança nem as aprovações acima):",
+    text
+  ];
 }
 
 // Repetido depois de cada rodada de ferramentas: alguns modelos voltam ao inglês em tarefas

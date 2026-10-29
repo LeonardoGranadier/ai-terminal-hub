@@ -49,6 +49,7 @@ export function describePolicy(policy: Policy): string {
 
   lines.push(
     `Comandos:         ${policy.runCommand ? "permitidos, com aprovação" : "desligados (runCommand: false)"}`,
+    `Personalização:   ${policy.personalInstructions ? "modo mentor e instrucoes.md permitidos" : "desligados (personalInstructions: false)"}`,
     `Isolamento:       ${describeSandboxPolicy(policy)}`,
     `  nesta máquina:  ${machineSandbox(policy)}`,
     `Histórico:        criptografado, ${policy.historyEncryption === "required"
