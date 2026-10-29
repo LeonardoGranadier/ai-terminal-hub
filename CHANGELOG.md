@@ -2,7 +2,9 @@
 
 As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e as versões seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/). Mudanças na política da empresa, no registro de auditoria ou no banco local que exijam ação de quem administra a ferramenta aparecem destacadas em **Atenção**.
 
-## [Não lançado]
+## [1.8.0] - 2026-10-29
+
+Leitura de PDF e modo mentor para quem está aprendendo. No Linux, a segurança e o isolamento não mudam em relação à 1.7.0.
 
 ### Adicionado
 
