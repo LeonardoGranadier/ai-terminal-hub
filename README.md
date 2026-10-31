@@ -52,6 +52,8 @@ O pacote é publicado num registro npm **privado** (GitHub Packages), não no np
    //npm.pkg.github.com/:_authToken=SEU_TOKEN
    ```
 
+   Tem que ser o `.npmrc` da pasta pessoal: o `npm install -g` ignora o `.npmrc` de dentro de um projeto e procura o pacote no npm público, o que dá erro 404. No Linux e no macOS, proteja o arquivo com `chmod 600 ~/.npmrc`, porque ele guarda o token.
+
 3. Instale globalmente:
 
    ```bash
