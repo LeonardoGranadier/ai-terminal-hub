@@ -9,3 +9,4 @@ data/*.db-*
 # backups locais
 src-backup-v*/
 .claude/settings.local.json
+.npmrc
