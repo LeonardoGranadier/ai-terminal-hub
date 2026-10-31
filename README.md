@@ -402,23 +402,47 @@ Cada versão (tag `vX.Y.Z`) é testada pelo workflow `release.yml`, que então *
 - `ai-terminal-hub-X.Y.Z.cdx.json`: o SBOM (CycloneDX) com as dependências de produção, para a equipe de segurança;
 - `image-digest.txt`: o digest da imagem do container, publicada em `ghcr.io/<dono>/ai-terminal-hub:X.Y.Z`.
 
-A forma recomendada de instalar é pelo registro, com a credencial de leitura (veja [Instalação](#instalação)):
+Há dois caminhos para levar a CLI às máquinas:
+
+- **GitHub Packages:** para pilotos e times pequenos. Cada dev precisa de conta no GitHub com acesso ao repositório e de um token pessoal `read:packages` (veja [Instalação](#instalação)).
+- **Registro interno da empresa (recomendado em produção):** a TI publica o pacote uma vez no registro que a empresa já usa (Artifactory, Nexus, Azure Artifacts, GitLab, Verdaccio), e os devs instalam de lá com o login corporativo. Ninguém precisa de acesso ao repositório nem de token do GitHub, e o pacote passa pela revisão de segurança da empresa como qualquer outra dependência.
+
+#### Publicar no registro interno (equipe de TI)
+
+Baixe a release, confira o hash e publique o `.tgz`:
+
+```bash
+gh release download v1.8.0 -R LeonardoGranadier/ai-terminal-hub   # ou baixe pela página da release
+sha256sum -c SHA256SUMS                                           # macOS: shasum -a 256 -c SHA256SUMS
+npm publish ./leonardogranadier-ai-terminal-hub-1.8.0.tgz \
+  --@leonardogranadier:registry=https://npm.suaempresa.com/
+```
+
+Use a opção com o escopo (`--@leonardogranadier:registry=`), e não `--registry`: o pacote traz um `publishConfig` apontando para o GitHub Packages, e ele tem prioridade sobre o `--registry`. Confira antes com `--dry-run`, que mostra o destino em `Publishing to ...`. O SBOM (`.cdx.json`) da release serve para a análise de dependências da equipe de segurança.
+
+Nas máquinas dos devs, o escopo aponta para o registro interno (no `~/.npmrc` ou no `npmrc` global que a TI distribui), com a credencial que o registro da empresa exige:
+
+```
+@leonardogranadier:registry=https://npm.suaempresa.com/
+```
 
 ```bash
 npm install -g @leonardogranadier/ai-terminal-hub
 ai-hub policy-check
 ```
 
+As dependências do pacote vêm do registro padrão da máquina, que costuma ser o espelho do npm da empresa. A cada versão nova, a TI repete a publicação.
+
 Alternativa sem o registro, direto da release (as dependências vêm do registro npm configurado na máquina, que pode ser o espelho da empresa):
 
 ```bash
-gh release download v1.6.1 -R LeonardoGranadier/ai-terminal-hub   # ou baixe pela página da release
+gh release download v1.8.0 -R LeonardoGranadier/ai-terminal-hub   # ou baixe pela página da release
 sha256sum -c SHA256SUMS                                           # macOS: shasum -a 256 -c SHA256SUMS
-npm install -g ./leonardogranadier-ai-terminal-hub-1.6.1.tgz
+npm install -g ./leonardogranadier-ai-terminal-hub-1.8.0.tgz
 ai-hub policy-check
 ```
 
-No Windows, confira o hash com `Get-FileHash leonardogranadier-ai-terminal-hub-1.6.1.tgz -Algorithm SHA256` e compare com o `SHA256SUMS`. No container, use a imagem pelo digest (`docker pull ghcr.io/<dono>/ai-terminal-hub@sha256:...`), que identifica a imagem exata.
+No Windows, confira o hash com `Get-FileHash leonardogranadier-ai-terminal-hub-1.8.0.tgz -Algorithm SHA256` e compare com o `SHA256SUMS`. No container, use a imagem pelo digest (`docker pull ghcr.io/<dono>/ai-terminal-hub@sha256:...`), que identifica a imagem exata.
 
 Instalação da política, só com escrita para administradores:
 
