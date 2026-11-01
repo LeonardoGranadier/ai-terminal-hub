@@ -1,5 +1,5 @@
 import { listProjectFiles } from "../tools/list-files.js";
-import { readProjectFile } from "../tools/read-file.js";
+import { readProjectFile, readProjectImage } from "../tools/read-file.js";
 import { searchProjectCode } from "../tools/search-code.js";
 import {
   commitFiles,
@@ -29,7 +29,7 @@ import { join } from "node:path";
 import { loadSettings } from "../config/settings.js";
 import { getPolicy } from "../config/policy.js";
 import { redactSecrets } from "../core/secret-scan.js";
-import { SENSITIVE_PATHSPECS } from "../workspace/file-permissions.js";
+import { isImage, SENSITIVE_PATHSPECS } from "../workspace/file-permissions.js";
 import {
   captureContents,
   CHANGE_LABELS,
@@ -42,6 +42,7 @@ import {
 import type { ProjectContext } from "../workspace/project-context.js";
 import type {
   ToolDefinition,
+  ToolImage,
   ToolInputSchema
 } from "../providers/types.js";
 
@@ -71,6 +72,8 @@ export interface ToolExecutionContext {
   onCommandChanges?: (command: string, changes: CommandChange[]) => void;
   // Segredos trocados por marcador antes de a saída ir para o modelo.
   onSecretsRedacted?: (tool: string, count: number, kinds: string[]) => void;
+  // O modelo atual enxerga imagens nos resultados (sem isso, read_file recusa imagens).
+  readsImages?: boolean;
 }
 
 // Lançado quando o usuário cancela a tarefa inteira em uma aprovação.
@@ -93,8 +96,15 @@ export class ToolDeniedError extends Error {
   }
 }
 
+// Saída com imagens anexadas (read_file de uma imagem). O texto passa pelos filtros de sempre;
+// as imagens vão como estão.
+export interface ToolOutput {
+  text: string;
+  images: ToolImage[];
+}
+
 export interface Tool extends ToolDefinition {
-  execute(args: ToolArgs, context: ToolExecutionContext): Promise<string> | string;
+  execute(args: ToolArgs, context: ToolExecutionContext): Promise<string | ToolOutput> | string | ToolOutput;
 }
 
 // Limite de caracteres devolvidos ao modelo por chamada.
@@ -164,6 +174,14 @@ export class ToolRegistry {
     args: ToolArgs = {},
     context: ToolExecutionContext = {}
   ): Promise<string> {
+    return (await this.executeWithImages(name, args, context)).text;
+  }
+
+  async executeWithImages(
+    name: string,
+    args: ToolArgs = {},
+    context: ToolExecutionContext = {}
+  ): Promise<ToolOutput> {
     const tool = this.tools.get(name);
 
     if (!tool) {
@@ -173,9 +191,17 @@ export class ToolRegistry {
     validateArgs(tool.inputSchema, args);
 
     let output: string;
+    let images: ToolImage[] = [];
 
     try {
-      output = String(await tool.execute(args, context));
+      const result = await tool.execute(args, context);
+
+      if (typeof result === "object" && result !== null) {
+        output = result.text;
+        images = result.images;
+      } else {
+        output = String(result);
+      }
     } catch (error) {
       // Mensagens de erro também vão ao modelo (ex.: stderr do git commit).
       if (error instanceof Error && !(error instanceof AgentCancelledError) && !(error instanceof ToolDeniedError)) {
@@ -202,14 +228,17 @@ export class ToolRegistry {
     const redacted = redactSecrets(this.mask(output));
 
     if (redacted.count === 0) {
-      return truncate(redacted.text);
+      return { text: truncate(redacted.text), images };
     }
 
     context.onSecretsRedacted?.(name, redacted.count, redacted.kinds);
 
-    return truncate(redacted.text) +
-      `\n[${redacted.count} segredo(s) (${redacted.kinds.join(", ")}) substituído(s) por marcador antes de chegar a você. ` +
-      "Não tente recuperá-los. Em edit_file, não inclua linhas com o marcador em old_text nem em new_text.]";
+    return {
+      text: truncate(redacted.text) +
+        `\n[${redacted.count} segredo(s) (${redacted.kinds.join(", ")}) substituído(s) por marcador antes de chegar a você. ` +
+        "Não tente recuperá-los. Em edit_file, não inclua linhas com o marcador em old_text nem em new_text.]",
+      images
+    };
   }
 }
 
@@ -306,6 +335,20 @@ export function numberLines(
     .join("\n");
 }
 
+function readImageForModel(
+  workspace: ProjectContext,
+  path: string,
+  context: ToolExecutionContext
+): ToolOutput {
+  if (!context.readsImages) {
+    throw new Error("Este modelo não lê imagens. Peça ao usuário para trocar de modelo com /use (Claude, GPT, Gemini e Grok leem).");
+  }
+
+  const { image, label } = readProjectImage(workspace, path);
+
+  return { text: `[Imagem ${path} (${label}) anexada a este resultado.]`, images: [image] };
+}
+
 export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
   const registry = new ToolRegistry(workspace.root);
   const maxListed = 500;
@@ -328,7 +371,7 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
     name: "read_file",
     description:
       `Lê um arquivo de texto do workspace com linhas numeradas (até ${READ_DEFAULT_LINES} linhas por vez). ` +
-      "Também lê PDF, extraindo o texto (só leitura, não dá para editar PDF). " +
+      "Também lê PDF, extraindo o texto, e imagens PNG, JPEG e WebP, que você vê (só leitura). " +
       "Use start_line/end_line para trechos; prefira ler só o necessário.",
     inputSchema: {
       type: "object",
@@ -339,12 +382,19 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
       },
       required: ["path"]
     },
-    execute: async args =>
-      readWithLimit(
-        await readProjectFile(workspace, String(args.path)),
+    execute: async (args, context) => {
+      const path = String(args.path);
+
+      if (isImage(path)) {
+        return readImageForModel(workspace, path, context);
+      }
+
+      return readWithLimit(
+        await readProjectFile(workspace, path),
         args.start_line as number | undefined,
         args.end_line as number | undefined
-      )
+      );
+    }
   });
 
   registry.register({

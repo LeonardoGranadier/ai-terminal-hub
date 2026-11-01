@@ -1,10 +1,12 @@
 import { readFileSync, statSync } from "node:fs";
 import {
   assertReadableFile,
+  isImage,
   isPdf,
   maxFileBytes
 } from "../workspace/file-permissions.js";
 import { extractPdfText } from "./read-pdf.js";
+import { readImageFile, type ImageFile } from "./read-image.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 
 export async function readProjectFile(
@@ -22,6 +24,11 @@ export async function readProjectFile(
     return extractPdfText(fullPath, size);
   }
 
+  // Imagem: só a descrição; quem envia a imagem ao modelo é o read_file do agente.
+  if (isImage(fullPath)) {
+    return `[Imagem ${readImageFile(fullPath, size).label}]`;
+  }
+
   const limit = maxFileBytes();
 
   if (size > limit) {
@@ -29,4 +36,15 @@ export async function readProjectFile(
   }
 
   return readFileSync(fullPath, "utf8");
+}
+
+export function readProjectImage(
+  workspace: ProjectContext,
+  filePath: string
+): ImageFile {
+  const fullPath = workspace.resolveFile(filePath);
+
+  assertReadableFile(fullPath);
+
+  return readImageFile(fullPath, statSync(fullPath).size);
 }

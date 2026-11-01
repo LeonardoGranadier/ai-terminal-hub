@@ -42,6 +42,7 @@ export interface AnthropicOptions {
 export class AnthropicProvider implements AIProvider, ToolCallingProvider {
   name = "Claude";
   model = models.anthropic;
+  readonly readsImages = true;
 
   constructor(private readonly options: AnthropicOptions = {}) {}
 
@@ -290,7 +291,16 @@ export function toAnthropicMessage(
   const content: Anthropic.ContentBlockParam[] = message.results.map(result => ({
     type: "tool_result" as const,
     tool_use_id: result.callId,
-    content: result.content,
+    // Imagens vão dentro do próprio resultado, depois do texto.
+    content: result.images?.length
+      ? [
+          { type: "text" as const, text: result.content },
+          ...result.images.map(image => ({
+            type: "image" as const,
+            source: { type: "base64" as const, media_type: image.mimeType, data: image.data }
+          }))
+        ]
+      : result.content,
     is_error: result.isError
   }));
 

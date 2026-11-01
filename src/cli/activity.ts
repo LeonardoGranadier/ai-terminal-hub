@@ -147,7 +147,12 @@ export function toolResultDetail(name: string, output: string, durationMs: numbe
   const count = (pattern: RegExp) => lines.filter(line => pattern.test(line)).length;
   let summary = "";
 
-  if (name === "read_file") {
+  // Imagem: "PNG, 240 KB", tirado do aviso que acompanha a imagem.
+  const image = name === "read_file" ? /^\[Imagem .+ \((.+)\) anexada a este resultado\.\]/.exec(output) : null;
+
+  if (image) {
+    summary = `imagem ${image[1]}`;
+  } else if (name === "read_file") {
     summary = plural(count(/^\s*\d+ {2}/), "linha");
   } else if (name === "search_code") {
     const found = count(/^[^\s:][^:]*:\d+:/);

@@ -29,6 +29,7 @@ export interface VertexOptions {
 export class VertexProvider implements AIProvider, ToolCallingProvider {
   name = "Vertex AI";
   model = models.vertex;
+  readonly readsImages = true;
 
   private readonly claude: AnthropicProvider;
   private readonly gemini: GeminiProvider;

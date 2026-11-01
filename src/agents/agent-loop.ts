@@ -115,6 +115,7 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
   const commandChanges: CommandFileChange[] = [];
   const toolContext = {
     approve,
+    readsImages: provider.readsImages === true,
     onChangeApplied: (change: PendingChange) => {
       if (!changedFiles.includes(change.path)) {
         changedFiles.push(change.path);
@@ -257,8 +258,14 @@ export async function runAgentLoop(options: LoopOptions): Promise<AgentRunResult
       const started = Date.now();
 
       try {
-        const content = await registry.execute(call.name, call.args, toolContext);
-        results.push({ callId: call.id, name: call.name, content: content || "(vazio)", isError: false });
+        const { text: content, images } = await registry.executeWithImages(call.name, call.args, toolContext);
+        results.push({
+          callId: call.id,
+          name: call.name,
+          content: content || "(vazio)",
+          isError: false,
+          ...(images.length > 0 ? { images } : {})
+        });
         onEvent?.({ type: "tool_end", name: call.name, args: call.args, step, ok: true, chars: content.length, durationMs: Date.now() - started, output: content });
       } catch (error) {
         if (error instanceof AgentCancelledError || signal?.aborted) {

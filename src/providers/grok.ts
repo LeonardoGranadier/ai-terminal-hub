@@ -15,6 +15,7 @@ import { policyBaseUrl } from "../config/policy.js";
 export class GrokProvider implements AIProvider, ToolCallingProvider {
   name = "Grok";
   model = models.grok;
+  readonly readsImages = true;
 
   async chat(
     messages: ChatMessage[],
@@ -69,6 +70,6 @@ export class GrokProvider implements AIProvider, ToolCallingProvider {
     // Cache automático; o cabeçalho mantém a conversa no mesmo servidor de cache.
     const headers = request.cacheKey ? { "x-grok-conv-id": request.cacheKey } : undefined;
 
-    return chatCompletionsWithTools(client, this.model, request, onToken, headers);
+    return chatCompletionsWithTools(client, this.model, request, onToken, headers, this.readsImages);
   }
 }

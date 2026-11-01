@@ -19,6 +19,7 @@ import { gatewayOption } from "./gateway.js";
 export class OpenAIProvider implements AIProvider, ToolCallingProvider {
   name = "OpenAI";
   model = models.openai;
+  readonly readsImages = true;
 
   async chat(
     messages: ChatMessage[],
@@ -162,11 +163,25 @@ export function toOpenAIInput(
     return items;
   }
 
-  const outputs: OpenAI.Responses.ResponseInputItem[] = message.results.map(result => ({
-    type: "function_call_output" as const,
-    call_id: result.callId,
-    output: result.isError ? `ERRO: ${result.content}` : result.content
-  }));
+  const outputs: OpenAI.Responses.ResponseInputItem[] = message.results.map(result => {
+    const text = result.isError ? `ERRO: ${result.content}` : result.content;
+
+    return {
+      type: "function_call_output" as const,
+      call_id: result.callId,
+      // Imagens vão dentro do próprio resultado, depois do texto.
+      output: result.images?.length
+        ? [
+            { type: "input_text" as const, text },
+            ...result.images.map(image => ({
+              type: "input_image" as const,
+              image_url: `data:${image.mimeType};base64,${image.data}`,
+              detail: "auto" as const
+            }))
+          ]
+        : text
+    };
+  });
 
   return message.reminder
     ? [...outputs, { role: "user", content: message.reminder }]

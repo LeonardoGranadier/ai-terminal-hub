@@ -11,16 +11,19 @@ import type {
 type ChatMessageParam = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
 // Tool calling para APIs compatíveis com Chat Completions (DeepSeek, Grok).
+// readsImages: o modelo aceita imagens (Grok). Sem isso (DeepSeek), imagens que ficaram no
+// histórico de um modelo anterior viram só o aviso de texto.
 export async function chatCompletionsWithTools(
   client: OpenAI,
   model: string,
   request: AgentRequest,
   onToken?: TokenHandler,
-  headers?: Record<string, string>
+  headers?: Record<string, string>,
+  readsImages = false
 ): Promise<AgentTurn> {
   const stream = await client.chat.completions.create({
     model,
-    messages: toChatMessages(request),
+    messages: toChatMessages(request, readsImages),
     tools: request.tools.map(tool => ({
       type: "function" as const,
       function: {
@@ -98,14 +101,14 @@ export function toChatUsage(
   };
 }
 
-export function toChatMessages(request: AgentRequest): ChatMessageParam[] {
+export function toChatMessages(request: AgentRequest, readsImages = false): ChatMessageParam[] {
   return [
     { role: "system", content: request.system },
-    ...request.messages.flatMap(toChatMessage)
+    ...request.messages.flatMap(message => toChatMessage(message, readsImages))
   ];
 }
 
-function toChatMessage(message: AgentMessage): ChatMessageParam[] {
+function toChatMessage(message: AgentMessage, readsImages: boolean): ChatMessageParam[] {
   if (message.role === "user") {
     return [{ role: "user", content: message.content }];
   }
@@ -137,8 +140,27 @@ function toChatMessage(message: AgentMessage): ChatMessageParam[] {
   const results: ChatMessageParam[] = message.results.map(result => ({
     role: "tool" as const,
     tool_call_id: result.callId,
-    content: result.isError ? `ERRO: ${result.content}` : result.content
+    content: (result.isError ? `ERRO: ${result.content}` : result.content) +
+      (result.images?.length && !readsImages ? "\n[Imagem omitida: este modelo não lê imagens.]" : "")
   }));
+
+  // A mensagem "tool" só aceita texto: as imagens seguem numa mensagem do usuário logo depois,
+  // junto com o lembrete do harness.
+  const images = readsImages ? message.results.flatMap(result => result.images ?? []) : [];
+
+  if (images.length > 0) {
+    return [...results, {
+      role: "user",
+      content: [
+        { type: "text", text: "Imagens anexadas aos resultados acima, na mesma ordem." },
+        ...images.map(image => ({
+          type: "image_url" as const,
+          image_url: { url: `data:${image.mimeType};base64,${image.data}` }
+        })),
+        ...(message.reminder ? [{ type: "text" as const, text: message.reminder }] : [])
+      ]
+    }];
+  }
 
   return message.reminder
     ? [...results, { role: "user", content: message.reminder }]

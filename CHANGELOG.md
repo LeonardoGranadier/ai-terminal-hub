@@ -2,6 +2,16 @@
 
 As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e as versões seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/). Mudanças na política da empresa, no registro de auditoria ou no banco local que exijam ação de quem administra a ferramenta aparecem destacadas em **Atenção**.
 
+## [Não lançado]
+
+### Adicionado
+
+- **Leitura de imagens:** no modo agente, o `read_file` abre PNG, JPEG e WebP e envia a imagem ao modelo, que a enxerga (um print de erro, um mockup, um diagrama). Funciona com Claude (inclusive pelo Bedrock e pelo Vertex), GPT, Gemini e Grok; com o DeepSeek, que não lê imagens, o agente pede para trocar de modelo. O formato é conferido pelos bytes do arquivo, cada imagem tem um teto (`MAX_IMAGE_BYTES`, padrão 3 MB) e imagens são só leitura. A imagem não é gravada no histórico local, e as antigas são as primeiras a sair do contexto em tarefas longas. O `/read` mostra só o formato e o tamanho.
+
+### Atenção
+
+- **Nova chave de política `images`** (padrão `true`). Imagens vão inteiras ao provedor e o filtro de segredos não enxerga dentro delas; quem não quiser enviar prints e imagens do projeto desliga com `"images": false`. Atualize a CLI em todas as máquinas antes de distribuir uma política com essa chave: versões anteriores não abrem com uma chave que não conhecem.
+
 ## [1.8.0] - 2026-10-29
 
 Leitura de PDF e modo mentor para quem está aprendendo. No Linux, a segurança e o isolamento não mudam em relação à 1.7.0.

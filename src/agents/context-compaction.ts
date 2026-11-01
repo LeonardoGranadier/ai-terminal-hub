@@ -1,4 +1,4 @@
-import type { AgentMessage, ToolCall } from "../providers/types.js";
+import type { AgentMessage, ToolCall, ToolResult } from "../providers/types.js";
 
 // Compactação do histórico de uma tarefa longa.
 //
@@ -29,6 +29,14 @@ export interface CompactionResult {
 // Resultados menores que isso não valem a troca.
 const MIN_RESULT_CHARS = 400;
 
+// Peso de uma imagem no orçamento: o provedor cobra por tamanho em pixels (uma imagem comum
+// fica entre 1 mil e 2 mil tokens), não pelo base64, então conta como um texto equivalente.
+export const IMAGE_CHARS = 6_000;
+
+function resultSize(result: ToolResult): number {
+  return result.content.length + (result.images?.length ?? 0) * IMAGE_CHARS;
+}
+
 // Economia mínima, em fração do orçamento, para valer perder o cache.
 export const MIN_SAVINGS_RATIO = 0.25;
 
@@ -38,7 +46,7 @@ export function historySize(history: AgentMessage[]): number {
   for (const message of history) {
     if (message.role === "tool") {
       for (const result of message.results) {
-        size += result.content.length;
+        size += resultSize(result);
       }
 
       size += message.reminder?.length ?? 0;
@@ -112,7 +120,7 @@ export function compactHistory(
     }
 
     for (const result of message.results) {
-      if (result.content.length < MIN_RESULT_CHARS) {
+      if (resultSize(result) < MIN_RESULT_CHARS) {
         continue;
       }
 
@@ -120,8 +128,9 @@ export function compactHistory(
       candidates.push({
         index,
         callId: result.callId,
-        saving: result.content.length - placeholder(result.name, call, result.content.length).length,
-        stale: call ? supersededAfter(call, index) : false
+        saving: resultSize(result) - placeholder(result.name, call, result.content.length, result.images?.length).length,
+        // Imagens saem antes, como o que já ficou desatualizado: são o que mais pesa.
+        stale: (call ? supersededAfter(call, index) : false) || Boolean(result.images?.length)
       });
     }
   }
@@ -163,12 +172,13 @@ export function compactHistory(
       }
     } else if (message.role === "tool") {
       const results = message.results.map(result => {
-        if (!ids.has(result.callId) || result.content.length < MIN_RESULT_CHARS) {
+        if (!ids.has(result.callId) || resultSize(result) < MIN_RESULT_CHARS) {
           return result;
         }
 
         compacted += 1;
-        return { ...result, content: placeholder(result.name, calls.get(result.callId), result.content.length) };
+        const { images: _images, ...rest } = result;
+        return { ...rest, content: placeholder(result.name, calls.get(result.callId), result.content.length, result.images?.length) };
       });
 
       history[index] = { ...message, results };
@@ -298,11 +308,12 @@ function compactArgs(args: Record<string, unknown>): Record<string, unknown> | n
   return changed ? compacted : null;
 }
 
-function placeholder(name: string, call: ToolCall | undefined, chars: number): string {
+function placeholder(name: string, call: ToolCall | undefined, chars: number, images = 0): string {
   const target = call ? describeTarget(call.args) : "";
+  const size = images > 0 ? `${chars} caracteres e ${images} imagem(ns)` : `${chars} caracteres`;
 
   return `[Resultado antigo de ${name}${target ? ` (${target})` : ""} omitido para economizar contexto: ` +
-    `${chars} caracteres. Chame a ferramenta de novo se precisar do conteúdo.]`;
+    `${size}. Chame a ferramenta de novo se precisar do conteúdo.]`;
 }
 
 function describeTarget(args: Record<string, unknown>): string {

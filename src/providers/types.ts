@@ -62,11 +62,18 @@ export interface ToolCall {
   thoughtSignature?: string;
 }
 
+// Imagem devolvida por uma ferramenta (read_file de um PNG, por exemplo), em base64.
+export interface ToolImage {
+  mimeType: "image/png" | "image/jpeg" | "image/webp";
+  data: string;
+}
+
 export interface ToolResult {
   callId: string;
   name: string;
   content: string;
   isError: boolean;
+  images?: ToolImage[];
 }
 
 export type AgentMessage =
@@ -108,6 +115,9 @@ export interface AgentTurn {
 }
 
 export interface ToolCallingProvider {
+  // O modelo enxerga imagens nos resultados das ferramentas.
+  readonly readsImages?: boolean;
+
   chatWithTools(
     request: AgentRequest,
     onToken?: TokenHandler

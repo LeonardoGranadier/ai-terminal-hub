@@ -29,6 +29,7 @@ export interface GeminiOptions {
 export class GeminiProvider implements AIProvider, ToolCallingProvider {
   name = "Gemini";
   model = models.gemini;
+  readonly readsImages = true;
 
   constructor(private readonly options: GeminiOptions = {}) {}
 
@@ -202,7 +203,11 @@ export function toGeminiContents(messages: AgentMessage[]): Content[] {
         name: result.name,
         response: result.isError
           ? { error: result.content }
-          : { output: result.content }
+          : { output: result.content },
+        // Imagens vão dentro da própria resposta da função.
+        ...(result.images?.length
+          ? { parts: result.images.map(image => ({ inlineData: { mimeType: image.mimeType, data: image.data } })) }
+          : {})
       }
     }));
 

@@ -77,11 +77,19 @@ const allowedExtensions = new Set([
   ".svelte"
 ]);
 
-// Formatos binários que a CLI lê extraindo o texto (nunca grava/edita): só leitura.
-const readableBinaryExtensions = new Set([".pdf"]);
+// Imagens que o agente envia ao modelo (só leitura). GIF fica de fora: o Gemini não aceita.
+const imageExtensions = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+
+// Formatos binários que a CLI lê (nunca grava/edita): só leitura.
+const readableBinaryExtensions = new Set([".pdf", ...imageExtensions]);
 
 export function isPdf(filePath: string): boolean {
   return basename(filePath).toLowerCase().endsWith(".pdf");
+}
+
+export function isImage(filePath: string): boolean {
+  const name = basename(filePath).toLowerCase();
+  return imageExtensions.has(name.slice(name.lastIndexOf(".")));
 }
 
 // Limite por arquivo para leitura e edição (MAX_FILE_BYTES no .env; padrão 100 KB).
