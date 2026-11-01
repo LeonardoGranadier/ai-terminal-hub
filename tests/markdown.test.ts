@@ -115,6 +115,20 @@ describe("Markdown no terminal", () => {
     assert.ok(!/[│┌┐└┘├┤┬┴┼─]/.test(asciiTable));
   });
 
+  it("negrito quebrado entre linhas da célula não deixa ** aparecendo", () => {
+    const rows = [
+      "| | **1. Aprenda tudo sobre o Linux! Completo e atualizado** | ~~preço antigo muito longo para caber~~ |",
+      "|---|---|---|",
+      "| Nota | `a**b` e **dois** | x |"
+    ];
+    const table = plain(renderTable(rows, 40, unicode));
+
+    assert.ok(!table.replace("a**b", "").includes("**"), table);
+    assert.ok(!table.includes("~~"), table);
+    assert.match(table, /a\*\*b/, "dentro de código o ** continua literal");
+    assert.ok(table.split("\n").every(line => displayWidth(line) === displayWidth(table.split("\n")[0])), table);
+  });
+
   it("quebra por palavras com cores: não perde texto, não corta escapes e alinha a continuação", () => {
     const styled = `• ${"\x1b[1m"}negrito longo aqui${"\x1b[22m"} e mais ${"\x1b[36m"}codigoMuitoMuitoMuitoLongoSemEspacos${"\x1b[39m"} fim`;
     const lines = wrapStyled(styled, 20, "  ");

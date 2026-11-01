@@ -2,6 +2,12 @@
 
 As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e as versões seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/). Mudanças na política da empresa, no registro de auditoria ou no banco local que exijam ação de quem administra a ferramenta aparecem destacadas em **Atenção**.
 
+## [Não lançado]
+
+### Corrigido
+
+- **Negrito em tabelas:** um texto em negrito (ou tachado) numa célula que precisava quebrar em várias linhas aparecia com os `**` à mostra. Agora a formatação continua em cada linha da célula.
+
 ## [1.9.0] - 2026-11-01
 
 O agente passa a enxergar imagens (prints, mockups, diagramas) nos provedores com visão. No Linux, o isolamento não muda em relação à 1.8.0.

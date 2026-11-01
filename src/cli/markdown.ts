@@ -118,6 +118,29 @@ function wrapWords(text: string, width: number): string[] {
   return [...lines, current];
 }
 
+// Negrito, itálico ou tachado que a quebra dividiu entre linhas ("**título" / "longo**"):
+// fecha o marcador no fim da linha e reabre na seguinte, para cada linha formatar sozinha.
+function carryMarkers(lines: string[]): string[] {
+  let open: string[] = [];
+
+  return lines.map(line => {
+    const text = open.join("") + line;
+    const outsideCode = text.replace(/`[^`]*`/g, "");
+    const stack: string[] = [];
+
+    for (const marker of outsideCode.match(/\*\*|__|~~/g) ?? []) {
+      if (stack.at(-1) === marker) {
+        stack.pop();
+      } else {
+        stack.push(marker);
+      }
+    }
+
+    open = stack;
+    return text + [...stack].reverse().join("");
+  });
+}
+
 // Tabela com bordas. Larguras pelo conteúdo; se não couber, as colunas mais largas encolhem
 // e o texto quebra dentro da célula.
 export function renderTable(rows: string[], columns: number, sym: Symbols = symbolsFor(asciiMode)): string {
@@ -153,7 +176,7 @@ export function renderTable(rows: string[], columns: number, sym: Symbols = symb
   const out = [top];
 
   grid.forEach((row, index) => {
-    const wrapped = row.map((cell, column) => wrapWords(cell, widths[column]));
+    const wrapped = row.map((cell, column) => carryMarkers(wrapWords(cell, widths[column])));
     const height = Math.max(...wrapped.map(cell => cell.length));
 
     for (let line = 0; line < height; line++) {
