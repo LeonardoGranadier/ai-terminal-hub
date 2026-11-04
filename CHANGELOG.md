@@ -2,7 +2,9 @@
 
 As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e as versões seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/). Mudanças na política da empresa, no registro de auditoria ou no banco local que exijam ação de quem administra a ferramenta aparecem destacadas em **Atenção**.
 
-## [Não lançado]
+## [1.9.1] - 2026-11-04
+
+Correções: o erro de sobrecarga do Gemini aparece na hora, e o negrito em tabelas não deixa mais `**` à mostra. A segurança e o isolamento não mudam em relação à 1.9.0.
 
 ### Corrigido
 
@@ -320,7 +322,10 @@ Primeira versão para uso em empresas.
 - **Container** (`Dockerfile`) com usuário sem privilégios, aceitando qualquer uid (`--user`) e a política montada como somente leitura.
 - **CI no GitHub Actions:** Linux a cada push; macOS e Windows em pull requests e sob demanda.
 
-[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.7.0...HEAD
+[Não lançado]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.9.0...v1.9.1
+[1.9.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.8.0...v1.9.0
+[1.8.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/LeonardoGranadier/ai-terminal-hub/compare/v1.5.0...v1.6.0
