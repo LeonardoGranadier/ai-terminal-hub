@@ -89,6 +89,58 @@ describe("tempo limite por inatividade do Gemini", () => {
   });
 });
 
+// O Gemini sobrecarregado pode responder 200 e mandar o erro como evento do streaming.
+// O SDK 1.x ignorava esse evento: a CLI esperava o tempo limite inteiro, ou recebia uma
+// resposta vazia quando a conexão fechava.
+describe("erro do Gemini dentro do streaming", () => {
+  const overloaded = `data: ${JSON.stringify({ error: { code: 503, message: "The model is overloaded.", status: "UNAVAILABLE" } })}\n\n`;
+
+  const expectOverloaded = (error: unknown, started: number) => {
+    assert.ok(!(error instanceof ProviderTimeoutError), String(error));
+    assert.ok(Date.now() - started < 5_000);
+    assert.equal(isRetryableError(error), true, "503 é temporário: pode ser repetido");
+    assert.match(describeProviderError(error, "Gemini"), /^Gemini: serviço sobrecarregado ou indisponível \(HTTP 503\)/);
+  };
+
+  it("mostra o 503 na hora, mesmo com a conexão aberta", async () => {
+    script = response => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write(overloaded);
+    };
+    const started = Date.now();
+
+    const error = await provider(10_000).chat([{ role: "user", content: "oi" }]).then(() => null, error => error);
+
+    expectOverloaded(error, started);
+  });
+
+  it("não devolve resposta vazia quando a conexão fecha depois do erro", async () => {
+    script = response => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end(overloaded);
+    };
+    const started = Date.now();
+
+    const error = await provider(10_000).chat([{ role: "user", content: "oi" }]).then(() => null, error => error);
+
+    expectOverloaded(error, started);
+  });
+
+  it("vale também no modo agente", async () => {
+    script = response => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write(overloaded);
+    };
+    const started = Date.now();
+
+    const error = await provider(10_000)
+      .chatWithTools({ system: "", messages: [{ role: "user", content: "oi" }], tools: [] })
+      .then(() => null, error => error);
+
+    expectOverloaded(error, started);
+  });
+});
+
 describe("startIdleTimeout", () => {
   it("já cancelado não arma o relógio e repassa o motivo", () => {
     const controller = new AbortController();

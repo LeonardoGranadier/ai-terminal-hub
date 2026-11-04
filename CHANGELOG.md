@@ -6,6 +6,7 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 ### Corrigido
 
+- **Gemini sobrecarregado:** quando o Gemini mandava o erro (como o 503 de sobrecarga) dentro do streaming, o ai-hub não o reconhecia: ficava esperando os 120 s do tempo limite ou mostrava uma resposta vazia. Agora o erro aparece na hora, com a mensagem do Google, e os erros temporários voltam a ter nova tentativa automática. A correção veio com a atualização do SDK do Google (`@google/genai`) da 1.52 para a 2.32, que também atende o Vertex AI.
 - **Negrito em tabelas:** um texto em negrito (ou tachado) numa célula que precisava quebrar em várias linhas aparecia com os `**` à mostra. Agora a formatação continua em cada linha da célula.
 
 ## [1.9.0] - 2026-11-01
