@@ -53,7 +53,7 @@ export function historySize(history: AgentMessage[]): number {
     } else if (message.role === "assistant") {
       size += assistantSize(message);
     } else {
-      size += message.content.length;
+      size += message.content.length + (message.images?.length ?? 0) * IMAGE_CHARS;
     }
   }
 

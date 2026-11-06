@@ -3,9 +3,11 @@ import type {
   AgentMessage,
   AgentRequest,
   AgentTurn,
+  ChatMessage,
   TokenHandler,
   TokenUsage,
-  ToolCall
+  ToolCall,
+  ToolImage
 } from "./types.js";
 
 type ChatMessageParam = OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -110,7 +112,7 @@ export function toChatMessages(request: AgentRequest, readsImages = false): Chat
 
 function toChatMessage(message: AgentMessage, readsImages: boolean): ChatMessageParam[] {
   if (message.role === "user") {
-    return [{ role: "user", content: message.content }];
+    return [chatCompletionsUser(message.content, message.images, readsImages)];
   }
 
   if (message.role === "assistant") {
@@ -165,6 +167,36 @@ function toChatMessage(message: AgentMessage, readsImages: boolean): ChatMessage
   return message.reminder
     ? [...results, { role: "user", content: message.reminder }]
     : results;
+}
+
+// Mensagens do modo chat (sem ferramentas) no formato Chat Completions.
+export function toChatCompletionsMessages(messages: ChatMessage[], readsImages: boolean): ChatMessageParam[] {
+  return messages.map(message => message.role === "user"
+    ? chatCompletionsUser(message.content, message.images, readsImages)
+    : { role: "assistant", content: message.content });
+}
+
+// Um modelo que não lê imagens recebe só o aviso (o terminal já recusa antes de enviar;
+// isto cobre uma conversa que trocou de modelo no meio).
+function chatCompletionsUser(text: string, images: ToolImage[] | undefined, readsImages: boolean): ChatMessageParam {
+  if (!images?.length) {
+    return { role: "user", content: text };
+  }
+
+  if (!readsImages) {
+    return { role: "user", content: `${text}\n[Imagem omitida: este modelo não lê imagens.]` };
+  }
+
+  return {
+    role: "user",
+    content: [
+      ...images.map(image => ({
+        type: "image_url" as const,
+        image_url: { url: `data:${image.mimeType};base64,${image.data}` }
+      })),
+      { type: "text" as const, text }
+    ]
+  };
 }
 
 // Argumentos inválidos viram objeto vazio; a validação do registry rejeita depois.

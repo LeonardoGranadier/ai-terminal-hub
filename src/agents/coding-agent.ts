@@ -3,7 +3,8 @@ import type {
   AIProvider,
   ChatMessage,
   TokenHandler,
-  ToolCallingProvider
+  ToolCallingProvider,
+  ToolImage
 } from "../providers/types.js";
 import { AgentContext } from "./agent-context.js";
 import {
@@ -188,9 +189,12 @@ export class CodingAgent {
     onChangeApplied?: (change: PendingChange) => void,
     signal?: AbortSignal,
     onLimitReached?: (steps: number) => Promise<number>,
-    canCallModel?: () => boolean
+    canCallModel?: () => boolean,
+    images?: ToolImage[]
   ): Promise<AgentRunResult> {
-    this.context.add({ role: "user", content: withRequestReminder(goal) });
+    this.context.add(images?.length
+      ? { role: "user", content: withRequestReminder(goal), images }
+      : { role: "user", content: withRequestReminder(goal) });
     const hasMcpTools = await this.loadMcpTools(onEvent, signal);
 
     return runAgentLoop({

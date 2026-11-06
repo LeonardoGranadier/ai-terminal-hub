@@ -2,6 +2,12 @@
 
 As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e as versões seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/). Mudanças na política da empresa, no registro de auditoria ou no banco local que exijam ação de quem administra a ferramenta aparecem destacadas em **Atenção**.
 
+## [Não lançado]
+
+### Adicionado
+
+- **Imagens no prompt:** nos modos chat e agente, arraste uma imagem (PNG, JPEG, WebP) para o terminal ou escreva o caminho dela na mensagem, e ela vai junto com o pedido. Valem caminhos absolutos ou com `~/`, `./`, `../`, `file://` ou `@`; nomes soltos e caminhos inexistentes continuam texto. Até 5 imagens por mensagem, com as mesmas regras do `read_file` (formato conferido pelos bytes, `MAX_IMAGE_BYTES`, chave de política `images`). No chat, a imagem acompanha as próximas perguntas da conversa; o histórico local guarda só `[imagem 1: nome.png]`. Com o DeepSeek, que não lê imagens, a mensagem não sai. O registro de auditoria ganha o campo `images` (a quantidade) nos eventos `chat` e `task_start`.
+
 ## [1.9.1] - 2026-11-04
 
 Correções: o erro de sobrecarga do Gemini aparece na hora, e o negrito em tabelas não deixa mais `**` à mostra. A segurança e o isolamento não mudam em relação à 1.9.0.

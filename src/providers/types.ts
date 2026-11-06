@@ -4,6 +4,9 @@ export type Role = "user" | "assistant";
 export interface ChatMessage {
   role: Role;
   content: string;
+  // Imagens anexadas pelo usuário no prompt. Só ficam na memória da conversa atual: o
+  // histórico salvo guarda apenas o texto.
+  images?: ToolImage[];
 }
 
 export type TokenHandler = (token: string) => void;
@@ -24,6 +27,8 @@ export type UsageHandler = (usage: TokenUsage) => void;
 export interface AIProvider {
   name: string;
   model: string;
+  // O modelo enxerga imagens (anexadas no prompt ou devolvidas por ferramentas).
+  readonly readsImages?: boolean;
 
   chat(
     messages: ChatMessage[],
@@ -77,7 +82,7 @@ export interface ToolResult {
 }
 
 export type AgentMessage =
-  | { role: "user"; content: string }
+  | { role: "user"; content: string; images?: ToolImage[] }
   // reasoning: raciocínio devolvido por alguns modelos (ex.: deepseek-reasoner),
   // que precisa ser reenviado durante a mesma tarefa.
   // providerContent: resposta original do provedor, reenviada sem alteração

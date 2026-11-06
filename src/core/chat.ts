@@ -3,6 +3,7 @@ import type {
   AIProvider,
   ChatMessage,
   TokenHandler,
+  ToolImage,
   TokenUsage,
   UsageHandler
 } from "../providers/types.js";
@@ -94,15 +95,14 @@ export class ChatManager {
     onToken?: TokenHandler,
     onRetry?: (info: RetryInfo) => void,
     signal?: AbortSignal,
-    onUsageReported?: UsageHandler
+    onUsageReported?: UsageHandler,
+    images?: ToolImage[]
   ): Promise<string> {
-    const messages: ChatMessage[] = [
-      ...this.history,
-      {
-        role: "user",
-        content: prompt
-      }
-    ];
+    const userMessage: ChatMessage = images?.length
+      ? { role: "user", content: prompt, images }
+      : { role: "user", content: prompt };
+
+    const messages: ChatMessage[] = [...this.history, userMessage];
 
     let tokenUsage: TokenUsage | null = null;
 
@@ -123,7 +123,7 @@ export class ChatManager {
       { onRetry, signal }
     );
 
-    this.recordExchange(prompt, answer, tokenUsage);
+    this.recordExchange(userMessage, answer, tokenUsage);
 
     return answer;
   }
@@ -134,12 +134,14 @@ export class ChatManager {
     answer: string,
     usage: TokenUsage
   ): void {
-    this.recordExchange(goal, answer, usage);
+    this.recordExchange({ role: "user", content: goal }, answer, usage);
   }
 
   // Cria a sessão se necessário, salva a troca e o consumo
+  // As imagens ficam só no histórico em memória (para as próximas perguntas da conversa); o
+  // SQLite guarda o texto, com "[imagem 1: nome.png]" no lugar do caminho.
   private recordExchange(
-    prompt: string,
+    userMessage: ChatMessage,
     answer: string,
     tokenUsage: TokenUsage | null
   ): void {
@@ -155,16 +157,13 @@ export class ChatManager {
     // Salva pergunta e resposta no SQLite
     saveExchange(
       this.sessionId,
-      prompt,
+      userMessage.content,
       answer
     );
 
     // Atualiza o histórico em memória
     this.history.push(
-      {
-        role: "user",
-        content: prompt
-      },
+      userMessage,
       {
         role: "assistant",
         content: answer

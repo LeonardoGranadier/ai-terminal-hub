@@ -6,7 +6,8 @@ import chalk from "chalk";
 
 import { ChatManager } from "../core/chat.js";
 import { createProvider } from "../providers/index.js";
-import { supportsTools, type TokenUsage } from "../providers/types.js";
+import { supportsTools, type TokenUsage, type ToolImage } from "../providers/types.js";
+import { extractPromptImages, type PromptWithImages } from "../core/prompt-images.js";
 import { describeProviderError } from "../providers/errors.js";
 import type { RetryInfo } from "../core/retry.js";
 import { CodingAgent } from "../agents/coding-agent.js";
@@ -504,6 +505,31 @@ function showHelp(): void {
   console.log("\n" + formatHelp(stdout.columns ?? 80) + "\n");
 }
 
+// Troca os caminhos de imagem do prompt por anexos e mostra o que vai junto. Devolve null (e
+// explica) quando a mensagem não deve sair: imagem inválida, política ou modelo sem visão.
+function attachPromptImages(input: string, readsImages: boolean, cwd: string): PromptWithImages | null {
+  let attached: PromptWithImages;
+
+  try {
+    attached = extractPromptImages(input, cwd);
+  } catch (error) {
+    console.log(chalk.red(escapeInvisible(error instanceof Error ? error.message : String(error))));
+    console.log(chalk.gray("Nada foi enviado."));
+    return null;
+  }
+
+  if (attached.images.length > 0 && !readsImages) {
+    console.log(chalk.red("Este modelo não lê imagens. Troque de modelo com /model ou envie sem a imagem."));
+    return null;
+  }
+
+  for (const [index, item] of attached.images.entries()) {
+    console.log(chalk.gray(`  ${asciiMode ? "+" : "📎"} imagem ${index + 1}: ${escapeInvisible(item.name)} (${item.label})`));
+  }
+
+  return attached;
+}
+
 export async function startTerminal(): Promise<void> {
   // Sem uma política válida a CLI não abre: rodar sem as regras da empresa seria pior.
   try {
@@ -884,7 +910,7 @@ export async function startTerminal(): Promise<void> {
   };
 
   // Executa uma tarefa do Coding Agent (alterações e comandos exigem aprovação)
-  const runAgentTask = async (goal: string): Promise<void> => {
+  const runAgentTask = async (goal: string, images: ToolImage[] = []): Promise<void> => {
     const provider = chat.getProvider();
 
     if (!supportsTools(provider)) {
@@ -923,7 +949,8 @@ export async function startTerminal(): Promise<void> {
       task: runId,
       provider: chat.getProviderName(),
       model: provider.model,
-      promptChars: goal.length
+      promptChars: goal.length,
+      ...(images.length > 0 ? { images: images.length } : {})
     });
 
     // O registro de ferramentas é auxiliar: uma falha nele não interrompe a tarefa.
@@ -1111,7 +1138,8 @@ export async function startTerminal(): Promise<void> {
         () => {
           costStop = costBlock(chat.getProviderName(), provider.model, taskSpent);
           return costStop === null;
-        }
+        },
+        images
       );
 
       markdown.end();
@@ -1241,7 +1269,7 @@ export async function startTerminal(): Promise<void> {
   };
 
   // Envia uma mensagem de chat simples, sem ferramentas, com streaming
-  const runChat = async (input: string): Promise<void> => {
+  const runChat = async (input: string, images: ToolImage[] = []): Promise<void> => {
     const provider = chat.getProvider();
 
     if (!audit.healthy) {
@@ -1256,7 +1284,12 @@ export async function startTerminal(): Promise<void> {
       return;
     }
 
-    audit.record("chat", { provider: chat.getProviderName(), model: provider.model, promptChars: input.length });
+    audit.record("chat", {
+      provider: chat.getProviderName(),
+      model: provider.model,
+      promptChars: input.length,
+      ...(images.length > 0 ? { images: images.length } : {})
+    });
 
     // O nome do provedor aparece numa linha própria com a primeira parte da resposta (até lá,
     // o spinner); a resposta vem em Markdown, formatada linha a linha.
@@ -1290,7 +1323,8 @@ export async function startTerminal(): Promise<void> {
         usage => {
           lastUsage = usage;
           trackSpend(chat.getProviderName(), provider.model, usage);
-        }
+        },
+        images
       );
 
       if (!received) {
@@ -1934,7 +1968,12 @@ export async function startTerminal(): Promise<void> {
           continue;
         }
 
-        await runAgentTask(goal);
+        const attached = attachPromptImages(goal, chat.getProvider().readsImages === true, workspace.root);
+
+        if (attached) {
+          await runAgentTask(attached.text, attached.images.map(item => item.image));
+        }
+
         continue;
       }
 
@@ -1947,7 +1986,12 @@ export async function startTerminal(): Promise<void> {
           continue;
         }
 
-        await runChat(message);
+        const attached = attachPromptImages(message, chat.getProvider().readsImages === true, workspace.root);
+
+        if (attached) {
+          await runChat(attached.text, attached.images.map(item => item.image));
+        }
+
         continue;
       }
 
@@ -2059,11 +2103,17 @@ export async function startTerminal(): Promise<void> {
         continue;
       }
 
-      // Mensagem livre: vai para o modo atual
+      // Mensagem livre: vai para o modo atual, com as imagens cujo caminho veio no texto
+      const attached = attachPromptImages(input, chat.getProvider().readsImages === true, workspace.root);
+
+      if (!attached) {
+        continue;
+      }
+
       if (mode === "agent") {
-        await runAgentTask(input);
+        await runAgentTask(attached.text, attached.images.map(item => item.image));
       } else {
-        await runChat(input);
+        await runChat(attached.text, attached.images.map(item => item.image));
       }
     }
   } finally {

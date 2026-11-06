@@ -106,6 +106,12 @@ Versões anteriores guardavam o `.env` e o banco na pasta de instalação. O `.e
 
 Use `/mode agent` para voltar ao agente.
 
+### Imagens no prompt
+
+Nos dois modos, arraste uma imagem (PNG, JPEG ou WebP) para o terminal ou digite o caminho dela na mensagem: `o que esse erro quer dizer? ~/Imagens/erro.png`. O terminal mostra `📎 imagem 1: erro.png (PNG, 240 KB)` e a imagem vai junto com o pedido. Contam como anexo os caminhos absolutos, com `~/`, `./`, `../`, `file://` ou `@` na frente (`@docs/tela.png`); um nome solto (`arrume o logo.png`) e um caminho que não existe continuam texto. Até 5 imagens por mensagem, cada uma até `MAX_IMAGE_BYTES`.
+
+No modo chat, a imagem acompanha as próximas perguntas da mesma conversa (e entra no custo de cada uma). O histórico local guarda só `[imagem 1: erro.png]`, então ela não volta com `/resume`. O DeepSeek não lê imagens: a mensagem não é enviada e o terminal pede para trocar de modelo.
+
 ### Ferramentas do agente
 
 | Ferramenta | Aprovação | Descrição |
@@ -215,10 +221,10 @@ O AI Terminal Hub não tem servidor próprio nem telemetria. A única comunicaç
 - Suas mensagens. No modo agente, também as últimas 12 mensagens da conversa e um resumo de uma linha dos pedidos mais antigos.
 - As instruções do agente, que incluem só o nome da pasta do projeto. Nas saídas das ferramentas (stack traces, mensagens de erro), o caminho completo do projeto vira `<workspace>` e a pasta pessoal vira `~`, para não expor o nome do seu usuário.
 - O que as ferramentas devolvem: trechos de arquivos lidos, resultados de busca, lista de arquivos, `git status`/`diff`/`log` e a saída dos comandos que você aprovar. Segredos reconhecidos são omitidos antes do envio (veja [Segurança](#segurança)).
-- As imagens que o agente abrir com `read_file` (PNG, JPEG, WebP), **inteiras**: o filtro de segredos só funciona em texto. A imagem fica na memória durante a conversa e não é gravada no histórico local.
+- As imagens que o agente abrir com `read_file` e as que você anexar no prompt (PNG, JPEG, WebP), **inteiras**: o filtro de segredos só funciona em texto. A imagem fica na memória durante a conversa e não é gravada no histórico local.
 - O que o próprio modelo escreveu nas chamadas de ferramentas, como o conteúdo de uma edição proposta.
 
-Não vão para o provedor: o `.env` e os demais arquivos sensíveis, nem o conteúdo de pastas fora do workspace. A sua chave vai apenas no cabeçalho de autenticação da API do próprio provedor.
+Não vão para o provedor: o `.env` e os demais arquivos sensíveis, nem o conteúdo de pastas fora do workspace (a exceção é uma imagem cujo caminho você mesmo escreveu no prompt). A sua chave vai apenas no cabeçalho de autenticação da API do próprio provedor.
 
 Com `bedrock` ou `vertex`, o provedor é a nuvem da empresa: os pedidos vão para a AWS ou para o Google Cloud, na região configurada, e não para a Anthropic ou para a API pública do Gemini. A autenticação é a da conta da nuvem (assinatura da AWS ou token do Google), nunca uma chave de API da Anthropic ou do Gemini.
 
@@ -349,7 +355,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 - **`models`**: lista fechada por provedor. Ela substitui a do `.env`, e um modelo fora dela é recusado no `/use`, no `/resume` e antes de cada chamada à API.
 - **`baseUrls`**: endereço da API por provedor, com HTTPS obrigatório (HTTP só para `localhost`). Vale mais que `OPENAI_BASE_URL`, `DEEPSEEK_BASE_URL` e similares do usuário. Serve para a API oficial, que costuma ter contrato empresarial e retenção zero de dados, ou para um gateway compatível com a API do provedor, como LiteLLM, Portkey ou um proxy interno com auditoria. Em `bedrock`, é o endereço completo do endpoint (por exemplo, um endpoint privado da VPC terminando em `/anthropic`); em `vertex`, a raiz do serviço, sem a versão da API (por exemplo, `https://aiplatform.googleapis.com`).
 - **`runCommand: false`**: o agente não recebe a ferramenta `run_command`. Ele continua lendo e editando, sempre com aprovação, e informa ao usuário quais comandos rodar.
-- **`images: false`**: desliga a leitura de imagens pelo agente. O padrão é `true` (permitido). Imagens vão inteiras ao provedor e o filtro de segredos não enxerga dentro delas, então um print pode levar dados que o texto não levaria.
+- **`images: false`**: desliga as imagens: a leitura pelo agente e o anexo no prompt. O padrão é `true` (permitido). Imagens vão inteiras ao provedor e o filtro de segredos não enxerga dentro delas, então um print pode levar dados que o texto não levaria.
 - **`personalInstructions: false`**: desliga a personalização pessoal — o modo mentor (`/mentor`) e o arquivo `instrucoes.md` — para padronizar o comportamento do agente. O padrão é `true` (permitido). A personalização ajusta só o estilo das respostas, nunca as regras de segurança nem as aprovações.
 - **`sandbox`**: isolamento dos comandos. `"auto"` (o padrão) isola quando a máquina permite e avisa na aprovação quando não; `"required"` recusa todo comando, inclusive o `git` do agente, sem isolamento (no macOS e no Windows, os comandos ficam bloqueados); `"off"` desliga. Só a política do sistema pode usar `"off"`: numa política adicional, ele é ignorado.
 - **`historyEncryption: "required"`**: a chave do histórico tem de vir do cofre do sistema ou de `AI_HUB_DB_KEY`, nunca do arquivo ao lado do banco. Sem ela, a CLI não abre e diz o que instalar.
@@ -362,7 +368,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
   - `tool`, cada ferramenta com os caminhos;
   - `approval`, o que foi aprovado ou negado: arquivo com SHA-256 de antes e depois, comando, ou arquivos e hooks do commit;
   - `command`, com o exit code;
-  - `command_changes`, `secrets_redacted`, `undo`, `chat` e `task_error`;
+  - `command_changes`, `secrets_redacted`, `undo`, `chat` e `task_error`. O `chat` e o `task_start` trazem `images` (a quantidade) quando a mensagem tem imagens anexadas;
   - com MCP: os servidores no `session_start`, `mcp_tools` (as ferramentas de cada tarefa e as que ficaram de fora), `mcp_tool_changed` (definição trocada pelo servidor) e `mcp_unavailable`. A aprovação e o evento `tool` de uma ferramenta MCP registram servidor, ferramenta, tamanho e SHA-256 dos argumentos, nunca os argumentos.
 
   **Nunca entra conteúdo:** nem o pedido, nem o código, nem a resposta. Textos livres (old_text, buscas) viram só o tamanho, e erros e comandos passam pelo filtro de segredos. Se o arquivo não puder ser gravado, a CLI não abre; se a gravação falhar no meio da sessão, nenhum pedido novo vai ao provedor até a CLI ser reaberta.

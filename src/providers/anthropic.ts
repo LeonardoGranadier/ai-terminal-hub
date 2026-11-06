@@ -9,6 +9,7 @@ import type {
   TokenUsage,
   ToolCall,
   ToolCallingProvider,
+  ToolImage,
   UsageHandler
 } from "./types.js";
 import { models } from "../config/models.js";
@@ -63,7 +64,7 @@ export class AnthropicProvider implements AIProvider, ToolCallingProvider {
 
     const params: Anthropic.MessageParam[] = messages.map(message => ({
       role: message.role,
-      content: message.content
+      content: anthropicUserContent(message.content, message.images)
     }));
 
     const stream = client.messages.stream({
@@ -259,7 +260,7 @@ export function toAnthropicMessage(
   message: AgentMessage
 ): Anthropic.MessageParam {
   if (message.role === "user") {
-    return { role: "user", content: message.content };
+    return { role: "user", content: anthropicUserContent(message.content, message.images) };
   }
 
   if (message.role === "assistant") {
@@ -310,6 +311,21 @@ export function toAnthropicMessage(
   }
 
   return { role: "user", content };
+}
+
+// Imagens anexadas no prompt vão antes do texto, como a Anthropic recomenda.
+function anthropicUserContent(text: string, images?: ToolImage[]): string | Anthropic.ContentBlockParam[] {
+  if (!images?.length) {
+    return text;
+  }
+
+  return [
+    ...images.map(image => ({
+      type: "image" as const,
+      source: { type: "base64" as const, media_type: image.mimeType, data: image.data }
+    })),
+    { type: "text" as const, text }
+  ];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

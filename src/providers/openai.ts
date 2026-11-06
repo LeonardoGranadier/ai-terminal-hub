@@ -10,6 +10,7 @@ import type {
   TokenUsage,
   ToolCall,
   ToolCallingProvider,
+  ToolImage,
   UsageHandler
 } from "./types.js";
 
@@ -34,10 +35,9 @@ export class OpenAIProvider implements AIProvider, ToolCallingProvider {
 
     const stream = await client.responses.create({
       model: this.model,
-      input: messages.map(message => ({
-        role: message.role,
-        content: message.content
-      })),
+      input: messages.map(message => message.role === "user"
+        ? { role: "user" as const, content: openAIUserContent(message.content, message.images) }
+        : { role: "assistant" as const, content: message.content }),
       stream: true
     }, { signal });
 
@@ -137,7 +137,7 @@ export function toOpenAIInput(
   message: AgentMessage
 ): OpenAI.Responses.ResponseInputItem[] {
   if (message.role === "user") {
-    return [{ role: "user", content: message.content }];
+    return [{ role: "user", content: openAIUserContent(message.content, message.images) }];
   }
 
   if (message.role === "assistant") {
@@ -186,6 +186,21 @@ export function toOpenAIInput(
   return message.reminder
     ? [...outputs, { role: "user", content: message.reminder }]
     : outputs;
+}
+
+function openAIUserContent(text: string, images?: ToolImage[]): string | OpenAI.Responses.ResponseInputMessageContentList {
+  if (!images?.length) {
+    return text;
+  }
+
+  return [
+    ...images.map(image => ({
+      type: "input_image" as const,
+      image_url: `data:${image.mimeType};base64,${image.data}`,
+      detail: "auto" as const
+    })),
+    { type: "input_text" as const, text }
+  ];
 }
 
 // Argumentos inválidos viram objeto vazio; a validação do registry rejeita depois.

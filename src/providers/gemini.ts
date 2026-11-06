@@ -9,6 +9,7 @@ import type {
   TokenUsage,
   ToolCall,
   ToolCallingProvider,
+  ToolImage,
   UsageHandler
 } from "./types.js";
 import { models } from "../config/models.js";
@@ -61,7 +62,7 @@ export class GeminiProvider implements AIProvider, ToolCallingProvider {
           role: message.role === "assistant"
             ? "model"
             : "user",
-          parts: [{ text: message.content }]
+          parts: geminiUserParts(message.content, message.images)
         })),
         config: { abortSignal: idle.signal }
       });
@@ -173,7 +174,7 @@ function toUsage(metadata: {
 export function toGeminiContents(messages: AgentMessage[]): Content[] {
   return messages.map(message => {
     if (message.role === "user") {
-      return { role: "user", parts: [{ text: message.content }] };
+      return { role: "user", parts: geminiUserParts(message.content, message.images) };
     }
 
     if (message.role === "assistant") {
@@ -217,6 +218,13 @@ export function toGeminiContents(messages: AgentMessage[]): Content[] {
 
     return { role: "user", parts };
   });
+}
+
+function geminiUserParts(text: string, images?: ToolImage[]): Part[] {
+  return [
+    ...(images ?? []).map(image => ({ inlineData: { mimeType: image.mimeType, data: image.data } })),
+    { text }
+  ];
 }
 
 function isLocalId(id: string): boolean {

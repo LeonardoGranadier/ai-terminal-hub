@@ -8,7 +8,7 @@ import type {
   ToolCallingProvider,
   UsageHandler
 } from "./types.js";
-import { chatCompletionsWithTools, toChatUsage } from "./chat-completions-tools.js";
+import { chatCompletionsWithTools, toChatCompletionsMessages, toChatUsage } from "./chat-completions-tools.js";
 import { models } from "../config/models.js";
 import { policyBaseUrl } from "../config/policy.js";
 
@@ -35,7 +35,7 @@ export class DeepSeekProvider implements AIProvider, ToolCallingProvider {
 
     const stream = await client.chat.completions.create({
       model: this.model,
-      messages,
+      messages: toChatCompletionsMessages(messages, false),
       stream: true,
       stream_options: { include_usage: true }
     }, { signal });
