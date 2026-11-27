@@ -142,6 +142,7 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 | `/effort` · `/effort high` | Ver ou trocar o esforço de raciocínio do Claude (`low`, `medium`, `high`, `xhigh`, `max`) |
 | `/mode` · `/mode chat` · `/mode agent` | Ver ou alternar o modo |
 | `/mentor` · `/mentor on` · `/mentor off` | Ver ou alternar o modo mentor (veja [Modo mentor](#modo-mentor)) |
+| `/skills` · `/skill ID PEDIDO` | Listar os tipos de tarefa prontos · rodar o agente com um deles (veja [Skills](#skills)) |
 | `/permissions` · `/permissions perguntar` · `/permissions edicoes` · `/permissions livre` | Ver ou trocar o modo de permissão do agente (veja [Modos de permissão](#modos-de-permissão)) |
 | `/notify` · `/notify on` · `/notify off` · `/notify test` | Avisos pelo Telegram: ver, ligar, desligar ou mandar um de teste (veja [Avisos pelo Telegram](#avisos-pelo-telegram)) |
 | `/agent PEDIDO` · `/chat MSG` | Uso avulso do agente ou do chat |
@@ -159,6 +160,24 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 Para quem está aprendendo ou quer entender o que o agente faz, `/mentor on` liga um modo em que ele, além de resolver a tarefa, **explica o porquê** de cada decisão e do código e aponta conceitos para estudar. Quando você só quer o resultado (ex.: "rápido", "só o código"), ele responde direto, sem aula. `/mentor off` desliga; `/mentor` mostra o estado atual. A escolha fica guardada entre sessões (em `preferencias.json`, na pasta de configuração) e aparece como `mentor` na barra de status. Para já começar ligado, use `AI_HUB_MENTOR=1`.
 
 Você também pode escrever instruções pessoais num arquivo `instrucoes.md` na pasta de configuração (ex.: "explique em analogias", "prefira exemplos em TypeScript"): elas são somadas ao pedido. O modo mentor e o `instrucoes.md` ajustam **só o estilo das respostas** — ficam abaixo das regras de segurança e não as afrouxam, nem dispensam as aprovações. A política da empresa pode desligar os dois com `"personalInstructions": false`.
+
+## Skills
+
+Skills são tipos de tarefa prontos: um roteiro que vai junto com o seu pedido. Vêm com o ai-hub:
+
+| ID | Skill | O que o agente faz |
+|---|---|---|
+| `corrigir-bug` | Corrigir bug | Acha a causa antes de mexer, faz a menor correção e roda os testes |
+| `revisar` | Revisar código | Revisa o `git diff` (ou o que você indicar) sem editar e lista os problemas por gravidade |
+| `explicar` | Explicar código | Explica como funciona, citando arquivo:linha, sem editar |
+| `testes` | Escrever testes | Escreve testes no estilo do projeto e roda até passarem; se achar um bug, avisa |
+| `funcionalidade` | Criar funcionalidade | Planeja com checklist, implementa em passos pequenos e roda os testes |
+
+No terminal: `/skill corrigir-bug o login não funciona no celular`. Na página web, escolha no botão **Skill** ao lado da caixa de pedido.
+
+Para criar as suas, ponha arquivos `.md` em `skills/` na pasta de configuração. O nome do arquivo é o ID, a primeira linha `# Nome` (opcional) é o nome mostrado e o resto são as instruções. Uma skill sua com o mesmo ID de uma pronta a substitui. A política da empresa desliga as skills pessoais com `"personalInstructions": false`. Skills ajustam o roteiro da tarefa, nunca as regras de segurança nem as aprovações.
+
+**Plano da tarefa:** em tarefas com vários passos, o agente monta um checklist (ferramenta `update_plan`) e o atualiza a cada passo, com ✓ para feito, ▸ para em andamento e ○ para pendente. Ele aparece no terminal e na página.
 
 ## Modos de permissão
 
@@ -180,7 +199,7 @@ Para usar o agente pelo celular ou por outro computador, rode na pasta do projet
 ai-hub serve
 ```
 
-Ele mostra o endereço (`http://127.0.0.1:7682`) e o **token de login**, que fica guardado em `serve-token` na pasta de configuração, com acesso só para o seu usuário. A página é uma conversa com o agente, feita primeiro para o celular. A resposta aparece enquanto chega, cada ferramenta usada vira uma linha, e cada edição, comando ou commit aparece num cartão com o diff e os botões **Aprovar**, **Negar** e **Cancelar tarefa**. Também dá para trocar de modelo, começar uma nova conversa e parar a tarefa. Quem reconecta (o celular que bloqueou a tela, outra aba) vê a conversa desde o começo. No Android, "Adicionar à tela inicial" deixa a página com cara de app.
+Ele mostra o endereço (`http://127.0.0.1:7682`) e o **token de login**, que fica guardado em `serve-token` na pasta de configuração, com acesso só para o seu usuário. A página é uma conversa com o agente, feita primeiro para o celular. A resposta aparece enquanto chega, cada ferramenta usada vira uma linha, e cada edição, comando ou commit aparece num cartão com o diff e os botões **Aprovar**, **Negar** e **Cancelar tarefa**. A caixa de pedido tem os botões **Skill** (veja [Skills](#skills)), **Anexar** (prints e fotos PNG, JPEG ou WebP, da galeria ou da câmera, com as mesmas regras das imagens no terminal) e **🎤**, para ditar o pedido. O ditado usa o reconhecimento de voz do navegador; no Chrome, o áudio vai para o Google. Sem suporte, o botão some, e o microfone do teclado do celular continua funcionando. O plano da tarefa aparece como checklist no alto da resposta. Também dá para trocar de modelo, começar uma nova conversa e parar a tarefa. Quem reconecta (o celular que bloqueou a tela, outra aba) vê a conversa desde o começo. No Android, "Adicionar à tela inicial" deixa a página com cara de app.
 
 Por padrão, o servidor só escuta nesta máquina (`127.0.0.1`). Para abrir no celular, coloque um proxy com HTTPS na frente:
 

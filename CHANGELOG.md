@@ -12,8 +12,13 @@ As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Chang
 
 - **Página web (`ai-hub serve`):** o agente numa página para usar pelo celular, com a resposta ao vivo, as ferramentas usadas, cartões de aprovação com o diff e os botões Aprovar, Negar e Cancelar, troca de modelo, nova conversa e parar. Escuta só em `127.0.0.1` por padrão, para ficar atrás do Tailscale Serve ou do Cloudflare Tunnel; login por token (`serve-token`), cookie `HttpOnly`/`SameSite=Strict`, trava depois de 10 erros, Content-Security-Policy estrita. Começa sempre no modo `perguntar`. Com `--url`, os avisos pelo Telegram levam o link da página.
 
+- **Skills:** tipos de tarefa prontos (`corrigir-bug`, `revisar`, `explicar`, `testes`, `funcionalidade`) e as suas, como arquivos `.md` em `skills/` na pasta de configuração. No terminal, `/skills` e `/skill ID PEDIDO`; na página, o botão Skill.
+- **Plano da tarefa:** nova ferramenta `update_plan`. Em tarefas com vários passos, o agente mostra e atualiza um checklist, no terminal e na página.
+- **Página web:** anexar imagens (galeria ou câmera) e ditar o pedido pelo microfone.
+
 ### Atenção
 
+- **Política:** `"personalInstructions": false` também desliga as skills pessoais (as que vêm com o ai-hub continuam).
 - **Página web:** a auditoria ganha os eventos `serve_start` e `serve_end`, e os eventos das tarefas feitas pela página levam `"channel": "web"`. O pacote passa a incluir a pasta `web/`.
 - **Modo livre:** com ele, as garantias do SECURITY.md não valem. A auditoria registra cada troca de modo (evento `permissions`) e marca as aprovações automáticas com o campo `auto`.
 - **Política:** nova chave `notifications` (padrão `true`). Com `false`, os avisos ficam desligados mesmo com o bot configurado. Os avisos levam nomes de arquivos e comandos curtos para os servidores do Telegram.

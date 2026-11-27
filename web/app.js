@@ -22,7 +22,11 @@ const ui = {
   composer: $("composer"),
   input: $("input"),
   send: $("send"),
-  stop: $("stop")
+  stop: $("stop"),
+  skill: $("skill"),
+  file: $("file"),
+  mic: $("mic"),
+  attachments: $("attachments")
 };
 
 let events = null;
@@ -31,6 +35,10 @@ let state = null;
 let currentText = null;
 const approvals = new Map();
 const tools = new Map();
+// Checklist da tarefa atual (um por tarefa, atualizado no lugar).
+let currentPlan = null;
+// Imagens escolhidas para a próxima mensagem: { name, data (base64) }.
+let attachments = [];
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -148,6 +156,17 @@ ui.model.addEventListener("change", async () => {
     if (state) ui.model.value = `${state.provider}|${state.model}`;
   }
 });
+
+function renderSkills(skills) {
+  ui.skill.replaceChildren(el("option", "", "Skill: nenhuma"));
+  ui.skill.firstChild.value = "";
+
+  for (const skill of skills) {
+    const option = el("option", "", skill.label);
+    option.value = skill.id;
+    ui.skill.append(option);
+  }
+}
 
 // ---- Feed ----
 
@@ -310,20 +329,54 @@ function renderDone(event) {
   append(el("div", event.stopReason === "done" ? "done" : "done warn", parts.join(" · ")));
 }
 
+function renderPlan(steps) {
+  endText();
+
+  if (!currentPlan) {
+    currentPlan = el("div", "plan");
+    append(currentPlan);
+  }
+
+  const list = el("ol");
+
+  for (const step of steps) {
+    list.append(el("li", step.status, step.text));
+  }
+
+  currentPlan.replaceChildren(el("h3", "", "Plano"), list);
+}
+
+function renderUser(event) {
+  endText();
+  currentPlan = null;
+  const bubble = el("div", "msg user");
+  const meta = [];
+
+  if (event.skill) meta.push(`Skill: ${event.skill}`);
+  if (event.images?.length) meta.push(`📎 ${event.images.join(", ")}`);
+  if (meta.length > 0) bubble.append(el("span", "meta", meta.join(" · ")));
+
+  bubble.append(event.text);
+  append(bubble);
+}
+
 function handle(event) {
   switch (event.type) {
     case "reset":
       ui.feed.replaceChildren();
       approvals.clear();
       tools.clear();
+      currentPlan = null;
       endText();
       break;
     case "state":
       renderState(event.state);
       break;
     case "user":
-      endText();
-      append(el("div", "msg user", event.text));
+      renderUser(event);
+      break;
+    case "plan":
+      renderPlan(event.steps);
       break;
     case "text":
       addText(event.text);
@@ -368,6 +421,7 @@ async function start() {
     ui.login.hidden = true;
     ui.app.hidden = false;
     renderModels(data.models);
+    renderSkills(data.skills || []);
     renderState(data.state);
     connect();
     ui.input.focus();
@@ -404,8 +458,11 @@ ui.composer.addEventListener("submit", async event => {
   ui.send.disabled = true;
 
   try {
-    await api("/api/message", { text });
+    await api("/api/message", { text, skill: ui.skill.value || undefined, images: attachments });
     ui.input.value = "";
+    ui.skill.value = "";
+    attachments = [];
+    renderAttachments();
     autosize();
   } catch (error) {
     addError(error.message);
@@ -415,6 +472,99 @@ ui.composer.addEventListener("submit", async event => {
 });
 
 ui.stop.addEventListener("click", () => api("/api/cancel", {}).catch(error => addError(error.message)));
+
+// ---- Anexos ----
+
+function renderAttachments() {
+  ui.attachments.replaceChildren();
+  ui.attachments.hidden = attachments.length === 0;
+
+  attachments.forEach((item, index) => {
+    const chip = el("span", "attachment");
+    chip.append(el("span", "", `📎 ${item.name}`));
+    const remove = el("button", "", "✕");
+    remove.type = "button";
+    remove.setAttribute("aria-label", `Remover ${item.name}`);
+    remove.addEventListener("click", () => {
+      attachments.splice(index, 1);
+      renderAttachments();
+    });
+    chip.append(remove);
+    ui.attachments.append(chip);
+  });
+}
+
+function readAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ""));
+    reader.onerror = () => reject(new Error(`Não foi possível ler ${file.name}.`));
+    reader.readAsDataURL(file);
+  });
+}
+
+ui.file.addEventListener("change", async () => {
+  for (const file of ui.file.files) {
+    if (attachments.length >= 5) {
+      addError("No máximo 5 imagens por mensagem.");
+      break;
+    }
+
+    try {
+      attachments.push({ name: file.name || "imagem", data: await readAsBase64(file) });
+    } catch (error) {
+      addError(error.message);
+    }
+  }
+
+  ui.file.value = "";
+  renderAttachments();
+});
+
+// ---- Microfone ----
+// Ditado do próprio navegador (no Chrome, o áudio vai para o reconhecimento de voz do Google).
+// Sem suporte, o botão fica escondido: o microfone do teclado do celular continua funcionando.
+
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let listening = null;
+
+if (Recognition) {
+  ui.mic.hidden = false;
+  ui.mic.addEventListener("click", () => {
+    if (listening) {
+      listening.stop();
+      return;
+    }
+
+    const recognition = new Recognition();
+    const before = ui.input.value.trim();
+    recognition.lang = "pt-BR";
+    recognition.interimResults = true;
+    recognition.continuous = true;
+
+    recognition.onresult = event => {
+      let spoken = "";
+      for (const result of event.results) spoken += result[0].transcript;
+      ui.input.value = [before, spoken.trim()].filter(Boolean).join(" ");
+      autosize();
+    };
+
+    recognition.onend = () => {
+      listening = null;
+      ui.mic.classList.remove("listening");
+    };
+
+    recognition.onerror = event => {
+      if (event.error !== "aborted" && event.error !== "no-speech") {
+        addError(event.error === "not-allowed" ? "O navegador não deu acesso ao microfone." : `Microfone: ${event.error}`);
+      }
+    };
+
+    listening = recognition;
+    ui.mic.classList.add("listening");
+    recognition.start();
+  });
+}
 
 // ---- Menu ----
 

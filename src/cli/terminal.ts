@@ -83,6 +83,8 @@ import { mcpWorkingDir } from "../mcp/working-dir.js";
 import { spendReport } from "./spend-command.js";
 import { appVersion, userEnvPath } from "../config/paths.js";
 import { keyPlace, openLocalSession } from "../core/session-setup.js";
+import { parsePlan } from "../agents/plan.js";
+import { applySkill, findSkill, listSkills, skillsDir } from "../config/skills.js";
 import { createSpendGuard, spendStatus } from "../core/spend-guard.js";
 import { agentSummary, approvalSummary, isConfigured, providerKeys as keys } from "../core/agent-shared.js";
 import { auditCallArgs, auditCallError, auditText, type AuditLog } from "../core/audit.js";
@@ -101,6 +103,7 @@ import {
   setMentor
 } from "../config/mentor.js";
 import {
+  formatPlan,
   formatToolAction,
   printToolCallDetail,
   printToolCallList,
@@ -817,6 +820,17 @@ export async function startTerminal(): Promise<void> {
               outputChars: event.chars,
               durationMs: event.durationMs
             });
+          }
+
+          // Plano da tarefa: o checklist inteiro a cada atualização.
+          if (event.type === "tool_end" && event.ok && event.name === "update_plan") {
+            try {
+              for (const line of formatPlan(parsePlan(String(event.args.plan)))) {
+                stdout.write(chalk.gray(`      ${line}\n`));
+              }
+            } catch {
+              // Plano inválido já volta como erro da ferramenta.
+            }
           }
 
           if (event.type === "tool_end" && !event.ok) {
@@ -1798,6 +1812,38 @@ export async function startTerminal(): Promise<void> {
 
         if (attached) {
           await runAgentTask(attached.text, attached.images.map(item => item.image));
+        }
+
+        continue;
+      }
+
+      // Skills: tipos de tarefa prontos (/skills lista; /skill ID PEDIDO roda)
+      if (command === "/skills") {
+        console.log(chalk.cyan("Skills (use /skill ID PEDIDO):"));
+
+        for (const skill of listSkills()) {
+          console.log(`  ${chalk.bold(skill.id.padEnd(16))} ${escapeInvisible(skill.label)}${skill.custom ? chalk.gray(" (sua)") : ""}`);
+        }
+
+        console.log(chalk.gray(`Crie as suas como arquivos .md em ${skillsDir()} (primeira linha "# Nome", depois as instruções).`));
+        continue;
+      }
+
+      if (command === "/skill") {
+        const [id = "", ...words] = argument.split(/\s+/);
+        const request = words.join(" ").trim();
+        const skill = id ? findSkill(id) : null;
+
+        if (!skill || !request) {
+          console.log(chalk.yellow(skill ? `Uso: /skill ${skill.id} PEDIDO` : "Uso: /skill ID PEDIDO (veja os IDs com /skills)"));
+          continue;
+        }
+
+        const attached = attachPromptImages(request, chat.getProvider().readsImages === true, workspace.root);
+
+        if (attached) {
+          console.log(chalk.gray(`Skill: ${escapeInvisible(skill.label)}`));
+          await runAgentTask(applySkill(skill, attached.text), attached.images.map(item => item.image));
         }
 
         continue;

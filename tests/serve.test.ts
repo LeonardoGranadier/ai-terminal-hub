@@ -25,6 +25,8 @@ const TOKEN = "token-de-teste-com-mais-de-24-caracteres";
 class FakeProvider implements AIProvider, ToolCallingProvider {
   name = "Fake";
   model = "fake-1";
+  readonly readsImages = true;
+  readonly requests: AgentRequest[] = [];
 
   constructor(private readonly turns: AgentTurn[], private readonly gate?: Promise<void>) {}
 
@@ -34,6 +36,7 @@ class FakeProvider implements AIProvider, ToolCallingProvider {
 
   async chatWithTools(request: AgentRequest, onToken?: TokenHandler): Promise<AgentTurn> {
     await this.gate;
+    this.requests.push(structuredClone(request));
 
     // Como os provedores reais: o pedido interrompido falha.
     if (request.signal?.aborted) {
@@ -55,12 +58,14 @@ let root: string;
 let server: ReturnType<typeof createHubServer>;
 let base: string;
 let session: InstanceType<typeof WebAgentSession>;
+let provider: FakeProvider;
 
 function start(turns: AgentTurn[], gate?: Promise<void>): Promise<void> {
   const local = openLocalSession({ fatal: message => assert.fail(message), info: () => {}, warn: () => {}, auditFailure: () => {} }, root);
   assert.ok(local);
   const spend = createSpendGuard(local.policy, local.audit, () => {});
-  const chat = new ChatManager(new FakeProvider(turns, gate), "deepseek");
+  provider = new FakeProvider(turns, gate);
+  const chat = new ChatManager(provider, "deepseek");
   session = new WebAgentSession(local, spend, null, null, chat);
   server = createHubServer({ session, token: TOKEN });
 
@@ -268,6 +273,69 @@ describe("tarefa pela página", () => {
       release();
       const last = (await finished).at(-1)!;
       assert.equal(last.type === "done" ? last.stopReason : "cancelled", "cancelled");
+    } finally {
+      await stop();
+    }
+  });
+});
+
+// PNG de 1x1 pixel.
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+describe("skills, imagens e plano pela página", () => {
+  it("skill e imagem vão ao agente; o plano vira um checklist único e atualizado", async () => {
+    await start([
+      { text: "", toolCalls: [{ id: "p1", name: "update_plan", args: { plan: "[>] Ler o print\n[ ] Revisar" } }] },
+      { text: "", toolCalls: [{ id: "p2", name: "update_plan", args: { plan: "[x] Ler o print\n[x] Revisar" } }] },
+      { text: "Nada de grave no print.", toolCalls: [] }
+    ]);
+
+    try {
+      const cookie = await login();
+      const state = await (await fetch(`${base}/api/state`, { headers: { Cookie: cookie } })).json() as { skills: { id: string }[] };
+      assert.ok(state.skills.some(skill => skill.id === "revisar"));
+
+      const finished = readEvents(cookie, event => event.type === "done");
+      const sent = await post("/api/message", { text: "veja este print", skill: "revisar", images: [{ name: "tela.png", data: PNG }] }, { Cookie: cookie });
+      assert.equal(sent.status, 200);
+      await finished;
+
+      // O pedido ao modelo leva o roteiro da skill e a imagem.
+      const first = provider.requests[0];
+      const user = first.messages.find(message => message.role === "user");
+      assert.match(String(user?.content), /Tipo de tarefa: Revisar código/);
+      assert.match(String(user?.content), /Pedido do usuário:\nveja este print/);
+      assert.equal(user?.images?.[0]?.mimeType, "image/png");
+
+      // Quem reconecta vê só o plano mais recente, e nenhuma linha de ferramenta para ele.
+      const replay = await readEvents(cookie, event => event.type === "done");
+      const plans = replay.filter(event => event.type === "plan");
+      assert.equal(plans.length, 1);
+      assert.deepEqual((plans[0].steps as { status: string }[]).map(step => step.status), ["done", "done"]);
+      assert.ok(!replay.some(event => event.type === "tool" && event.name === "update_plan"));
+      const userEvent = replay.find(event => event.type === "user")!;
+      assert.equal(userEvent.skill, "Revisar código");
+      assert.deepEqual(userEvent.images, ["tela.png"]);
+    } finally {
+      await stop();
+    }
+  });
+
+  it("recusa imagem que não é PNG, JPEG ou WebP e skill desconhecida", async () => {
+    await start([]);
+
+    try {
+      const cookie = await login();
+      const bad = await post("/api/message", { text: "oi", images: [{ name: "x.png", data: Buffer.from("não é imagem").toString("base64") }] }, { Cookie: cookie });
+      assert.equal(bad.status, 400);
+      assert.match((await bad.json() as { error: string }).error, /só PNG, JPEG ou WebP/);
+
+      const notBase64 = await post("/api/message", { text: "oi", images: [{ name: "x.png", data: "<script>" }] }, { Cookie: cookie });
+      assert.equal(notBase64.status, 400);
+
+      const skill = await post("/api/message", { text: "oi", skill: "inventada" }, { Cookie: cookie });
+      assert.match((await skill.json() as { error: string }).error, /Skill desconhecida/);
+      assert.equal(session.running, false);
     } finally {
       await stop();
     }

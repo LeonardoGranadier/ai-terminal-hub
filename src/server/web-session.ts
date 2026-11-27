@@ -18,7 +18,12 @@ import { saveToolCall } from "../database/tool-log.js";
 import type { McpManager } from "../mcp/manager.js";
 import { createProvider } from "../providers/index.js";
 import { describeProviderError } from "../providers/errors.js";
-import { supportsTools } from "../providers/types.js";
+import { supportsTools, type ToolImage } from "../providers/types.js";
+import { parsePlan, type PlanStep } from "../agents/plan.js";
+import { applySkill, findSkill, listSkills } from "../config/skills.js";
+import { loadSettings } from "../config/settings.js";
+import { MAX_PROMPT_IMAGES } from "../core/prompt-images.js";
+import { assertImagesAllowed, detectImageType, formatSize } from "../tools/read-image.js";
 
 // Uma conversa com o agente controlada pela página web. Roda uma tarefa por vez, transmite os
 // eventos para quem estiver conectado (o celular, o navegador do PC) e guarda o histórico da
@@ -26,7 +31,8 @@ import { supportsTools } from "../providers/types.js";
 // a página responder; o modo de permissão vale como no terminal.
 
 export type WebEvent =
-  | { type: "user"; text: string }
+  | { type: "user"; text: string; skill?: string; images?: string[] }
+  | { type: "plan"; steps: PlanStep[] }
   | { type: "text"; text: string }
   | { type: "tool"; id: string; name: string; label: string; status: "running" | "ok" | "error" | "denied"; detail?: string }
   | { type: "approval"; id: string; kind: ApprovalRequest["kind"]; title: string; body: string; details: string[] }
@@ -43,6 +49,22 @@ export interface WebState {
   permissions: PermissionMode;
   spend: string;
   pendingApprovals: number;
+}
+
+export interface UploadedImage {
+  name: string;
+  // Conteúdo em base64, como o navegador lê o arquivo.
+  data: string;
+}
+
+export interface SubmitOptions {
+  skill?: string;
+  images?: UploadedImage[];
+}
+
+export interface SkillOption {
+  id: string;
+  label: string;
 }
 
 export interface ModelOption {
@@ -153,6 +175,10 @@ export class WebAgentSession {
     }));
   }
 
+  skills(): SkillOption[] {
+    return listSkills().map(skill => ({ id: skill.id, label: skill.label }));
+  }
+
   history(): WebEvent[] {
     return [...this.transcript];
   }
@@ -176,7 +202,23 @@ export class WebAgentSession {
     const last = this.transcript.at(-1);
 
     // Pedaços de texto seguidos viram um só no histórico.
-    if (event.type === "text" && last?.type === "text") {
+    if (event.type === "plan") {
+      // Só o plano mais recente da tarefa atual (depois da última mensagem do usuário).
+      let index = -1;
+
+      for (let i = this.transcript.length - 1; i >= 0 && this.transcript[i].type !== "user"; i--) {
+        if (this.transcript[i].type === "plan") {
+          index = i;
+          break;
+        }
+      }
+
+      if (index >= 0) {
+        this.transcript.splice(index, 1);
+      }
+
+      this.transcript.push(event);
+    } else if (event.type === "text" && last?.type === "text") {
       last.text += event.text;
     } else if (event.type === "tool" && event.status !== "running") {
       let index = -1;
@@ -283,7 +325,7 @@ export class WebAgentSession {
 
   // Começa uma tarefa. Erros de entrada (vazia, outra em andamento) voltam como exceção;
   // erros da própria tarefa viram evento "error".
-  submit(goal: string): void {
+  submit(goal: string, options: SubmitOptions = {}): void {
     const text = goal.trim();
 
     if (!text) {
@@ -300,6 +342,14 @@ export class WebAgentSession {
       throw new Error(`${provider.name} ainda não suporta o modo agente. Troque de modelo.`);
     }
 
+    const skill = options.skill ? findSkill(options.skill) : null;
+
+    if (options.skill && !skill) {
+      throw new Error(`Skill desconhecida: ${options.skill}.`);
+    }
+
+    const images = this.validateImages(options.images ?? [], provider.readsImages === true);
+
     const { audit } = this.local;
 
     if (!audit.healthy) {
@@ -313,15 +363,56 @@ export class WebAgentSession {
     }
 
     this.controller = new AbortController();
-    this.emit({ type: "user", text });
+    this.emit({
+      type: "user",
+      text,
+      ...(skill ? { skill: skill.label } : {}),
+      ...(images.length > 0 ? { images: (options.images ?? []).map(image => image.name) } : {})
+    });
     this.publishState();
-    void this.run(text).finally(() => {
+    void this.run(skill ? applySkill(skill, text) : text, images).finally(() => {
       this.controller = null;
       this.publishState();
     });
   }
 
-  private async run(goal: string): Promise<void> {
+  // Mesmas regras das imagens do terminal: política, modelo com visão, formato pelos bytes,
+  // MAX_IMAGE_BYTES e no máximo MAX_PROMPT_IMAGES por mensagem.
+  private validateImages(uploads: UploadedImage[], readsImages: boolean): ToolImage[] {
+    if (uploads.length === 0) {
+      return [];
+    }
+
+    assertImagesAllowed();
+
+    if (!readsImages) {
+      throw new Error("Este modelo não lê imagens. Troque de modelo (Claude, GPT, Gemini e Grok leem).");
+    }
+
+    if (uploads.length > MAX_PROMPT_IMAGES) {
+      throw new Error(`No máximo ${MAX_PROMPT_IMAGES} imagens por mensagem.`);
+    }
+
+    const limit = loadSettings().maxImageBytes;
+
+    return uploads.map(upload => {
+      const data = Buffer.from(upload.data, "base64");
+
+      if (data.length > limit) {
+        throw new Error(`${upload.name}: imagem grande demais (${formatSize(data.length)}; limite ${formatSize(limit)}).`);
+      }
+
+      const mimeType = detectImageType(data);
+
+      if (!mimeType) {
+        throw new Error(`${upload.name}: só PNG, JPEG ou WebP.`);
+      }
+
+      return { mimeType, data: data.toString("base64") };
+    });
+  }
+
+  private async run(goal: string, images: ToolImage[] = []): Promise<void> {
     const { audit, journal, workspace } = this.local;
     const provider = this.chat.getProvider();
 
@@ -340,10 +431,20 @@ export class WebAgentSession {
     let taskSpent = 0;
     let costStop: string | null = null;
 
-    audit.record("task_start", { task: runId, provider: providerName, model: provider.model, promptChars: goal.length, channel: "web" });
+    audit.record("task_start", {
+      task: runId,
+      provider: providerName,
+      model: provider.model,
+      promptChars: goal.length,
+      ...(images.length > 0 ? { images: images.length } : {}),
+      channel: "web"
+    });
 
     const onEvent = (event: AgentEvent): void => {
-      if (event.type === "tool_start") {
+      // O plano vira checklist, não uma linha de ferramenta.
+      if (event.type === "tool_start" && event.name === "update_plan") {
+        toolIds.push("plan");
+      } else if (event.type === "tool_start") {
         const id = randomUUID();
         toolIds.push(id);
         this.emit({ type: "tool", id, name: event.name, label: toolLabel(event.name, event.args), status: "running" });
@@ -351,14 +452,25 @@ export class WebAgentSession {
 
       if (event.type === "tool_end") {
         const id = toolIds.shift() ?? randomUUID();
-        this.emit({
-          type: "tool",
-          id,
-          name: event.name,
-          label: toolLabel(event.name, event.args),
-          status: event.ok ? "ok" : event.denied ? "denied" : "error",
-          ...(event.ok ? {} : { detail: (event.error ?? "").slice(0, 500) })
-        });
+
+        if (event.name === "update_plan") {
+          try {
+            if (event.ok) {
+              this.emit({ type: "plan", steps: parsePlan(String(event.args.plan)) });
+            }
+          } catch {
+            // Plano inválido: a ferramenta já devolveu o erro ao modelo.
+          }
+        } else {
+          this.emit({
+            type: "tool",
+            id,
+            name: event.name,
+            label: toolLabel(event.name, event.args),
+            status: event.ok ? "ok" : event.denied ? "denied" : "error",
+            ...(event.ok ? {} : { detail: (event.error ?? "").slice(0, 500) })
+          });
+        }
 
         audit.record("tool", {
           task: runId,
@@ -452,7 +564,8 @@ export class WebAgentSession {
         () => {
           costStop = this.spend.block(providerName, provider.model, taskSpent);
           return costStop === null;
-        }
+        },
+        images
       );
 
       const cost = calculateCost({

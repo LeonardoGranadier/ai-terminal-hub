@@ -25,6 +25,7 @@ import {
   type CommandResult
 } from "../tools/run-command.js";
 import { isFreeMode } from "../config/permissions.js";
+import { parsePlan, planSummary } from "./plan.js";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -427,6 +428,23 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
         ? "(nenhum resultado)"
         : hits.map(hit => `${hit.file}:${hit.line}: ${hit.text}`).join("\n");
     }
+  });
+
+  // Só organiza a tarefa: não lê nem altera nada. A interface mostra o plano como checklist.
+  registry.register({
+    name: "update_plan",
+    description:
+      "Mostra ao usuário o plano da tarefa como checklist e o atualiza. Use em tarefas com 3 ou mais passos: " +
+      "chame no início com todos os passos e de novo sempre que um passo terminar ou o plano mudar. " +
+      "Um passo por linha, começando com [x] feito, [>] em andamento ou [ ] pendente; só um passo em andamento por vez.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        plan: { type: "string", description: "Ex.: \"[x] Ler o componente\\n[>] Corrigir o evento\\n[ ] Rodar os testes\"" }
+      },
+      required: ["plan"]
+    },
+    execute: args => `Plano atualizado: ${planSummary(parsePlan(String(args.plan)))}.`
   });
 
   registry.register({

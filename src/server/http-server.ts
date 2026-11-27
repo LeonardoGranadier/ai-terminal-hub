@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { ApprovalDecision } from "../agents/tool-registry.js";
 import { providerNames, type ProviderName } from "../config/models.js";
 import { LoginLimiter, parseCookies, SESSION_COOKIE, SessionStore, tokenMatches } from "./auth.js";
-import type { WebAgentSession } from "./web-session.js";
+import type { UploadedImage, WebAgentSession } from "./web-session.js";
 
 // Servidor HTTP do `ai-hub serve`, sem dependências: a página (web/), a API em JSON e os
 // eventos ao vivo por Server-Sent Events. Toda rota da API exige o cookie de sessão; os POST
@@ -32,10 +32,12 @@ const SECURITY_HEADERS: Record<string, string> = {
   "X-Frame-Options": "DENY",
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Resource-Policy": "same-origin",
-  "Permissions-Policy": "camera=(), microphone=(), geolocation=()"
+  "Permissions-Policy": "camera=(), microphone=(self), geolocation=()"
 };
 
 const MAX_BODY_BYTES = 256 * 1024;
+// Mensagem com imagens: até 5 de 3 MB, que em base64 crescem um terço.
+const MAX_MESSAGE_BYTES = 24 * 1024 * 1024;
 const HEARTBEAT_MS = 20_000;
 
 export interface ServerOptions {
@@ -61,14 +63,14 @@ function sendJson(res: ServerResponse, status: number, data: unknown, extra: Rec
   send(res, status, JSON.stringify(data), "application/json; charset=utf-8", extra);
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJson(req: IncomingMessage, limit = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
 
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
 
-    if (size > MAX_BODY_BYTES) {
+    if (size > limit) {
       throw new HttpError(413, "Pedido grande demais.");
     }
 
@@ -106,6 +108,26 @@ function sameOrigin(req: IncomingMessage): boolean {
   } catch {
     return false;
   }
+}
+
+function parseImages(value: unknown): UploadedImage[] {
+  if (value === undefined || value === null) {
+    return [];
+  }
+
+  if (!Array.isArray(value)) {
+    throw new HttpError(400, "Imagens inválidas.");
+  }
+
+  return value.map(item => {
+    const { name, data } = (item ?? {}) as Record<string, unknown>;
+
+    if (typeof name !== "string" || typeof data !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(data)) {
+      throw new HttpError(400, "Imagens inválidas.");
+    }
+
+    return { name: name.slice(0, 120), data };
+  });
 }
 
 const DECISIONS = new Set<ApprovalDecision>(["approve", "deny", "cancel"]);
@@ -164,7 +186,7 @@ export function createHubServer(options: ServerOptions): Server {
     }
 
     if (path === "/api/state" && req.method === "GET") {
-      sendJson(res, 200, { state: session.state(), models: session.models() });
+      sendJson(res, 200, { state: session.state(), models: session.models(), skills: session.skills() });
       return;
     }
 
@@ -203,10 +225,13 @@ export function createHubServer(options: ServerOptions): Server {
       throw new HttpError(404, "Não encontrado.");
     }
 
-    const body = await readJson(req);
+    const body = await readJson(req, path === "/api/message" ? MAX_MESSAGE_BYTES : MAX_BODY_BYTES);
 
     if (path === "/api/message") {
-      session.submit(typeof body.text === "string" ? body.text : "");
+      session.submit(typeof body.text === "string" ? body.text : "", {
+        ...(typeof body.skill === "string" && body.skill ? { skill: body.skill } : {}),
+        images: parseImages(body.images)
+      });
       sendJson(res, 200, { ok: true });
       return;
     }

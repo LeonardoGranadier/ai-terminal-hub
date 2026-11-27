@@ -4,7 +4,8 @@ import { stdout } from "node:process";
 import type { CommandResult } from "../tools/run-command.js";
 import { escapeInvisible, sanitizeOutputLine } from "../core/safe-text.js";
 import type { StoredToolCall } from "../database/tool-log.js";
-import { box, symbols, truncateStart } from "./theme.js";
+import { asciiMode, box, symbols, truncateStart } from "./theme.js";
+import type { PlanStep } from "../agents/plan.js";
 import { displayWidth } from "./input-reflow.js";
 
 // Mostra a pasta pessoal como "~", como no prompt do shell.
@@ -87,6 +88,9 @@ function describeToolAction(
   switch (name) {
     case "list_files":
       return "Listando arquivos";
+
+    case "update_plan":
+      return "Atualizando o plano";
 
     case "read_file": {
       const range = args.start_line || args.end_line
@@ -208,4 +212,12 @@ export function printToolCallDetail(call: StoredToolCall): void {
   }
 
   console.log();
+}
+
+// Checklist do plano (update_plan): ✓ feito, ▸ em andamento, ○ pendente.
+export function formatPlan(steps: PlanStep[], ascii = asciiMode): string[] {
+  const marks = ascii
+    ? { done: "[x]", doing: "[>]", todo: "[ ]" }
+    : { done: "✓", doing: "▸", todo: "○" };
+  return steps.map(step => `${marks[step.status]} ${escapeInvisible(step.text)}`);
 }
