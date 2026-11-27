@@ -37,7 +37,7 @@ export type AgentEvent =
       output?: string;
       error?: string;
       // Presente quando a falha foi uma recusa do usuário na aprovação.
-      denied?: "file" | "command" | "commit" | "mcp";
+      denied?: "file" | "command" | "commit" | "mcp" | "browser";
     }
   | { type: "command_end"; result: CommandResult }
   | { type: "secrets_redacted"; tool: string; count: number; kinds: string[] }

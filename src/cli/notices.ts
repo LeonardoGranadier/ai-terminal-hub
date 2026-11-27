@@ -59,6 +59,10 @@ export function describeApproval(request: ApprovalRequest): string {
     return `commit de ${plural(request.plan.files.length, "arquivo", "arquivos")}`;
   }
 
+  if (request.kind === "browser") {
+    return `no navegador: ${noticeText(request.action, COMMAND_CHARS)}`;
+  }
+
   if (request.kind === "mcp") {
     return `usar a ferramenta ${request.tool} do servidor MCP ${request.server}`;
   }

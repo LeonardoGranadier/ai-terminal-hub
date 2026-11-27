@@ -26,6 +26,7 @@ import {
 } from "../tools/run-command.js";
 import { isFreeMode } from "../config/permissions.js";
 import { parsePlan, planSummary } from "./plan.js";
+import { browserManager, formatSnapshot, looksIrreversible, parseBrowserUrl, type PageSnapshot } from "../tools/browser.js";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -59,7 +60,9 @@ export type ApprovalRequest =
   | { kind: "command"; command: string; cwd: string; timeoutMs: number; details: string[]; isolated: boolean }
   | { kind: "commit"; plan: CommitPlan }
   // Ferramenta de um servidor MCP da política: o efeito fica fora do workspace.
-  | { kind: "mcp"; server: string; tool: string; args: Record<string, unknown> };
+  | { kind: "mcp"; server: string; tool: string; args: Record<string, unknown> }
+  // Navegador do agente: abrir um site novo ou uma ação que parece irreversível.
+  | { kind: "browser"; action: string; url: string; reason: string };
 
 export type ApprovalHandler = (request: ApprovalRequest) => Promise<ApprovalDecision>;
 
@@ -92,7 +95,7 @@ export class AgentCancelledError extends Error {
 export class ToolDeniedError extends Error {
   constructor(
     message: string,
-    readonly kind: "file" | "command" | "commit" | "mcp"
+    readonly kind: "file" | "command" | "commit" | "mcp" | "browser"
   ) {
     super(message);
     this.name = "ToolDeniedError";
@@ -673,6 +676,10 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
     });
   }
 
+  if (getPolicy().browser) {
+    registerBrowserTools(registry);
+  }
+
   registry.register({
     name: "git_commit",
     description:
@@ -810,4 +817,176 @@ async function requestChange(
   return change.kind === "create"
     ? `Arquivo ${path} criado com aprovação do usuário.`
     : `Alteração aplicada em ${path} com aprovação do usuário.`;
+}
+
+// Pede aprovação para uma ação do navegador; recusa e cancelamento viram os erros de sempre.
+async function approveBrowser(
+  context: ToolExecutionContext,
+  request: Extract<ApprovalRequest, { kind: "browser" }>
+): Promise<void> {
+  const decision = context.approve ? await context.approve(request) : "deny";
+
+  if (decision === "cancel") {
+    throw new AgentCancelledError();
+  }
+
+  if (decision === "deny") {
+    throw new ToolDeniedError(
+      `O usuário NEGOU no navegador: ${request.action}. Nada foi feito. Não repita a mesma ação; pergunte ou siga de outro jeito.`,
+      "browser"
+    );
+  }
+}
+
+// Texto da página e, para modelos com visão (e com imagens liberadas pela política), o print.
+function browserOutput(snapshot: PageSnapshot, context: ToolExecutionContext): ToolOutput {
+  const text = formatSnapshot(snapshot);
+
+  if (!context.readsImages || !getPolicy().images) {
+    return { text, images: [] };
+  }
+
+  return { text: `${text}\n\n[Print da página anexado.]`, images: [{ mimeType: "image/jpeg", data: snapshot.screenshot }] };
+}
+
+const SITE_APPROVAL_REASON =
+  "Primeiro acesso a este site nesta tarefa. O navegador do agente é separado do seu (sem seus logins), " +
+  "e o que ele ler aqui vai para o provedor de IA.";
+
+function registerBrowserTools(registry: ToolRegistry): void {
+  // Sites já liberados nesta tarefa (um registro de ferramentas por tarefa).
+  const approvedHosts = new Set<string>();
+
+  registry.register({
+    name: "browser_open",
+    description:
+      "Abre um endereço (http/https) no navegador do agente, separado do navegador do usuário, e devolve a página: " +
+      "elementos clicáveis com ref (e1, e2...), texto visível e, se você enxerga imagens, um print. " +
+      "Use para testar sites (inclusive o do projeto em localhost), conferir layout e fluxos. O primeiro acesso a cada site pede aprovação.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "Endereço, ex.: http://localhost:3000 ou https://exemplo.com/contato" }
+      },
+      required: ["url"]
+    },
+    execute: async (args, context) => {
+      const url = parseBrowserUrl(String(args.url));
+
+      if (!approvedHosts.has(url.host)) {
+        await approveBrowser(context, { kind: "browser", action: `Abrir ${url.host}`, url: url.href, reason: SITE_APPROVAL_REASON });
+        approvedHosts.add(url.host);
+      }
+
+      return browserOutput(await browserManager.open(url), context);
+    }
+  });
+
+  registry.register({
+    name: "browser_click",
+    description:
+      "Clica num elemento da página atual pelo ref da última leitura. Cliques que enviam formulário ou parecem " +
+      "irreversíveis (enviar, comprar, pagar, apagar, confirmar) pedem aprovação; marque irreversible=true sempre que a " +
+      "ação não puder ser desfeita, mesmo que o texto do botão não deixe claro.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ref: { type: "string", description: "Ref do elemento, ex.: e12" },
+        irreversible: { type: "boolean", description: "true se o clique envia, compra, apaga ou não dá para desfazer." }
+      },
+      required: ["ref"]
+    },
+    execute: async (args, context) => {
+      const ref = String(args.ref).trim();
+      const element = await browserManager.describe(ref);
+
+      if (looksIrreversible(element) || args.irreversible === true) {
+        await approveBrowser(context, {
+          kind: "browser",
+          action: `Clicar em ${element.role} ${JSON.stringify(element.name || ref)}`,
+          url: browserManager.currentUrl ?? "",
+          reason: element.submit
+            ? "Envia um formulário: o que foi preenchido sai para o site."
+            : "Parece uma ação que não dá para desfazer (enviar, comprar, pagar, apagar, confirmar)."
+        });
+      }
+
+      return browserOutput(await browserManager.click(ref), context);
+    }
+  });
+
+  registry.register({
+    name: "browser_type",
+    description:
+      "Preenche um campo (ou escolhe a opção de um select) da página atual pelo ref. Com submit=true, aperta Enter " +
+      "depois, o que costuma enviar o formulário e pede aprovação. Use dados de teste, nunca senhas ou dados reais " +
+      "que o usuário não tenha dado para isso.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ref: { type: "string", description: "Ref do campo, ex.: e5" },
+        text: { type: "string", description: "Texto a escrever (substitui o que houver) ou o nome da opção do select." },
+        submit: { type: "boolean", description: "true para apertar Enter depois (envia o formulário)." }
+      },
+      required: ["ref", "text"]
+    },
+    execute: async (args, context) => {
+      const ref = String(args.ref).trim();
+      const element = await browserManager.describe(ref);
+
+      if (args.submit === true) {
+        await approveBrowser(context, {
+          kind: "browser",
+          action: `Preencher ${JSON.stringify(element.name || ref)} e enviar (Enter)`,
+          url: browserManager.currentUrl ?? "",
+          reason: "Apertar Enter costuma enviar o formulário: o que foi preenchido sai para o site."
+        });
+      }
+
+      return browserOutput(await browserManager.type(ref, String(args.text), args.submit === true), context);
+    }
+  });
+
+  registry.register({
+    name: "browser_press",
+    description: "Aperta uma tecla na página atual (ex.: Escape, Tab, ArrowDown, PageDown). Enter pede aprovação, porque costuma enviar.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        key: { type: "string", description: "Nome da tecla no padrão do Playwright, ex.: Escape, Tab, PageDown, Enter." }
+      },
+      required: ["key"]
+    },
+    execute: async (args, context) => {
+      const key = String(args.key).trim();
+
+      if (!/^[A-Za-z0-9+]{1,30}$/.test(key)) {
+        throw new Error(`Tecla inválida: ${key}`);
+      }
+
+      if (/(^|\+)Enter$/i.test(key)) {
+        await approveBrowser(context, {
+          kind: "browser",
+          action: `Apertar ${key}`,
+          url: browserManager.currentUrl ?? "",
+          reason: "Enter costuma enviar o formulário em foco."
+        });
+      }
+
+      return browserOutput(await browserManager.press(key), context);
+    }
+  });
+
+  registry.register({
+    name: "browser_screenshot",
+    description: "Lê de novo a página atual do navegador do agente (elementos com ref, texto e print), por exemplo depois de esperar algo carregar.",
+    inputSchema: { type: "object", properties: {} },
+    execute: async (_args, context) => {
+      if (!browserManager.currentUrl) {
+        throw new Error("O navegador ainda não abriu nenhuma página. Use browser_open primeiro.");
+      }
+
+      return browserOutput(await browserManager.snapshot(), context);
+    }
+  });
 }

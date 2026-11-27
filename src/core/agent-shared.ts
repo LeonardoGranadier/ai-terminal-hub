@@ -60,6 +60,10 @@ export function approvalSummary(request: ApprovalRequest): Record<string, unknow
     return { kind: "commit", files: request.plan.files, hooks: request.plan.hooks, messageChars: request.plan.message.length };
   }
 
+  if (request.kind === "browser") {
+    return { kind: "browser", action: auditText(request.action), url: auditText(request.url) };
+  }
+
   if (request.kind === "mcp") {
     // Sem os argumentos: só o tamanho e o hash, para comparar com o que o servidor registrar.
     const args = JSON.stringify(request.args);

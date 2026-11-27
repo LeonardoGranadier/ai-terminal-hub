@@ -92,6 +92,21 @@ function describeToolAction(
     case "update_plan":
       return "Atualizando o plano";
 
+    case "browser_open":
+      return `Abrindo ${String(args.url)} no navegador`;
+
+    case "browser_click":
+      return `Clicando em ${String(args.ref)}`;
+
+    case "browser_type":
+      return `Preenchendo ${String(args.ref)}${args.submit === true ? " e enviando" : ""}`;
+
+    case "browser_press":
+      return `Apertando ${String(args.key)}`;
+
+    case "browser_screenshot":
+      return "Lendo a página do navegador";
+
     case "read_file": {
       const range = args.start_line || args.end_line
         ? ` (linhas ${args.start_line ?? 1}-${args.end_line ?? "fim"})`

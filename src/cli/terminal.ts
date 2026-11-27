@@ -84,6 +84,7 @@ import { spendReport } from "./spend-command.js";
 import { appVersion, userEnvPath } from "../config/paths.js";
 import { keyPlace, openLocalSession } from "../core/session-setup.js";
 import { parsePlan } from "../agents/plan.js";
+import { browserManager } from "../tools/browser.js";
 import { applySkill, findSkill, listSkills, skillsDir } from "../config/skills.js";
 import { createSpendGuard, spendStatus } from "../core/spend-guard.js";
 import { agentSummary, approvalSummary, isConfigured, providerKeys as keys } from "../core/agent-shared.js";
@@ -296,6 +297,15 @@ async function askApproval(
     ];
 
     console.log("\n" + formatPanel({ title: "Criar commit", rows }, columns));
+  } else if (request.kind === "browser") {
+    const rows: PanelRow[] = [
+      { text: escapeInvisible(request.action), paint: chalk.bold, span: true },
+      { gutter: "Página", gutterPaint: chalk.gray, text: escapeInvisible(request.url), paint: chalk.cyan, span: true },
+      { text: "" },
+      { text: escapeInvisible(request.reason), paint: chalk.yellow, span: true }
+    ];
+
+    console.log("\n" + formatPanel({ title: "Navegador do agente", rows }, columns));
   } else if (request.kind === "mcp") {
     // Os argumentos completos: é o que sai da máquina para o servidor.
     const args = JSON.stringify(request.args, null, 2) ?? "{}";
@@ -331,7 +341,9 @@ async function askApproval(
       ? "Commitar"
       : request.kind === "mcp"
         ? "Chamar"
-        : "Executar";
+        : request.kind === "browser"
+          ? "Permitir"
+          : "Executar";
   const reply = await interrupts.ask(
     `  ${chalk.yellow.bold(`${action}?`)}  ${chalk.green("[s]")} sim, uma vez  ${chalk.red("[n]")} negar  ${chalk.gray("[c]")} cancelar tarefa ${symbols.prompt} `,
     signal
@@ -822,6 +834,12 @@ export async function startTerminal(): Promise<void> {
             });
           }
 
+          // Navegador do agente: onde ele está agora.
+          if (event.type === "tool_end" && event.ok && event.name.startsWith("browser_") && browserManager.lastSnapshot) {
+            const { title, url } = browserManager.lastSnapshot;
+            stdout.write(chalk.gray(`      ${asciiMode ? "web:" : "🌐"} ${escapeInvisible(title || "(sem título)")} — ${escapeInvisible(url)}\n`));
+          }
+
           // Plano da tarefa: o checklist inteiro a cada atualização.
           if (event.type === "tool_end" && event.ok && event.name === "update_plan") {
             try {
@@ -843,7 +861,9 @@ export async function startTerminal(): Promise<void> {
                   ? "Commit negado"
                   : event.denied === "mcp"
                     ? "Chamada negada"
-                    : escapeInvisible(event.error ?? "");
+                    : event.denied === "browser"
+                      ? "Ação no navegador negada"
+                      : escapeInvisible(event.error ?? "");
 
             stdout.write(chalk.yellow(
               `    ✗ ${text}\n`
@@ -2088,6 +2108,7 @@ export async function startTerminal(): Promise<void> {
     process.off("SIGINT", onInterrupt);
     process.off("unhandledRejection", onUnhandled);
     await mcp?.closeAll();
+    await browserManager.close();
     stdout.off("resize", onResize);
     rl.close();
   }

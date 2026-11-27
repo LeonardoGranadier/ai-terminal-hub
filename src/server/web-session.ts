@@ -24,6 +24,7 @@ import { applySkill, findSkill, listSkills } from "../config/skills.js";
 import { loadSettings } from "../config/settings.js";
 import { MAX_PROMPT_IMAGES } from "../core/prompt-images.js";
 import { assertImagesAllowed, detectImageType, formatSize } from "../tools/read-image.js";
+import { browserManager } from "../tools/browser.js";
 
 // Uma conversa com o agente controlada pela página web. Roda uma tarefa por vez, transmite os
 // eventos para quem estiver conectado (o celular, o navegador do PC) e guarda o histórico da
@@ -33,6 +34,8 @@ import { assertImagesAllowed, detectImageType, formatSize } from "../tools/read-
 export type WebEvent =
   | { type: "user"; text: string; skill?: string; images?: string[] }
   | { type: "plan"; steps: PlanStep[] }
+  // O que o navegador do agente está vendo (print JPEG em base64).
+  | { type: "browser"; url: string; title: string; image: string }
   | { type: "text"; text: string }
   | { type: "tool"; id: string; name: string; label: string; status: "running" | "ok" | "error" | "denied"; detail?: string }
   | { type: "approval"; id: string; kind: ApprovalRequest["kind"]; title: string; body: string; details: string[] }
@@ -99,6 +102,10 @@ function approvalView(request: ApprovalRequest): { title: string; body: string; 
       body: [request.plan.message, "", ...request.plan.status, "", request.plan.stat].join("\n").trim(),
       details: request.plan.hooks.length > 0 ? [`Hooks ativos: ${request.plan.hooks.join(", ")}`] : []
     };
+  }
+
+  if (request.kind === "browser") {
+    return { title: `Navegador: ${request.action}`, body: request.url, details: [request.reason] };
   }
 
   if (request.kind === "mcp") {
@@ -202,12 +209,12 @@ export class WebAgentSession {
     const last = this.transcript.at(-1);
 
     // Pedaços de texto seguidos viram um só no histórico.
-    if (event.type === "plan") {
-      // Só o plano mais recente da tarefa atual (depois da última mensagem do usuário).
+    if (event.type === "plan" || event.type === "browser") {
+      // Só o plano (e o print do navegador) mais recente da tarefa atual.
       let index = -1;
 
       for (let i = this.transcript.length - 1; i >= 0 && this.transcript[i].type !== "user"; i--) {
-        if (this.transcript[i].type === "plan") {
+        if (this.transcript[i].type === event.type) {
           index = i;
           break;
         }
@@ -452,6 +459,11 @@ export class WebAgentSession {
 
       if (event.type === "tool_end") {
         const id = toolIds.shift() ?? randomUUID();
+
+        if (event.ok && event.name.startsWith("browser_") && browserManager.lastSnapshot) {
+          const { url, title, screenshot } = browserManager.lastSnapshot;
+          this.emit({ type: "browser", url, title, image: screenshot });
+        }
 
         if (event.name === "update_plan") {
           try {

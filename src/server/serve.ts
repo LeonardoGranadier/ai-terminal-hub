@@ -4,6 +4,7 @@ import { escapeInvisible } from "../core/safe-text.js";
 import { openLocalSession } from "../core/session-setup.js";
 import { createSpendGuard } from "../core/spend-guard.js";
 import { McpManager } from "../mcp/manager.js";
+import { browserManager } from "../tools/browser.js";
 import { mcpWorkingDir } from "../mcp/working-dir.js";
 import { loadServeToken, rotateServeToken, tokenPath } from "./auth.js";
 import { createHubServer } from "./http-server.js";
@@ -186,6 +187,7 @@ export async function runServe(argv: string[]): Promise<number> {
   });
 
   await mcp?.closeAll();
+  await browserManager.close();
   local.audit.record("serve_end", {});
   return 0;
 }

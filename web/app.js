@@ -35,8 +35,9 @@ let state = null;
 let currentText = null;
 const approvals = new Map();
 const tools = new Map();
-// Checklist da tarefa atual (um por tarefa, atualizado no lugar).
+// Checklist e navegador da tarefa atual (um de cada por tarefa, atualizados no lugar).
 let currentPlan = null;
+let currentBrowser = null;
 // Imagens escolhidas para a próxima mensagem: { name, data (base64) }.
 let attachments = [];
 
@@ -346,9 +347,28 @@ function renderPlan(steps) {
   currentPlan.replaceChildren(el("h3", "", "Plano"), list);
 }
 
+// O que o navegador do agente está vendo agora. Tocar no print abre em tamanho real.
+function renderBrowser(event) {
+  endText();
+
+  if (!currentBrowser) {
+    currentBrowser = el("div", "browser");
+    append(currentBrowser);
+  }
+
+  const head = el("div", "browser-head");
+  head.append(el("strong", "", event.title || "(sem título)"), el("span", "", event.url));
+  const image = el("img");
+  image.alt = `Print de ${event.url}`;
+  image.src = `data:image/jpeg;base64,${event.image}`;
+  image.addEventListener("click", () => currentBrowser?.classList.toggle("zoom"));
+  currentBrowser.replaceChildren(head, image);
+}
+
 function renderUser(event) {
   endText();
   currentPlan = null;
+  currentBrowser = null;
   const bubble = el("div", "msg user");
   const meta = [];
 
@@ -367,6 +387,7 @@ function handle(event) {
       approvals.clear();
       tools.clear();
       currentPlan = null;
+      currentBrowser = null;
       endText();
       break;
     case "state":
@@ -377,6 +398,9 @@ function handle(event) {
       break;
     case "plan":
       renderPlan(event.steps);
+      break;
+    case "browser":
+      renderBrowser(event);
       break;
     case "text":
       addText(event.text);

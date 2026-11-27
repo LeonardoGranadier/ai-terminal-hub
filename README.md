@@ -179,6 +179,19 @@ Para criar as suas, ponha arquivos `.md` em `skills/` na pasta de configuração
 
 **Plano da tarefa:** em tarefas com vários passos, o agente monta um checklist (ferramenta `update_plan`) e o atualiza a cada passo, com ✓ para feito, ▸ para em andamento e ○ para pendente. Ele aparece no terminal e na página.
 
+## Navegador do agente
+
+O agente tem um navegador próprio (Chromium, pelo Playwright) para **testar sites**: o do projeto rodando em `localhost` ou qualquer outro. Peça, por exemplo: "teste o site em http://localhost:3000: navegue nos menus, preencha o formulário de contato e, se algo quebrar, corrija e teste de novo". Ele abre a página, clica, preenche campos, confere o resultado e, se achar um erro no código do projeto, corrige e testa outra vez.
+
+- **Como ele vê a página:** uma lista numerada dos elementos clicáveis e o texto visível. Nos modelos com visão (Claude, GPT, Gemini, Grok), também um print. Com o DeepSeek, só o texto, e funciona igual.
+- **Na página web:** o print do que o navegador está vendo aparece ao vivo na conversa. Toque nele para ampliar. No terminal, cada passo mostra o título e o endereço.
+- **Aprovações:** o primeiro acesso a cada site numa tarefa pede aprovação, assim como qualquer clique que envia formulário ou parece irreversível (enviar, comprar, pagar, apagar, confirmar) e o Enter que envia. Navegar e preencher campos não pede. No modo `livre`, nada pede.
+- **Separado do seu navegador:** sem os seus logins, cookies e extensões, sem downloads, só `http(s)`, sem cache (para ver sempre a versão atual do site) e fechado depois de 10 minutos parado.
+- **Instalação:** o Chromium do Playwright (cerca de 290 MB, em `~/.cache/ms-playwright`) é instalado com `npx playwright-core install chromium-headless-shell`. Sem ele, o ai-hub tenta o Google Chrome do sistema. `AI_HUB_BROWSER_PATH` aponta para outro Chrome ou Chromium.
+- **Tarefas longas:** testar um site costuma passar das 15 etapas padrão. Responda "s" para continuar ou aumente `MAX_AGENT_STEPS`.
+
+O que o agente lê nas páginas vai para o provedor de IA, e o texto passa pelo filtro de segredos. O print vai inteiro. A política da empresa desliga o navegador com `"browser": false`.
+
 ## Modos de permissão
 
 `/permissions` escolhe quanto o agente pode fazer sem perguntar. A escolha fica guardada em `preferencias.json` e aparece na tela inicial. `AI_HUB_PERMISSIONS` define o modo pelo ambiente.
@@ -252,6 +265,7 @@ O arquivo fica na pasta do usuário (veja Instalação). Variáveis definidas no
 | `ANTHROPIC_EFFORT` | Esforço de raciocínio do Claude (padrão: `medium`). Quanto maior, mais o modelo pensa: melhor em tarefas difíceis, porém mais lento e caro, porque o raciocínio é cobrado como saída. Também pode ser trocado na sessão com `/effort`. |
 | `AI_HUB_MENTOR` | Com `1`, o modo mentor já começa ligado (veja [Modo mentor](#modo-mentor)). Também pode ser ligado na sessão com `/mentor`. |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Bot e conversa para os avisos pelo Telegram (veja [Avisos pelo Telegram](#avisos-pelo-telegram)). Sem os dois, nenhum aviso é enviado. |
+| `AI_HUB_BROWSER_PATH` | Chrome ou Chromium para o navegador do agente, no lugar do Chromium do Playwright (veja [Navegador do agente](#navegador-do-agente)). |
 | `AI_HUB_NOTIFY_MIN_SECONDS` | Duração mínima, em segundos, de uma tarefa ou de uma aprovação parada para gerar aviso (padrão: 60; `0` avisa sempre). |
 | `MAX_AGENT_STEPS` | Etapas por tarefa do agente antes de perguntar se deve continuar (padrão: 15). Cada "sim" libera mais 15. |
 | `AGENT_CONTEXT_CHARS` | Tamanho do histórico de uma tarefa, em caracteres, a partir do qual os resultados e argumentos longos antigos de ferramentas são compactados, se isso economizar ao menos 25% desse valor (padrão: 120000). |
@@ -440,6 +454,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 - **`baseUrls`**: endereço da API por provedor, com HTTPS obrigatório (HTTP só para `localhost`). Vale mais que `OPENAI_BASE_URL`, `DEEPSEEK_BASE_URL` e similares do usuário. Serve para a API oficial, que costuma ter contrato empresarial e retenção zero de dados, ou para um gateway compatível com a API do provedor, como LiteLLM, Portkey ou um proxy interno com auditoria. Em `bedrock`, é o endereço completo do endpoint (por exemplo, um endpoint privado da VPC terminando em `/anthropic`); em `vertex`, a raiz do serviço, sem a versão da API (por exemplo, `https://aiplatform.googleapis.com`).
 - **`runCommand: false`**: o agente não recebe a ferramenta `run_command`. Ele continua lendo e editando, sempre com aprovação, e informa ao usuário quais comandos rodar.
 - **`images: false`**: desliga as imagens: a leitura pelo agente e o anexo no prompt. O padrão é `true` (permitido). Imagens vão inteiras ao provedor e o filtro de segredos não enxerga dentro delas, então um print pode levar dados que o texto não levaria.
+- **`browser: false`**: tira o navegador do agente (as ferramentas `browser_*`). O padrão é `true` (permitido). O que o agente lê nas páginas e os prints vão para o provedor de IA.
 - **`notifications: false`**: desliga os avisos pelo Telegram, mesmo com o bot configurado. O padrão é `true` (permitido). O aviso é só um resumo (projeto, duração, caminhos de arquivos, comando curto), mas sai da máquina para os servidores do Telegram.
 - **`personalInstructions: false`**: desliga a personalização pessoal — o modo mentor (`/mentor`) e o arquivo `instrucoes.md` — para padronizar o comportamento do agente. O padrão é `true` (permitido). A personalização ajusta só o estilo das respostas, nunca as regras de segurança nem as aprovações.
 - **`sandbox`**: isolamento dos comandos. `"auto"` (o padrão) isola quando a máquina permite e avisa na aprovação quando não; `"required"` recusa todo comando, inclusive o `git` do agente, sem isolamento (no macOS e no Windows, os comandos ficam bloqueados); `"off"` desliga. Só a política do sistema pode usar `"off"`: numa política adicional, ele é ignorado.

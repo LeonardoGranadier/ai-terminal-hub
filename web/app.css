@@ -278,3 +278,22 @@ select.chip { appearance: none; text-overflow: ellipsis; }
 .plan li.done::before { content: "✓"; color: var(--accent); }
 .plan li.doing { font-weight: 600; }
 .plan li.doing::before { content: "▸"; color: var(--warn); }
+
+.browser {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.browser-head {
+  display: grid;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.82rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.browser-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-head span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser img { display: block; width: 100%; height: auto; max-height: 40vh; object-fit: cover; object-position: top; cursor: zoom-in; }
+.browser.zoom img { max-height: none; object-fit: contain; cursor: zoom-out; }
