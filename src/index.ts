@@ -59,6 +59,12 @@ if (createdEnv) {
   console.log(`Configuração criada em ${createdEnv}. Preencha a chave de pelo menos um provedor.`);
 }
 
+// Página web do agente (para o celular): mesmo .env, banco e política do terminal.
+if (process.argv[2] === "serve") {
+  const { runServe } = await import("./server/serve.js");
+  process.exit(await runServe(process.argv.slice(3)));
+}
+
 const { startTerminal } = await import("./cli/terminal.js");
 
 startTerminal().catch((error: unknown) => {

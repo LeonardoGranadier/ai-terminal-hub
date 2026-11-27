@@ -172,6 +172,33 @@ Você também pode escrever instruções pessoais num arquivo `instrucoes.md` na
 
 No modo `livre`, o agente recebe instruções para só apagar, fazer push, deploy ou mexer em credenciais quando você pedir. Mas isso é uma instrução ao modelo, não uma trava: um arquivo, página ou saída com instruções escondidas (prompt injection) pode levá-lo a agir sozinho. Use em projetos e fontes em que você confia. O que o agente ler, inclusive o `.env`, vai para o provedor de IA.
 
+## Página web (`ai-hub serve`)
+
+Para usar o agente pelo celular ou por outro computador, rode na pasta do projeto:
+
+```
+ai-hub serve
+```
+
+Ele mostra o endereço (`http://127.0.0.1:7682`) e o **token de login**, que fica guardado em `serve-token` na pasta de configuração, com acesso só para o seu usuário. A página é uma conversa com o agente, feita primeiro para o celular. A resposta aparece enquanto chega, cada ferramenta usada vira uma linha, e cada edição, comando ou commit aparece num cartão com o diff e os botões **Aprovar**, **Negar** e **Cancelar tarefa**. Também dá para trocar de modelo, começar uma nova conversa e parar a tarefa. Quem reconecta (o celular que bloqueou a tela, outra aba) vê a conversa desde o começo. No Android, "Adicionar à tela inicial" deixa a página com cara de app.
+
+Por padrão, o servidor só escuta nesta máquina (`127.0.0.1`). Para abrir no celular, coloque um proxy com HTTPS na frente:
+
+- **Tailscale** (só os seus aparelhos): `sudo tailscale serve --bg 7682` e abra o endereço `https://<máquina>.<rede>.ts.net` no celular, com o app do Tailscale ligado.
+- **Domínio próprio:** Cloudflare Tunnel com Cloudflare Access na frente, para exigir login com a sua conta antes de a página chegar ao seu PC.
+
+Não exponha a porta direto na internet: o token é a última trava, não a única.
+
+| Opção | Descrição |
+|---|---|
+| `--port N` | Porta (padrão: 7682, ou `AI_HUB_SERVE_PORT`) |
+| `--host ENDEREÇO` | Endereço em que escuta (padrão: `127.0.0.1`, ou `AI_HUB_SERVE_HOST`). Outro endereço expõe a página sem HTTPS: o servidor avisa. |
+| `--permissions MODO` | `perguntar` (padrão), `edicoes` ou `livre`, só nesta execução. A página **sempre começa em `perguntar`**, mesmo que o terminal esteja no modo livre. |
+| `--url ENDEREÇO` | Endereço público da página (ou `AI_HUB_PUBLIC_URL`). Os avisos pelo Telegram levam esse link, para você tocar e aprovar. |
+| `--new-token` | Gera um token novo; o anterior para de valer. `AI_HUB_SERVE_TOKEN` (24+ caracteres) substitui o arquivo. |
+
+Segurança da página: o login dá um cookie `HttpOnly` e `SameSite=Strict` (com `Secure` atrás de HTTPS) que vale 30 dias; dez tokens errados em 15 minutos travam o login até a janela passar; toda ação exige um cabeçalho que outro site não consegue mandar; e a página bloqueia scripts que não sejam dela (Content-Security-Policy). Tudo o que vem do modelo, de arquivos ou de comandos aparece como texto, nunca como HTML. A política da empresa, os limites de custo, a auditoria (com `"channel": "web"`) e o `/undo` valem como no terminal. A página e o terminal são conversas separadas, gravadas no mesmo histórico.
+
 ## Avisos pelo Telegram
 
 Para sair de perto do computador durante uma tarefa longa, o ai-hub pode avisar no Telegram quando:

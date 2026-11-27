@@ -50,6 +50,12 @@ export function setPermissionMode(mode: PermissionMode): void {
   writeStringPref("permissions", mode);
 }
 
+// Fixa o modo só nesta execução, sem gravar a preferência (o `ai-hub serve` começa em
+// "perguntar", não importa o que o terminal guardou).
+export function overridePermissionMode(mode: PermissionMode): void {
+  session = mode;
+}
+
 // Só para os testes: volta a ler o ambiente e o arquivo.
 export function resetPermissionSession(): void {
   session = null;

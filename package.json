@@ -16,6 +16,7 @@
   },
   "files": [
     "dist",
+    "web",
     "README.md",
     "SECURITY.md",
     "CHANGELOG.md",

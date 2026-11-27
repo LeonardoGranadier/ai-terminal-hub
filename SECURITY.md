@@ -20,6 +20,8 @@ Não há ferramenta de rede, de shell livre, de push ou de instalação de pacot
 
 **Modos de permissão.** Tudo o que este documento garante vale nos modos `perguntar` (o padrão) e `edicoes`. O modo `livre` (`/permissions livre` ou `AI_HUB_PERMISSIONS=livre`), escolhido pelo próprio usuário, desliga as aprovações, a lista de comandos, o isolamento, os limites de pasta e de arquivos sensíveis e o filtro de segredos (`permissions.test.ts`). A política continua valendo (provedores, modelos, `runCommand`, limites de custo e auditoria), e cada aprovação automática fica na auditoria com o campo `auto`.
 
+**Página web (`ai-hub serve`).** O mesmo agente, controlado por uma página. O servidor escuta só em `127.0.0.1` por padrão e foi feito para ficar atrás de um proxy com HTTPS e autenticação própria (Tailscale Serve, Cloudflare Tunnel + Access). Login por token aleatório de 32 bytes (`serve-token`, modo 600), comparado em tempo constante; sessão por cookie `HttpOnly`, `SameSite=Strict`, `Secure` atrás de HTTPS, 30 dias, só em memória; trava global depois de 10 erros em 15 min; POST só com o cabeçalho `X-AI-Hub` e Origin da própria página (sem CORS); Content-Security-Policy sem scripts inline, `frame-ancestors 'none'`; todo conteúdo do modelo e das ferramentas entra na página como texto (`serve.test.ts`). A página começa sempre no modo `perguntar`; outro modo só com `--permissions` na linha de comando. Política, limites de custo, auditoria (`channel: "web"`, eventos `serve_start` e `serve_end`) e `/undo` são os mesmos do terminal, porque a abertura da sessão é o mesmo código.
+
 ## 2. Fluxo de dados
 
 ### O que sai da máquina

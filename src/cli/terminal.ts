@@ -1,5 +1,4 @@
 import { getSessionUsage, getSessionUsageByModel } from "../database/usage.js";
-import { rmSync } from "node:fs";
 import { basename } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
@@ -45,7 +44,6 @@ import {
 
 import { ProjectContext } from "../workspace/project-context.js";
 import { ChangeJournal } from "../workspace/change-journal.js";
-import { sqliteJournalStore } from "../database/journal.js";
 import {
   getToolCall,
   listToolCalls,
@@ -68,14 +66,10 @@ import { CHANGE_LABELS } from "../workspace/workspace-snapshot.js";
 import { reflowSubmittedLine } from "./input-reflow.js";
 import { listProjectFiles } from "../tools/list-files.js";
 import { readProjectFile } from "../tools/read-file.js";
-import { hashContent } from "../tools/edit-file.js";
 import { formatCosts, formatHelp, formatMcp, formatStats, formatUsage } from "./reports.js";
 import { loadSettings } from "../config/settings.js";
-import { isCloudConfigured } from "../config/cloud.js";
-import { getPolicy, hasCostLimits, isModelAllowed, isProviderAllowed, loadPolicy, minDefined, modelsFor, setPolicy } from "../config/policy.js";
-import { purgedCount, purgeOlderThan } from "../database/retention.js";
-import { estimateSpend, recordSpend, spentSince } from "../database/spend.js";
-import { checkCostLimits, describeCostLimit, formatCostLimits, formatShortUSD, periodStarts } from "../core/cost-limits.js";
+import { getPolicy, hasCostLimits, isModelAllowed, isProviderAllowed, modelsFor } from "../config/policy.js";
+import { formatCostLimits } from "../core/cost-limits.js";
 import { currentBranch } from "../workspace/git-head.js";
 import { asciiMode, plural, statusLine, symbols } from "./theme.js";
 import { formatSplash } from "./splash.js";
@@ -86,14 +80,13 @@ import { Activity, hubiFace, toolResultDetail, type HubiMood } from "./activity.
 import { MarkdownStream } from "./markdown.js";
 import { McpManager } from "../mcp/manager.js";
 import { mcpWorkingDir } from "../mcp/working-dir.js";
-import type { CostLimits } from "../config/policy.js";
 import { spendReport } from "./spend-command.js";
-import { getModelPricing } from "../config/pricing.js";
 import { appVersion, userEnvPath } from "../config/paths.js";
-import { AuditLog, auditCallArgs, auditCallError, auditText, expandAuditPath } from "../core/audit.js";
+import { keyPlace, openLocalSession } from "../core/session-setup.js";
+import { createSpendGuard, spendStatus } from "../core/spend-guard.js";
+import { agentSummary, approvalSummary, isConfigured, providerKeys as keys } from "../core/agent-shared.js";
+import { auditCallArgs, auditCallError, auditText, type AuditLog } from "../core/audit.js";
 import { dbPath, migratedFrom } from "../database/connection.js";
-import { encryptExistingHistory, historyKey, historyKeyStatus } from "../database/history-crypto.js";
-import { keyFilePath, type HistoryKey } from "../database/history-key.js";
 import {
   EFFORT_LEVELS,
   getClaudeEffort,
@@ -118,24 +111,6 @@ import {
   workspaceLine,
   printFileList
 } from "./renderer.js";
-
-// O que configurar no .env para usar cada provedor: a chave de API ou, nas nuvens da empresa,
-// a região (Bedrock) e o projeto (Vertex); as credenciais vêm do login da AWS ou do Google.
-const keys: Record<ProviderName, string> = {
-  openai: "OPENAI_API_KEY",
-  anthropic: "ANTHROPIC_API_KEY",
-  gemini: "GEMINI_API_KEY",
-  grok: "XAI_API_KEY",
-  deepseek: "DEEPSEEK_API_KEY",
-  bedrock: "BEDROCK_REGION",
-  vertex: "VERTEX_PROJECT_ID"
-};
-
-function isConfigured(name: ProviderName): boolean {
-  return name === "bedrock" || name === "vertex"
-    ? isCloudConfigured(name)
-    : Boolean(process.env[keys[name]]?.trim());
-}
 
 const aliases: Record<string, ProviderName> = {
   gpt: "openai",
@@ -281,52 +256,9 @@ async function undoLastTask(
   console.log();
 }
 
-// Texto salvo no histórico: resposta final mais o que de fato mudou.
-function agentSummary(result: AgentRunResult): string {
-  const parts = [
-    result.answer.trim() ||
-      (result.stopReason === "cancelled" ? "(tarefa cancelada)" : "(sem resposta final)")
-  ];
-
-  if (result.changedFiles.length > 0) {
-    parts.push(`[Arquivos alterados pelo agente: ${result.changedFiles.join(", ")}]`);
-  }
-
-  if (result.commandChanges.length > 0) {
-    const list = result.commandChanges.map(change => `${change.path} (${CHANGE_LABELS[change.kind]})`);
-    parts.push(`[Arquivos alterados por comandos: ${list.join(", ")}]`);
-  }
-
-  return parts.join("\n\n");
-}
-
 // Pede aprovação explícita; qualquer resposta diferente de "s" ou "c" nega.
 // Todo texto vindo do modelo, de arquivos ou do git passa por escapeInvisible:
 // o usuário precisa ver exatamente o que aprova.
-// O que foi aprovado ou negado, para a auditoria: caminhos, comandos e hashes, sem conteúdo.
-function approvalSummary(request: ApprovalRequest): Record<string, unknown> {
-  if (request.kind === "file") {
-    return {
-      kind: request.change.kind === "create" ? "create_file" : "edit_file",
-      path: request.change.path,
-      beforeSha256: request.change.beforeHash,
-      afterSha256: hashContent(request.change.after)
-    };
-  }
-
-  if (request.kind === "commit") {
-    return { kind: "commit", files: request.plan.files, hooks: request.plan.hooks, messageChars: request.plan.message.length };
-  }
-
-  if (request.kind === "mcp") {
-    // Sem os argumentos: só o tamanho e o hash, para comparar com o que o servidor registrar.
-    const args = JSON.stringify(request.args);
-    return { kind: "mcp", server: request.server, tool: request.tool, argsChars: args.length, argsSha256: hashContent(args) };
-  }
-
-  return { kind: "command", command: auditText(request.command), isolated: request.isolated };
-}
-
 async function askApproval(
   interrupts: InterruptController,
   request: ApprovalRequest,
@@ -463,25 +395,6 @@ function tokenSummary(input: number, output: number, cached: number): string {
   return `${format(input)} tokens de entrada${cached > 0 ? ` (${format(cached)} do cache)` : ""} / ${format(output)} de saída`;
 }
 
-// "hoje US$ 0.12 de US$ 5.00" (ou do mês, sem limite diário); vazio sem limite de custo.
-function spendStatus(limits: CostLimits): string {
-  try {
-    const periods = periodStarts();
-
-    if (limits.dailyUsd !== undefined) {
-      return `hoje ${formatShortUSD(spentSince(periods.day))} de ${formatShortUSD(limits.dailyUsd)}`;
-    }
-
-    if (limits.monthlyUsd !== undefined) {
-      return `no mês ${formatShortUSD(spentSince(periods.month))} de ${formatShortUSD(limits.monthlyUsd)}`;
-    }
-  } catch {
-    // Sem o registro de gastos, a linha de status fica sem o valor.
-  }
-
-  return "";
-}
-
 function effortLabel(provider: { name: string; model: string }, separator: string): string {
   return provider.name === "Claude" && supportsEffort(provider.model)
     ? `${separator}esforço ${getClaudeEffort()}`
@@ -505,10 +418,6 @@ async function askContinue(
 
   const answer = reply.trim().toLowerCase();
   return answer === "s" || answer === "sim" ? extra : 0;
-}
-
-function keyPlace(key: HistoryKey): string {
-  return key.source === "file" ? `arquivo (${key.detail})` : key.detail;
 }
 
 function showHelp(): void {
@@ -541,129 +450,26 @@ function attachPromptImages(input: string, readsImages: boolean, cwd: string): P
 }
 
 export async function startTerminal(): Promise<void> {
-  // Sem uma política válida a CLI não abre: rodar sem as regras da empresa seria pior.
-  try {
-    setPolicy(loadPolicy());
-  } catch (error) {
-    console.error(chalk.red(escapeInvisible(error instanceof Error ? error.message : String(error))));
-    console.error(chalk.gray("A CLI não abre com a política da empresa inválida. Corrija o arquivo ou fale com a equipe de TI."));
-    process.exitCode = 1;
-    return;
-  }
+  // Política, chave do histórico, auditoria, retenção e /undo: igual ao `ai-hub serve`.
+  const session = openLocalSession({
+    fatal: (message, hint) => {
+      console.error(chalk.red(escapeInvisible(message)));
 
-  const workspace = new ProjectContext();
-  const policy = getPolicy();
-
-  // A chave do histórico vem antes de tudo o que lê ou grava conversas.
-  let key: HistoryKey;
-
-  try {
-    key = historyKey();
-  } catch (error) {
-    console.error(chalk.red(escapeInvisible(error instanceof Error ? error.message : String(error))));
-    process.exitCode = 1;
-    return;
-  }
-
-  if (policy.historyEncryption === "required" && key.source === "file") {
-    console.error(chalk.red(`A política da empresa exige a chave do histórico no cofre do sistema, mas ${key.keychainProblem}.`));
-    console.error(chalk.gray("Instale o cofre indicado, defina AI_HUB_DB_KEY com a chave que a empresa entregar ou fale com a equipe de TI."));
-    process.exitCode = 1;
-    return;
-  }
-
-  // Histórico já cifrado, mas a chave atual não o lê (chaveiro fora do ar numa sessão SSH, chave
-  // apagada, AI_HUB_DB_KEY trocada). A CLI NÃO abre: seguir gravaria conversas novas com a chave
-  // nova e deixaria as antigas ilegíveis, dividindo o histórico em duas chaves sem volta.
-  if (historyKeyStatus().keyChanged) {
-    // Se a chave veio de um arquivo recém-criado nesta abertura, apaga-o: do contrário, uma
-    // reabertura com o chaveiro de volta migraria essa chave aleatória para dentro dele.
-    if (key.source === "file" && key.created) {
-      rmSync(keyFilePath(), { force: true });
-    }
-
-    console.error(chalk.red("O histórico local foi cifrado com outra chave; a chave atual não o lê."));
-    console.error(chalk.gray(
-      key.source === "file"
-        ? `A CLI não encontrou o cofre do sistema (${key.keychainProblem}) e usaria uma chave diferente. ` +
-          "Abra numa sessão com o cofre disponível, instale o cofre indicado ou defina AI_HUB_DB_KEY com a chave original. " +
-          "Para recomeçar sem o histórico antigo, apague o ai-hub.db."
-        : "Defina AI_HUB_DB_KEY com a chave original, ou apague o ai-hub.db para recomeçar sem o histórico antigo."
-    ));
-    process.exitCode = 1;
-    return;
-  }
-
-  const auditPath = policy.auditLog ? expandAuditPath(policy.auditLog) : null;
-  const audit = new AuditLog(auditPath, { workspace: workspace.root, version: appVersion() }, error => {
-    console.log(chalk.red(
-      `\nAuditoria: não foi possível gravar em ${auditPath} (${error instanceof Error ? error.message : String(error)}). ` +
-      "A política da empresa exige o registro: nenhum pedido vai ao provedor até a CLI ser reaberta.\n"
-    ));
-  });
-
-  // Exigida pela política e indisponível: a CLI não abre.
-  try {
-    audit.start({ policy: policy.sources, mcpServers: Object.keys(policy.mcp ?? {}), historyKey: key.source });
-  } catch (error) {
-    console.error(chalk.red(`Auditoria: não foi possível gravar em ${auditPath} (${error instanceof Error ? error.message : String(error)}).`));
-    console.error(chalk.gray("A política da empresa exige o registro de auditoria. Verifique a pasta ou fale com a equipe de TI."));
-    process.exitCode = 1;
-    return;
-  }
-
-  // Bancos de versões anteriores: o conteúdo ainda aberto é cifrado agora.
-  try {
-    const report = encryptExistingHistory();
-
-    if (report.encrypted > 0) {
-      audit.record("history_encrypted", { values: report.encrypted, keySource: key.source });
-      // Com a chave num arquivo recém-criado, o aviso logo abaixo diz onde ela está.
-      const place = key.source === "file" && key.created ? "" : `, com a chave em ${keyPlace(key)}`;
-      console.log(chalk.gray(`Histórico local criptografado: ${report.encrypted} registro(s) que estavam abertos${place}.`));
-    }
-    // keyChanged já foi tratado acima (a CLI recusa abrir); aqui ele nunca é verdadeiro.
-  } catch (error) {
-    console.log(chalk.yellow(`Aviso: não foi possível criptografar o histórico antigo (${error instanceof Error ? error.message : String(error)}). Tentaremos na próxima abertura.`));
-  }
-
-  if (key.source === "file" && key.created) {
-    console.log(chalk.gray(
-      `Histórico local criptografado com a chave em ${key.detail}, porque ${key.keychainProblem}. ` +
-      "Ela protege o banco copiado sozinho (um backup, por exemplo), não quem tem acesso à sua pasta pessoal."
-    ));
-  }
-
-  // Prazo do histórico local: o menor entre a política da empresa e o do usuário. Roda antes
-  // de carregar o /undo, para que cópias vencidas não voltem à memória.
-  const retentionDays = minDefined(policy.retentionDays, loadSettings().historyRetentionDays);
-
-  if (retentionDays !== null) {
-    try {
-      const report = purgeOlderThan(retentionDays);
-      audit.record("retention_purge", { days: retentionDays, ...report });
-
-      if (purgedCount(report) > 0) {
-        console.log(chalk.gray(
-          `Histórico local mantido por ${retentionDays} dia(s): apagados ${report.messages} mensagem(ns), ` +
-          `${report.undoTasks} tarefa(s) do /undo e ${report.toolCalls} registro(s) do /log mais antigos.`
-        ));
+      if (hint) {
+        console.error(chalk.gray(hint));
       }
-    } catch (error) {
-      console.log(chalk.yellow(
-        `Aviso: não foi possível aplicar o prazo de ${retentionDays} dia(s) ao histórico local ` +
-        `(${error instanceof Error ? error.message : String(error)}). Tentaremos na próxima abertura.`
-      ));
-    }
+    },
+    info: message => console.log(chalk.gray(message)),
+    warn: message => console.log(chalk.yellow(message)),
+    auditFailure: message => console.log(chalk.red(message))
+  });
+
+  if (!session) {
+    process.exitCode = 1;
+    return;
   }
 
-  const journal = new ChangeJournal({
-    store: sqliteJournalStore,
-    workspaceRoot: workspace.root,
-    onError: error => console.log(chalk.yellow(
-      `Aviso: não foi possível salvar o registro do /undo (${error instanceof Error ? error.message : String(error)}). Ele vale só nesta sessão.`
-    ))
-  });
+  const { workspace, policy, key, audit, auditPath, journal } = session;
 
   const inputBox = new InputBox(stdout, symbols, asciiMode);
   const rl = createInterface({
@@ -770,7 +576,6 @@ export async function startTerminal(): Promise<void> {
 
   let mode: "agent" | "chat" = "agent";
   let toolLogWarned = false;
-  let spendWarned = false;
 
   // Abertura: o Hubi, o logo e as informações da sessão, no centro da tela. A política e a
   // auditoria aparecem sempre, para quem usa saber que regras estão valendo.
@@ -850,55 +655,12 @@ export async function startTerminal(): Promise<void> {
 
   stdout.on("resize", onResize);
 
-  // Gasto de cada chamada ao modelo, para os limites de custo e o relatório da empresa
-  // (evento model_call na auditoria). Devolve o custo (0 sem preço).
-  const trackSpend = (providerName: string, model: string, usage: TokenUsage): number => {
-    let cost: number | null;
-
-    try {
-      cost = recordSpend(providerName, model, usage);
-    } catch (error) {
-      cost = estimateSpend(providerName, model, usage);
-
-      if (!spendWarned) {
-        spendWarned = true;
-        console.log(chalk.yellow(
-          `Aviso: não foi possível gravar o registro de gastos (${error instanceof Error ? error.message : String(error)}).`
-        ));
-      }
-    }
-
-    audit.record("model_call", {
-      provider: providerName,
-      model,
-      inputTokens: usage.inputTokens ?? 0,
-      outputTokens: usage.outputTokens ?? 0,
-      costUsd: cost
-    });
-
-    return cost ?? 0;
-  };
-
-  // Motivo para não chamar o modelo agora, ou null. Com limite de custo, um modelo sem preço
-  // cadastrado também é recusado: não haveria como medir o gasto.
-  const costBlock = (providerName: ProviderName, model: string, taskSpent = 0): string | null => {
-    if (!hasCostLimits(policy)) {
-      return null;
-    }
-
-    if (!getModelPricing(providerName, model)) {
-      return `O modelo ${model} não tem preço cadastrado, e a política da empresa define limite de custo. Escolha outro modelo com /use.`;
-    }
-
-    const hit = checkCostLimits(policy.costLimits, spentSince, taskSpent);
-
-    if (hit) {
-      audit.record("cost_limit", { provider: providerName, model, limit: hit.kind, spentUsd: hit.spent, limitUsd: hit.limit });
-      return describeCostLimit(hit);
-    }
-
-    return null;
-  };
+  // Gasto de cada chamada ao modelo e limites de custo da política (igual ao `ai-hub serve`).
+  const spend = createSpendGuard(policy, audit, error => console.log(chalk.yellow(
+    `Aviso: não foi possível gravar o registro de gastos (${error instanceof Error ? error.message : String(error)}).`
+  )));
+  const trackSpend = spend.track;
+  const costBlock = spend.block;
 
   // Linha de status depois de uma resposta do chat (sem métricas, só o modelo).
   const chatStatus = (model: string, usage: TokenUsage | null): string => {
