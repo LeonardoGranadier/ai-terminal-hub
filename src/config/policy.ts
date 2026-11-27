@@ -24,6 +24,9 @@ export interface Policy {
   // Leitura de imagens pelo agente (read_file de PNG/JPEG/WebP), que vão inteiras ao provedor.
   // true: permitida (padrão); false: desligada.
   images: boolean;
+  // Avisos de fim de tarefa e de aprovação pendente pelo Telegram (só um resumo: nunca código
+  // nem saída de comandos). true: permitidos (padrão); false: desligados.
+  notifications: boolean;
   // Isolamento dos comandos (bubblewrap no Linux); null: a política não opina ("auto").
   sandbox: SandboxMode | null;
   // Rede dentro do isolamento; null: a política não opina (sem rede).
@@ -83,7 +86,7 @@ export interface CostLimits {
 const costLimitKeys = ["dailyUsd", "monthlyUsd", "taskUsd"] as const;
 
 export const NO_POLICY: Policy = {
-  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, personalInstructions: true, images: true, sandbox: null, sandboxNetwork: null, sandboxMacExperimental: null, historyEncryption: "auto", auditLog: null, retentionDays: null, costLimits: {}, mcp: null, cloud: {}
+  sources: [], providers: null, models: {}, baseUrls: {}, runCommand: true, personalInstructions: true, images: true, notifications: true, sandbox: null, sandboxNetwork: null, sandboxMacExperimental: null, historyEncryption: "auto", auditLog: null, retentionDays: null, costLimits: {}, mcp: null, cloud: {}
 };
 
 // Nome do servidor: entra no nome das ferramentas (mcp__servidor__ferramenta), que os
@@ -122,7 +125,7 @@ export function systemPolicyPath(
   return "/etc/ai-hub/policy.json";
 }
 
-const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "personalInstructions", "images", "sandbox", "sandboxNetwork", "sandboxMacExperimental", "historyEncryption", "auditLog", "retentionDays", "costLimits", "mcp", "cloud"]);
+const knownKeys = new Set(["version", "providers", "models", "baseUrls", "runCommand", "personalInstructions", "images", "notifications", "sandbox", "sandboxNetwork", "sandboxMacExperimental", "historyEncryption", "auditLog", "retentionDays", "costLimits", "mcp", "cloud"]);
 
 // Valida com rigor: uma política com erro de digitação não pode virar "sem restrições".
 export function parsePolicy(text: string, source: string): Policy {
@@ -201,6 +204,14 @@ export function parsePolicy(text: string, source: string): Policy {
     }
 
     policy.images = data.images as boolean;
+  }
+
+  if (data.notifications !== undefined) {
+    if (typeof data.notifications !== "boolean") {
+      fail("\"notifications\" deve ser true ou false.");
+    }
+
+    policy.notifications = data.notifications as boolean;
   }
 
   if (data.sandbox !== undefined) {
@@ -528,6 +539,7 @@ export function mergePolicies(policies: Policy[]): Policy {
       runCommand: merged.runCommand && next.runCommand,
       personalInstructions: merged.personalInstructions && next.personalInstructions,
       images: merged.images && next.images,
+      notifications: merged.notifications && next.notifications,
       ...mergeSandbox(merged, next),
       sandboxMacExperimental: merged.sandboxMacExperimental === true || next.sandboxMacExperimental === true ? true : merged.sandboxMacExperimental ?? next.sandboxMacExperimental,
       historyEncryption: merged.historyEncryption === "required" || next.historyEncryption === "required" ? "required" : "auto",

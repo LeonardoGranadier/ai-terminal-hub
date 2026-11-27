@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import { loadSettings } from "../config/settings.js";
+import { isFreeMode } from "../config/permissions.js";
 
 const blockedNames = new Set([
   ".env",
@@ -110,7 +111,12 @@ export function isAllowedExtension(filePath: string): boolean {
   return allowedExtensions.has(extension);
 }
 
+// No modo livre (/permissions livre), qualquer arquivo pode ser lido e gravado, inclusive os sensíveis.
 export function assertReadableFile(filePath: string): void {
+  if (isFreeMode()) {
+    return;
+  }
+
   if (isSensitiveFile(filePath)) {
     throw new Error("Leitura de arquivo sensível bloqueada.");
   }
@@ -124,6 +130,10 @@ export function assertReadableFile(filePath: string): void {
 }
 
 export function assertWritableFile(filePath: string): void {
+  if (isFreeMode()) {
+    return;
+  }
+
   if (isSensitiveFile(filePath)) {
     throw new Error("Escrita em arquivo sensível bloqueada.");
   }

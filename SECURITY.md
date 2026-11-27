@@ -18,6 +18,8 @@ Um agente de programação de terminal (`ai-hub`). O desenvolvedor abre a CLI de
 
 Não há ferramenta de rede, de shell livre, de push ou de instalação de pacotes. O modelo não age fora dessas ferramentas: ele só produz texto e pedidos de ferramenta, que a CLI valida e executa.
 
+**Modos de permissão.** Tudo o que este documento garante vale nos modos `perguntar` (o padrão) e `edicoes`. O modo `livre` (`/permissions livre` ou `AI_HUB_PERMISSIONS=livre`), escolhido pelo próprio usuário, desliga as aprovações, a lista de comandos, o isolamento, os limites de pasta e de arquivos sensíveis e o filtro de segredos (`permissions.test.ts`). A política continua valendo (provedores, modelos, `runCommand`, limites de custo e auditoria), e cada aprovação automática fica na auditoria com o campo `auto`.
+
 ## 2. Fluxo de dados
 
 ### O que sai da máquina
@@ -33,7 +35,9 @@ Antes de qualquer resultado de ferramenta ir ao modelo:
 - **Segredos são substituídos por um marcador**: chaves de OpenAI, Anthropic, xAI, Google, AWS, GitHub, npm, Slack e Stripe, JWTs, blocos de chave privada, senhas em URLs, e valores de variáveis e campos com nomes como `PASSWORD`, `SECRET`, `TOKEN` e `API_KEY` (`secret-scan.test.ts`).
 - **Caminhos locais viram `<workspace>` e `~`**, para não expor o nome do usuário (`path-mask.test.ts`).
 
-A chave de API vai apenas no cabeçalho de autenticação da requisição ao provedor. A ferramenta não tem telemetria e não envia dados a nenhum outro destino.
+A chave de API vai apenas no cabeçalho de autenticação da requisição ao provedor. A ferramenta não tem telemetria e não envia dados a outros destinos além dos descritos abaixo.
+
+**Com os avisos pelo Telegram configurados** (`TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID`), sai para a API do Telegram um resumo de cada tarefa longa e de cada aprovação parada: nome da pasta do projeto, duração, quantidade de arquivos alterados, custo estimado e o caminho do arquivo ou o comando (até 120 caracteres) da aprovação. Nunca o pedido, código, diffs ou saídas. O texto passa pelo filtro de segredos e perde os caracteres de controle (`notify.test.ts`). O envio é só de ida: a ferramenta não lê mensagens do Telegram, então nada é aprovado por lá. O token do bot não é repassado aos comandos do agente e é apagado das mensagens de erro. A política desliga os avisos com `"notifications": false`.
 
 **Com servidores MCP na política**, também sai da máquina, para cada servidor, só o que a chamada aprovada leva: os argumentos que o modelo escolheu, mostrados por inteiro na aprovação. Argumentos com aparência de segredo são recusados antes do envio (`mcp-agent-tools.test.ts`). Um servidor local recebe só as variáveis de ambiente que a política lista por nome, nunca as chaves de IA (`mcp-client.test.ts`). O token de um servidor remoto vai só no cabeçalho para o endereço da política, e redirecionamentos não são seguidos (`mcp-client.test.ts`).
 
@@ -99,6 +103,8 @@ Com `auditLog`, cada sessão grava um evento por linha em JSONL, com data, usuá
 - cada chamada ao modelo (`model_call`), só com provedor, modelo, tokens e custo estimado, base do relatório `ai-hub spend-report` (`spend-report.test.ts`);
 - cada ferramenta usada, com os caminhos;
 - cada aprovação ou recusa: arquivo com SHA-256 de antes e depois, comando, ou arquivos e hooks do commit;
+- cada troca de modo de permissão (`permissions`) e, nas aprovações automáticas, o modo que aprovou (`auto`);
+- cada aviso pelo Telegram (`notify`), só com o tipo e se o envio deu certo;
 - comandos com exit code, arquivos alterados por comandos, segredos omitidos, `/undo` e limpezas por retenção;
 - com MCP: os servidores da política, as ferramentas de cada tarefa, definições trocadas e servidores indisponíveis. A aprovação de uma ferramenta MCP registra só servidor, ferramenta, tamanho e SHA-256 dos argumentos (`cli-interface.test.ts`).
 

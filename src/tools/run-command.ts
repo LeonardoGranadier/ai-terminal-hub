@@ -6,6 +6,7 @@ import { SENSITIVE_PATHSPECS } from "../workspace/file-permissions.js";
 import { formatCommand } from "./command-policy.js";
 import { assertSafeGitConfig } from "./git-safety.js";
 import { isolateExecutable, sandboxEnv, sandboxState } from "./sandbox.js";
+import { isFreeMode } from "../config/permissions.js";
 
 const allowedBinaries = new Set(["git", "npm", "npx", "node", "tsc"]);
 
@@ -129,7 +130,8 @@ export function spawnWorkspaceCommand(
   }
 
   // Toda execução do git passa por aqui, inclusive git_status e git_diff, que rodam sem aprovação.
-  if (binary === "git") {
+  // No modo livre, a configuração do repositório não é conferida.
+  if (binary === "git" && !isFreeMode()) {
     assertSafeGitConfig(workspace.root, buildCommandEnv());
   }
 
@@ -151,12 +153,40 @@ export function spawnWorkspaceCommand(
     });
   }
 
+  return runProcess(executable.file, executable.args, { cwd: workspace.root, env, shell: false },
+    formatCommand([binary, ...args]), timeoutMs, signal);
+}
+
+// Modo livre (/permissions livre): o comando inteiro vai para o shell do sistema (sh no Linux e
+// no macOS, cmd.exe no Windows), sem lista de comandos, sem isolamento e com o ambiente completo.
+export function runShellCommand(
+  workspace: ProjectContext,
+  command: string,
+  timeoutMs = 20_000,
+  signal?: AbortSignal
+): Promise<CommandResult> {
+  if (signal?.aborted) {
+    throw new Error("Comando cancelado antes de iniciar.");
+  }
+
+  return runProcess(command, [], { cwd: workspace.root, env: { ...process.env, CI: "true" }, shell: true },
+    command, timeoutMs, signal);
+}
+
+function runProcess(
+  file: string,
+  args: string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv; shell: boolean },
+  label: string,
+  timeoutMs: number,
+  signal?: AbortSignal
+): Promise<CommandResult> {
   return new Promise((resolvePromise, reject) => {
     const started = Date.now();
-    const child = spawn(executable.file, executable.args, {
-      cwd: workspace.root,
-      env,
-      shell: false,
+    const child = spawn(file, args, {
+      cwd: options.cwd,
+      env: options.env,
+      shell: options.shell,
       stdio: ["ignore", "pipe", "pipe"],
       // Grupo próprio para que o timeout encerre também os subprocessos (ex.: npm → node).
       detached: process.platform !== "win32"
@@ -197,7 +227,7 @@ export function spawnWorkspaceCommand(
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
       resolvePromise({
-        command: formatCommand([binary, ...args]),
+        command: label,
         // Só o fim é aparado: espaços iniciais têm significado (ex.: " M" no git status).
         stdout: stdout.trimEnd(),
         stderr: stderr.trimEnd(),

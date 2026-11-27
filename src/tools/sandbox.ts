@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { appHome } from "../config/paths.js";
 import { getPolicy, type Policy, type SandboxMode } from "../config/policy.js";
+import { isFreeMode } from "../config/permissions.js";
 
 // Isolamento dos comandos aprovados. No Linux, cada comando roda dentro do bubblewrap (bwrap):
 // lê e grava só a pasta do projeto, vê o sistema só para leitura, a pasta pessoal vazia e,
@@ -93,6 +94,11 @@ export function sandboxState(
   const network = policy.sandboxNetwork === true;
   const off: SandboxState = { mode, isolated: false, backend: null, experimental: false, network: true, reason: "", blocked: false };
 
+  // Modo livre (/permissions livre): sem isolamento, com internet e o disco todo.
+  if (isFreeMode()) {
+    return { ...off, mode: "off", reason: "modo livre" };
+  }
+
   if (mode === "off") {
     return off;
   }
@@ -121,6 +127,10 @@ export function describeSandbox(state: SandboxState): string {
   if (state.isolated) {
     const aviso = state.experimental ? " (EXPERIMENTAL, não verificado num Mac real)" : "";
     return `Isolado${aviso}: grava só na pasta do projeto, vê o sistema só para leitura e a pasta pessoal vazia, ${state.network ? "com internet" : "sem internet"}.`;
+  }
+
+  if (state.mode === "off" && state.reason === "modo livre") {
+    return "Sem isolamento (modo livre): o comando vê todo o computador e a internet.";
   }
 
   if (state.mode === "off") {

@@ -26,6 +26,10 @@ export const HELP_SECTIONS: { title: string; commands: [string, string][] }[] = 
       ["/mode agent", "Texto livre vai para o agente (padrão)"],
       ["/mentor", "Modo mentor: o agente explica e ensina enquanto trabalha"],
       ["/mentor on", "Ligar o modo mentor (/mentor off desliga)"],
+      ["/permissions", "Ver o modo de permissão do agente"],
+      ["/permissions livre", "Sem travas (também: perguntar, edicoes)"],
+      ["/notify", "Avisos pelo Telegram quando uma tarefa longa termina ou espera aprovação"],
+      ["/notify test", "Enviar um aviso de teste (/notify on e /notify off ligam e desligam)"],
       ["/undo", "Desfazer as alterações da última tarefa do agente"],
       ["/log", "Últimas chamadas de ferramentas do agente"],
       ["/log ID", "Argumentos completos de uma chamada"]

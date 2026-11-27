@@ -142,6 +142,8 @@ Na aprovação: `s` aprova uma vez, `n` (ou qualquer outra resposta) nega, e `c`
 | `/effort` · `/effort high` | Ver ou trocar o esforço de raciocínio do Claude (`low`, `medium`, `high`, `xhigh`, `max`) |
 | `/mode` · `/mode chat` · `/mode agent` | Ver ou alternar o modo |
 | `/mentor` · `/mentor on` · `/mentor off` | Ver ou alternar o modo mentor (veja [Modo mentor](#modo-mentor)) |
+| `/permissions` · `/permissions perguntar` · `/permissions edicoes` · `/permissions livre` | Ver ou trocar o modo de permissão do agente (veja [Modos de permissão](#modos-de-permissão)) |
+| `/notify` · `/notify on` · `/notify off` · `/notify test` | Avisos pelo Telegram: ver, ligar, desligar ou mandar um de teste (veja [Avisos pelo Telegram](#avisos-pelo-telegram)) |
 | `/agent PEDIDO` · `/chat MSG` | Uso avulso do agente ou do chat |
 | `/undo` | Desfazer a última tarefa do agente |
 | `/new` · `/sessions` · `/resume 2` · `/session` | Conversas salvas |
@@ -158,6 +160,38 @@ Para quem está aprendendo ou quer entender o que o agente faz, `/mentor on` lig
 
 Você também pode escrever instruções pessoais num arquivo `instrucoes.md` na pasta de configuração (ex.: "explique em analogias", "prefira exemplos em TypeScript"): elas são somadas ao pedido. O modo mentor e o `instrucoes.md` ajustam **só o estilo das respostas** — ficam abaixo das regras de segurança e não as afrouxam, nem dispensam as aprovações. A política da empresa pode desligar os dois com `"personalInstructions": false`.
 
+## Modos de permissão
+
+`/permissions` escolhe quanto o agente pode fazer sem perguntar. A escolha fica guardada em `preferencias.json` e aparece na tela inicial. `AI_HUB_PERMISSIONS` define o modo pelo ambiente.
+
+| Modo | O que muda |
+|---|---|
+| `perguntar` (padrão) | Toda edição, comando, commit e ferramenta MCP pede aprovação, com todas as travas descritas em [Segurança](#segurança). |
+| `edicoes` | Edições e arquivos novos são aprovados sozinhos (cada um aparece numa linha e continua no `/undo`). Comandos, commits e MCP ainda perguntam. |
+| `livre` | **Sem travas.** Nada pede aprovação. O `run_command` roda qualquer comando no shell do sistema (pipes, `&&`, `npm install`, `git push`, docker), sem isolamento, com internet e com todas as variáveis de ambiente, inclusive as chaves. O agente lê e grava em qualquer pasta, inclusive `.env`, chaves e `.git`. As saídas vão ao modelo sem o filtro de segredos e com os caminhos completos. |
+
+No modo `livre`, o agente recebe instruções para só apagar, fazer push, deploy ou mexer em credenciais quando você pedir. Mas isso é uma instrução ao modelo, não uma trava: um arquivo, página ou saída com instruções escondidas (prompt injection) pode levá-lo a agir sozinho. Use em projetos e fontes em que você confia. O que o agente ler, inclusive o `.env`, vai para o provedor de IA.
+
+## Avisos pelo Telegram
+
+Para sair de perto do computador durante uma tarefa longa, o ai-hub pode avisar no Telegram quando:
+
+- uma tarefa do agente termina (concluída, parada no limite de etapas ou de custo, ou com erro), se ela durou pelo menos o tempo mínimo;
+- uma aprovação (edição, comando, commit, ferramenta MCP) está esperando você há esse tempo.
+
+O tempo mínimo é 60 s (`AI_HUB_NOTIFY_MIN_SECONDS`), para o celular não apitar a cada pedido feito com você no terminal. Tarefas que você mesmo cancelou não geram aviso.
+
+Para configurar:
+
+1. No Telegram, fale com **@BotFather**, mande `/newbot` e copie o token que ele devolve.
+2. Mande qualquer mensagem ao seu bot. Depois abra `https://api.telegram.org/bot<TOKEN>/getUpdates` no navegador e copie o número em `"chat":{"id":...}`.
+3. Coloque `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` no `.env` da pasta de configuração e reabra a CLI.
+4. Rode `/notify test`.
+
+Com o bot configurado, os avisos já começam ligados. `/notify off` desliga e a escolha fica guardada em `preferencias.json`.
+
+O aviso é **só um resumo**: o nome da pasta do projeto, a duração, quantos arquivos mudaram, o custo estimado e, numa aprovação, o caminho do arquivo ou o comando (cortado em 120 caracteres). Nunca vai o seu pedido, código, diffs nem a saída de comandos, e o texto passa pelo filtro de segredos antes de sair. Mesmo assim, ele fica nos servidores do Telegram: não use se nem os nomes de arquivos podem sair da máquina. O aviso é **só de ida**: o ai-hub não lê mensagens do Telegram, então nada é aprovado por lá. A política da empresa desliga os avisos com `"notifications": false`.
+
 ## Configuração (`.env`)
 
 O arquivo fica na pasta do usuário (veja Instalação). Variáveis definidas no ambiente têm prioridade sobre ele.
@@ -171,6 +205,8 @@ O arquivo fica na pasta do usuário (veja Instalação). Variáveis definidas no
 | `OPENAI_MODELS`, `ANTHROPIC_MODELS`, `GEMINI_MODELS`, `XAI_MODELS`, `DEEPSEEK_MODELS`, `BEDROCK_MODELS`, `VERTEX_MODELS` | Lista de modelos, separados por vírgula, para `/models` e `/use`. Para o Grok, `GROK_MODEL` e `GROK_MODELS` também são aceitos. |
 | `ANTHROPIC_EFFORT` | Esforço de raciocínio do Claude (padrão: `medium`). Quanto maior, mais o modelo pensa: melhor em tarefas difíceis, porém mais lento e caro, porque o raciocínio é cobrado como saída. Também pode ser trocado na sessão com `/effort`. |
 | `AI_HUB_MENTOR` | Com `1`, o modo mentor já começa ligado (veja [Modo mentor](#modo-mentor)). Também pode ser ligado na sessão com `/mentor`. |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Bot e conversa para os avisos pelo Telegram (veja [Avisos pelo Telegram](#avisos-pelo-telegram)). Sem os dois, nenhum aviso é enviado. |
+| `AI_HUB_NOTIFY_MIN_SECONDS` | Duração mínima, em segundos, de uma tarefa ou de uma aprovação parada para gerar aviso (padrão: 60; `0` avisa sempre). |
 | `MAX_AGENT_STEPS` | Etapas por tarefa do agente antes de perguntar se deve continuar (padrão: 15). Cada "sim" libera mais 15. |
 | `AGENT_CONTEXT_CHARS` | Tamanho do histórico de uma tarefa, em caracteres, a partir do qual os resultados e argumentos longos antigos de ferramentas são compactados, se isso economizar ao menos 25% desse valor (padrão: 120000). |
 | `MAX_FILE_BYTES` | Tamanho máximo de arquivo para leitura e edição (padrão: 100000). |
@@ -189,6 +225,8 @@ O arquivo fica na pasta do usuário (veja Instalação). Variáveis definidas no
 Os preços usados no custo estimado ficam em `src/config/pricing.ts`. São os preços públicos consultados em 21/10/2026, e o arquivo indica a fonte de cada um. A estimativa considera o cache de entrada informado pelo provedor, mas não outros descontos. No DeepSeek, usa o preço de pico, que é o mais alto. No Bedrock e no Vertex, sem preço próprio cadastrado, usa o preço do mesmo modelo na Anthropic ou no Google: endpoints regionais podem custar mais, e contratos com a nuvem costumam ter desconto. Modelos sem preço cadastrado mostram só os tokens.
 
 ## Segurança
+
+As travas desta seção valem nos modos `perguntar` e `edicoes`. O modo `livre` desliga todas elas (veja [Modos de permissão](#modos-de-permissão)).
 
 Para a avaliação por uma equipe de segurança (modelo de ameaças, fluxo de dados, o que não é garantido e recomendações de implantação), veja [SECURITY.md](SECURITY.md).
 
@@ -214,7 +252,7 @@ O agente foi feito para **não agir sem você**. No Linux, os comandos que ele r
 
 ## Privacidade
 
-O AI Terminal Hub não tem servidor próprio nem telemetria. A única comunicação externa é com a API do provedor que você escolher.
+O AI Terminal Hub não tem servidor próprio nem telemetria. A comunicação externa é com a API do provedor que você escolher e, só se você configurar, com o Telegram, para os avisos (um resumo sem código, veja [Avisos pelo Telegram](#avisos-pelo-telegram)) e com os servidores MCP da política.
 
 ### O que vai para o provedor
 
@@ -356,6 +394,7 @@ A equipe de TI pode instalar uma **política** que define quais provedores e mod
 - **`baseUrls`**: endereço da API por provedor, com HTTPS obrigatório (HTTP só para `localhost`). Vale mais que `OPENAI_BASE_URL`, `DEEPSEEK_BASE_URL` e similares do usuário. Serve para a API oficial, que costuma ter contrato empresarial e retenção zero de dados, ou para um gateway compatível com a API do provedor, como LiteLLM, Portkey ou um proxy interno com auditoria. Em `bedrock`, é o endereço completo do endpoint (por exemplo, um endpoint privado da VPC terminando em `/anthropic`); em `vertex`, a raiz do serviço, sem a versão da API (por exemplo, `https://aiplatform.googleapis.com`).
 - **`runCommand: false`**: o agente não recebe a ferramenta `run_command`. Ele continua lendo e editando, sempre com aprovação, e informa ao usuário quais comandos rodar.
 - **`images: false`**: desliga as imagens: a leitura pelo agente e o anexo no prompt. O padrão é `true` (permitido). Imagens vão inteiras ao provedor e o filtro de segredos não enxerga dentro delas, então um print pode levar dados que o texto não levaria.
+- **`notifications: false`**: desliga os avisos pelo Telegram, mesmo com o bot configurado. O padrão é `true` (permitido). O aviso é só um resumo (projeto, duração, caminhos de arquivos, comando curto), mas sai da máquina para os servidores do Telegram.
 - **`personalInstructions: false`**: desliga a personalização pessoal — o modo mentor (`/mentor`) e o arquivo `instrucoes.md` — para padronizar o comportamento do agente. O padrão é `true` (permitido). A personalização ajusta só o estilo das respostas, nunca as regras de segurança nem as aprovações.
 - **`sandbox`**: isolamento dos comandos. `"auto"` (o padrão) isola quando a máquina permite e avisa na aprovação quando não; `"required"` recusa todo comando, inclusive o `git` do agente, sem isolamento (no macOS e no Windows, os comandos ficam bloqueados); `"off"` desliga. Só a política do sistema pode usar `"off"`: numa política adicional, ele é ignorado.
 - **`historyEncryption: "required"`**: a chave do histórico tem de vir do cofre do sistema ou de `AI_HUB_DB_KEY`, nunca do arquivo ao lado do banco. Sem ela, a CLI não abre e diz o que instalar.

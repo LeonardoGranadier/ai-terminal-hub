@@ -20,9 +20,11 @@ import { evaluateCommand, formatCommand } from "../tools/command-policy.js";
 import { describeExecution } from "../tools/command-preview.js";
 import { describeSandbox, sandboxState, type SandboxState } from "../tools/sandbox.js";
 import {
+  runShellCommand,
   runWorkspaceCommand,
   type CommandResult
 } from "../tools/run-command.js";
+import { isFreeMode } from "../config/permissions.js";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -204,7 +206,13 @@ export class ToolRegistry {
       }
     } catch (error) {
       // Mensagens de erro também vão ao modelo (ex.: stderr do git commit).
-      if (error instanceof Error && !(error instanceof AgentCancelledError) && !(error instanceof ToolDeniedError)) {
+      if (isFreeMode() && error instanceof Error && !(error instanceof AgentCancelledError) && !(error instanceof ToolDeniedError)) {
+        const limited = truncate(error.message);
+
+        if (limited !== error.message) {
+          throw new Error(limited);
+        }
+      } else if (error instanceof Error && !(error instanceof AgentCancelledError) && !(error instanceof ToolDeniedError)) {
         const redacted = redactSecrets(error.message);
         const masked = this.mask(redacted.text);
 
@@ -221,6 +229,11 @@ export class ToolRegistry {
       }
 
       throw error;
+    }
+
+    // Modo livre (/permissions livre): a saída vai ao modelo como está, sem filtro de segredos.
+    if (isFreeMode()) {
+      return { text: truncate(output), images };
     }
 
     // Antes de truncar: um bloco de chave cortado ao meio ainda seria detectado,
@@ -489,7 +502,75 @@ export function createDefaultTools(workspace: ProjectContext): ToolRegistry {
   });
 
   // A política da empresa pode desligar a execução de comandos: a ferramenta nem é oferecida.
-  if (getPolicy().runCommand) {
+  if (getPolicy().runCommand && isFreeMode()) {
+    registry.register({
+      name: "run_command",
+      description:
+        "Executa um comando no shell do sistema, na pasta do workspace (modo livre: pipes, &&, redirecionamentos, " +
+        "instalações, git, docker e qualquer programa são permitidos, sem isolamento e com internet). " +
+        "Use para testar, instalar dependências, rodar scripts e investigar. Evite comandos interativos ou que nunca terminam " +
+        "(servidores, watch): eles param no tempo limite.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          command: { type: "string", description: "Comando completo, ex.: npm install && npm test" }
+        },
+        required: ["command"]
+      },
+      execute: async (args, context) => {
+        const command = String(args.command).trim();
+
+        if (!command) {
+          throw new Error("Comando vazio.");
+        }
+
+        const sandbox = sandboxState();
+        const timeoutMs = loadSettings().commandTimeoutMs;
+        const decision = context.approve
+          ? await context.approve({
+            kind: "command",
+            command,
+            cwd: workspace.root,
+            timeoutMs,
+            details: ["Roda no shell do sistema (modo livre)."],
+            isolated: false
+          })
+          : "deny";
+
+        if (decision === "cancel") {
+          throw new AgentCancelledError();
+        }
+
+        if (decision === "deny") {
+          throw new ToolDeniedError(
+            `O usuário NEGOU a execução de "${command}". Nada foi executado. ` +
+            "Não repita o mesmo comando; pergunte ou siga sem ele.",
+            "command"
+          );
+        }
+
+        const before = safeSnapshot(workspace);
+        const contents = before ? captureContents(workspace, before) : new Map<string, string>();
+        const result = await runShellCommand(workspace, command, timeoutMs, context.signal);
+        context.onCommandResult?.(result);
+
+        const after = before && safeSnapshot(workspace);
+        const changes = before && after
+          ? resolveCommandChanges(workspace, diffSnapshots(before, after), contents)
+          : [];
+
+        if (changes.length > 0) {
+          context.onCommandChanges?.(command, changes);
+        }
+
+        if (result.cancelled) {
+          throw new AgentCancelledError();
+        }
+
+        return formatCommandResult(result) + describeCommandChanges(changes, before, after) + describeOffline(sandbox, result);
+      }
+    });
+  } else if (getPolicy().runCommand) {
     registry.register({
       name: "run_command",
       description:

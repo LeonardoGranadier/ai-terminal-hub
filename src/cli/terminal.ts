@@ -1,5 +1,6 @@
 import { getSessionUsage, getSessionUsageByModel } from "../database/usage.js";
 import { rmSync } from "node:fs";
+import { basename } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import chalk from "chalk";
@@ -54,6 +55,15 @@ import {
 import { randomUUID } from "node:crypto";
 import { InterruptController } from "./interrupts.js";
 import { escapeInvisible } from "../core/safe-text.js";
+import { notifyMinSeconds, notifyState, sendTelegram, setNotify, telegramConfig } from "../core/notify.js";
+import { approvalNotice, describeApproval, taskEndNotice, taskErrorNotice } from "./notices.js";
+import {
+  autoApproves,
+  describePermissionMode,
+  parsePermissionMode,
+  permissionMode,
+  setPermissionMode
+} from "../config/permissions.js";
 import { CHANGE_LABELS } from "../workspace/workspace-snapshot.js";
 import { reflowSubmittedLine } from "./input-reflow.js";
 import { listProjectFiles } from "../tools/list-files.js";
@@ -772,7 +782,8 @@ export async function startTerminal(): Promise<void> {
     return formatSplash({
       version: appVersion(),
       info: [
-        `${provider.name} ${provider.model}${effortLabel(provider, sep)}${sep}${mode === "agent" ? "agente" : "chat"}${mentorEnabled() ? `${sep}mentor` : ""}`,
+        `${provider.name} ${provider.model}${effortLabel(provider, sep)}${sep}${mode === "agent" ? "agente" : "chat"}${mentorEnabled() ? `${sep}mentor` : ""}${permissionMode() !== "perguntar" ? `${sep}permissões: ${permissionMode()}` : ""}`,
+        permissionMode() === "livre" ? "modo livre: nada pede aprovação, sem isolamento e sem filtro de segredos (/permissions perguntar volta ao normal)" : "",
         { text: shortenHome(escapeInvisible(workspace.root)) + (branch ? `${sep}${branch}` : ""), keepEnd: true },
         [resumed !== null ? `conversa #${resumed} retomada` : "nova conversa", spendStatus(policy.costLimits)].filter(Boolean).join(sep),
         pending > 0 ? `${pending} tarefa(s) podem ser desfeitas com /undo` : "",
@@ -909,6 +920,24 @@ export async function startTerminal(): Promise<void> {
     ], stdout.columns ?? 80);
   };
 
+  // Último erro ao enviar um aviso, mostrado no /notify: o envio é em segundo plano e não pode
+  // escrever no terminal no meio da digitação.
+  let lastNoticeError: string | null = null;
+
+  // Aviso pelo Telegram, sem esperar: a tarefa e o prompt não ficam presos à rede.
+  const sendNotice = (kind: "task_end" | "task_error" | "approval", text: string | null): void => {
+    const config = telegramConfig();
+
+    if (!text || !config || notifyState() !== "on") {
+      return;
+    }
+
+    void sendTelegram(text, config).then(result => {
+      lastNoticeError = result.ok ? null : result.error;
+      audit.record("notify", { kind, ok: result.ok });
+    });
+  };
+
   // Executa uma tarefa do Coding Agent (alterações e comandos exigem aprovação)
   const runAgentTask = async (goal: string, images: ToolImage[] = []): Promise<void> => {
     const provider = chat.getProvider();
@@ -939,6 +968,9 @@ export async function startTerminal(): Promise<void> {
     const task = journal.begin(goal);
     const signal = interrupts.startTask();
     const runId = randomUUID();
+    const startedAt = Date.now();
+    const project = basename(workspace.root);
+    const minNoticeMs = notifyMinSeconds() * 1000;
     // A resposta em Markdown, formatada linha a linha enquanto chega.
     const markdown = new MarkdownStream(stdout, symbols, RESPONSE_INDENT);
     let taskSpent = 0;
@@ -1123,7 +1155,28 @@ export async function startTerminal(): Promise<void> {
         async request => {
           markdown.endLine();
           activity.flush();
-          const decision = await askApproval(interrupts, request, signal);
+
+          // Modo de permissão que aprova sozinho: mostra o que foi feito e registra como "auto".
+          if (autoApproves(request)) {
+            stdout.write(chalk.gray(`    ⏵ aprovado sozinho (${permissionMode()}): ${escapeInvisible(describeApproval(request))}\n`));
+            audit.record("approval", { task: runId, ...approvalSummary(request), decision: "approve", auto: permissionMode() });
+            return "approve";
+          }
+
+          // Aprovação parada há um tempo: talvez você tenha saído de perto do terminal.
+          const askedAt = Date.now();
+          const timer = setTimeout(
+            () => sendNotice("approval", approvalNotice(project, request, Date.now() - askedAt)),
+            minNoticeMs
+          );
+          let decision: ApprovalDecision;
+
+          try {
+            decision = await askApproval(interrupts, request, signal);
+          } finally {
+            clearTimeout(timer);
+          }
+
           audit.record("approval", { task: runId, ...approvalSummary(request), decision });
           return decision;
         },
@@ -1240,6 +1293,12 @@ export async function startTerminal(): Promise<void> {
         commandChangedFiles: result.commandChanges.map(change => change.path)
       });
 
+      const durationMs = Date.now() - startedAt;
+
+      if (durationMs >= minNoticeMs) {
+        sendNotice("task_end", taskEndNotice({ project, result, durationMs, costUsd: cost?.totalCost ?? null }));
+      }
+
       // Registra pedido, resposta e consumo na conversa (cria a sessão se preciso).
       chat.recordAgentRun(
         goal,
@@ -1252,6 +1311,11 @@ export async function startTerminal(): Promise<void> {
       markdown.end();
       activity.flush();
       audit.record("task_error", { task: runId, error: auditText(describeProviderError(error, provider.name)) });
+
+      if (Date.now() - startedAt >= minNoticeMs) {
+        sendNotice("task_error", taskErrorNotice(project, describeProviderError(error, provider.name), Date.now() - startedAt));
+      }
+
       console.error(chalk.red(
         `\nErro no agente: ${describeProviderError(error, provider.name)}\n`
       ));
@@ -2051,6 +2115,102 @@ export async function startTerminal(): Promise<void> {
             "Ligado, o agente explica o porquê de cada escolha e aponta o que estudar. Use /mentor on ou /mentor off.\n" +
             `Instruções pessoais extras: edite ${instructionsPath()}.`
           ));
+        }
+
+        continue;
+      }
+
+      // Modo de permissão do agente: perguntar (padrão), edicoes ou livre
+      if (command === "/permissions") {
+        const arg = argument.trim();
+
+        if (!arg) {
+          console.log(chalk.cyan(`Permissões: ${describePermissionMode(permissionMode())}.`));
+          console.log(chalk.gray("Use /permissions perguntar, /permissions edicoes ou /permissions livre. A escolha fica guardada."));
+          continue;
+        }
+
+        const next = parsePermissionMode(arg);
+
+        if (!next) {
+          console.log(chalk.red("Use /permissions perguntar, /permissions edicoes ou /permissions livre."));
+          continue;
+        }
+
+        setPermissionMode(next);
+        audit.record("permissions", { mode: next });
+        console.log((next === "livre" ? chalk.yellow : chalk.green)(`Permissões: ${describePermissionMode(next)}.`));
+
+        if (next === "livre") {
+          console.log(chalk.yellow(
+            "Cuidado: um arquivo ou página com instruções escondidas pode fazer o agente agir sozinho. " +
+            "Use em projetos em que você confia."
+          ));
+        }
+
+        continue;
+      }
+
+      // Avisos pelo Telegram quando uma tarefa longa termina ou espera aprovação
+      if (command === "/notify") {
+        const arg = argument.trim().toLowerCase();
+        const wantOn = arg === "on" || arg === "ligar" || arg === "sim";
+        const wantOff = arg === "off" || arg === "desligar" || arg === "nao" || arg === "não";
+        const wantTest = arg === "test" || arg === "teste";
+
+        if (arg && !wantOn && !wantOff && !wantTest) {
+          console.log(chalk.red("Use /notify, /notify on, /notify off ou /notify test."));
+          continue;
+        }
+
+        const state = notifyState();
+
+        if (state === "policy") {
+          console.log(chalk.yellow("Avisos desligados pela política da empresa (notifications: false)."));
+          continue;
+        }
+
+        if (state === "unconfigured") {
+          console.log(chalk.yellow("Avisos pelo Telegram não configurados."));
+          console.log(chalk.gray(
+            "1. No Telegram, fale com @BotFather, mande /newbot e copie o token.\n" +
+            "2. Mande qualquer mensagem ao seu bot e abra https://api.telegram.org/bot<TOKEN>/getUpdates para ver o \"chat\":{\"id\":...}.\n" +
+            "3. Coloque TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID no .env da pasta de configuração e reabra a CLI."
+          ));
+          continue;
+        }
+
+        if (wantOn || wantOff) {
+          setNotify(wantOn);
+          console.log(chalk.green(`Avisos pelo Telegram ${wantOn ? "ligados" : "desligados"}.`));
+          continue;
+        }
+
+        if (wantTest) {
+          const config = telegramConfig();
+
+          if (!config) {
+            continue;
+          }
+
+          console.log(chalk.gray("Enviando aviso de teste..."));
+          const result = await sendTelegram(`🔔 ai-hub · ${basename(workspace.root)}\nAviso de teste: os avisos estão funcionando.`, config);
+          audit.record("notify", { kind: "test", ok: result.ok });
+          lastNoticeError = result.ok ? null : result.error;
+          console.log(result.ok
+            ? chalk.green("Aviso enviado. Confira o Telegram.")
+            : chalk.red(`Falha ao enviar: ${escapeInvisible(result.error)}`));
+          continue;
+        }
+
+        console.log(chalk.cyan(`Avisos pelo Telegram: ${state === "on" ? "ligados" : "desligados"}.`));
+        console.log(chalk.gray(
+          `Avisa quando uma tarefa de ${notifyMinSeconds()} s ou mais termina e quando uma aprovação espera esse tempo ` +
+          "(AI_HUB_NOTIFY_MIN_SECONDS). Só um resumo, nunca código. Use /notify on, /notify off ou /notify test."
+        ));
+
+        if (lastNoticeError) {
+          console.log(chalk.red(`Último envio falhou: ${escapeInvisible(lastNoticeError)}`));
         }
 
         continue;

@@ -13,6 +13,8 @@ import {
   sep
 } from "node:path";
 
+import { isFreeMode } from "../config/permissions.js";
+
 export class ProjectContext {
   readonly root: string;
 
@@ -65,7 +67,12 @@ export class ProjectContext {
     return relative(this.root, fullPath).split(sep).join("/");
   }
 
+  // No modo livre (/permissions livre), caminhos fora do projeto também valem.
   assertInside(target: string): void {
+    if (isFreeMode()) {
+      return;
+    }
+
     const rel = relative(this.root, target);
 
     // No Windows o separador é "\": "..\fora.ts" também sai do workspace.

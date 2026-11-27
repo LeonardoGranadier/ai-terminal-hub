@@ -2,6 +2,20 @@
 
 As mudanças de cada versão do AI Terminal Hub. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), e as versões seguem o [Versionamento Semântico](https://semver.org/lang/pt-BR/). Mudanças na política da empresa, no registro de auditoria ou no banco local que exijam ação de quem administra a ferramenta aparecem destacadas em **Atenção**.
 
+## [Não lançado]
+
+### Adicionado
+
+- **Avisos pelo Telegram:** com `TELEGRAM_BOT_TOKEN` e `TELEGRAM_CHAT_ID` no `.env`, o ai-hub avisa no Telegram quando uma tarefa do agente termina (concluída, parada no limite ou com erro) e quando uma aprovação fica esperando. Só avisa o que passa de `AI_HUB_NOTIFY_MIN_SECONDS` (padrão 60 s). O aviso é um resumo (projeto, duração, arquivos alterados, custo estimado, caminho ou comando curto da aprovação), nunca código, e passa pelo filtro de segredos. É só de ida: nada é aprovado pelo Telegram. Novo comando `/notify` (`on`, `off`, `test`).
+
+- **Modos de permissão:** `/permissions` (ou `AI_HUB_PERMISSIONS`) escolhe entre `perguntar` (padrão, como antes), `edicoes` (edições aprovadas sozinhas) e `livre`. O `livre` tira todas as travas: nada pede aprovação, o `run_command` roda qualquer comando no shell sem isolamento e com o ambiente completo, o agente lê e grava em qualquer pasta, inclusive `.env` e chaves, e as saídas vão ao modelo sem o filtro de segredos. A escolha fica guardada entre sessões.
+
+### Atenção
+
+- **Modo livre:** com ele, as garantias do SECURITY.md não valem. A auditoria registra cada troca de modo (evento `permissions`) e marca as aprovações automáticas com o campo `auto`.
+- **Política:** nova chave `notifications` (padrão `true`). Com `false`, os avisos ficam desligados mesmo com o bot configurado. Os avisos levam nomes de arquivos e comandos curtos para os servidores do Telegram.
+- **Auditoria:** novo evento `notify`, só com o tipo do aviso e se o envio deu certo.
+
 ## [1.10.0] - 2026-11-05
 
 Imagens anexadas direto no prompt, nos modos chat e agente. A segurança e o isolamento não mudam em relação à 1.9.1: valem as mesmas regras de imagens (formato pelos bytes, `MAX_IMAGE_BYTES`, chave de política `images`).

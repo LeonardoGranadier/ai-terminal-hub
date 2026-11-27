@@ -1,17 +1,13 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { appHome, PRIVATE_DIR } from "./paths.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { appHome } from "./paths.js";
 import { getPolicy } from "./policy.js";
+import { readBooleanPref, writeBooleanPref } from "./preferences.js";
 
 // Modo mentor: ajusta só COMO o agente explica e ensina — nunca as regras de segurança nem a
 // aprovação de ações. É uma preferência pessoal, ligada/desligada com /mentor e guardada entre
 // sessões. A política da empresa pode desligar toda personalização pessoal (modo mentor e o
 // arquivo de instruções) com "personalInstructions": false; nesse caso os dois são ignorados.
-
-// Preferências pessoais (hoje só o modo mentor). Fica na pasta de configuração do usuário.
-function prefsPath(): string {
-  return join(appHome(), "preferencias.json");
-}
 
 // Arquivo opcional que o usuário edita para dar instruções pessoais ao agente.
 export function instructionsPath(): string {
@@ -26,15 +22,6 @@ export function personalizationAllowed(): boolean {
 // Escolha feita nesta sessão com /mentor; tem prioridade sobre o arquivo e o ambiente.
 let session: boolean | null = null;
 
-function readPref(): boolean | null {
-  try {
-    const data = JSON.parse(readFileSync(prefsPath(), "utf8")) as { mentor?: unknown };
-    return typeof data.mentor === "boolean" ? data.mentor : null;
-  } catch {
-    return null;
-  }
-}
-
 function envDefault(): boolean {
   const value = process.env.AI_HUB_MENTOR?.trim().toLowerCase();
   return value === "1" || value === "true" || value === "on" || value === "sim";
@@ -47,7 +34,7 @@ export function mentorEnabled(): boolean {
     return false;
   }
 
-  return session ?? readPref() ?? envDefault();
+  return session ?? readBooleanPref("mentor") ?? envDefault();
 }
 
 // Liga/desliga e guarda entre sessões. Devolve false se a política não permite personalização.
@@ -57,23 +44,8 @@ export function setMentor(on: boolean): boolean {
   }
 
   session = on;
-
-  try {
-    const target = prefsPath();
-    mkdirSync(dirname(target), { recursive: true, mode: PRIVATE_DIR });
-
-    let data: Record<string, unknown> = {};
-    try {
-      data = JSON.parse(readFileSync(target, "utf8")) as Record<string, unknown>;
-    } catch {
-      // Arquivo ainda não existe ou está ilegível: começa do zero.
-    }
-
-    data.mentor = on;
-    writeFileSync(target, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
-  } catch {
-    // Sem conseguir guardar (disco cheio, permissão): a escolha vale ao menos nesta sessão.
-  }
+  // Sem conseguir guardar, a escolha vale ao menos nesta sessão.
+  writeBooleanPref("mentor", on);
 
   return true;
 }

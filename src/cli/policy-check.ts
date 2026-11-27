@@ -51,6 +51,7 @@ export function describePolicy(policy: Policy): string {
     `Comandos:         ${policy.runCommand ? "permitidos, com aprovação" : "desligados (runCommand: false)"}`,
     `Personalização:   ${policy.personalInstructions ? "modo mentor e instrucoes.md permitidos" : "desligados (personalInstructions: false)"}`,
     `Imagens:          ${policy.images ? "o agente pode ler imagens e enviá-las ao provedor" : "desligadas (images: false)"}`,
+    `Avisos:           ${policy.notifications ? "avisos pelo Telegram permitidos" : "desligados (notifications: false)"}`,
     `Isolamento:       ${describeSandboxPolicy(policy)}`,
     `  nesta máquina:  ${machineSandbox(policy)}`,
     `Histórico:        criptografado, ${policy.historyEncryption === "required"

@@ -16,6 +16,7 @@ import {
   maxFileBytes
 } from "../workspace/file-permissions.js";
 import { isProtectedSegment } from "../workspace/ignore-rules.js";
+import { isFreeMode } from "../config/permissions.js";
 import type { ProjectContext } from "../workspace/project-context.js";
 import { SECRET_MARKER } from "../core/secret-scan.js";
 
@@ -271,6 +272,10 @@ function resolveNewFile(workspace: ProjectContext, filePath: string): string {
 }
 
 function assertEditablePath(path: string): void {
+  if (isFreeMode()) {
+    return;
+  }
+
   if (path.split(/[\\/]/).some(segment => isProtectedSegment(segment))) {
     throw new Error("Edição bloqueada em diretórios protegidos (.git, node_modules, dist...).");
   }
